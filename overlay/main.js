@@ -1,79 +1,63 @@
-const { app, BrowserWindow, ipcMain, screen } = require('electron');
+// Angel's desktop window: a see-through sheet over the desktop. Clicks go straight
+// through it, except where Angel, her speech bubble or her menu is.
+const { app, BrowserWindow, globalShortcut, ipcMain, screen, shell } = require('electron');
 const path = require('path');
 
-// Disable GPU compositing issues on some machines
-app.commandLine.appendSwitch('disable-gpu-compositing');
-app.commandLine.appendSwitch('enable-transparent-visuals');
+let win = null, ignoring = null, working = false;
 
-let win;
+function setIgnore(ignore) {
+  if (!win || ignore === ignoring) return;
+  ignoring = ignore;
+  win.setIgnoreMouseEvents(ignore);
+}
+const place = () => {
+  const d = screen.getPrimaryDisplay();
+  if (win) win.setBounds(d.workArea);
+  return { x: d.workArea.x, y: d.workArea.y, scale: d.scaleFactor };
+};
 
 function createWindow() {
-  const { width, height } = screen.getPrimaryDisplay().workAreaSize;
-
   win = new BrowserWindow({
-    width: width,
-    height: height,
-    x: 0,
-    y: 0,
-    transparent: true,
-    frame: false,
-    alwaysOnTop: true,
-    hasShadow: false,
-    resizable: false,
-    skipTaskbar: false,
+    ...screen.getPrimaryDisplay().workArea,
+    transparent: true, frame: false, alwaysOnTop: true, hasShadow: false,
+    resizable: false, fullscreenable: false, show: false, title: 'Angel',
     backgroundColor: '#00000000',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
+      contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
     },
   });
-
-  // Load the Angel HUD with overlay mode flag
-  win.loadURL('http://127.0.0.1:7771/?overlay=true');
-
-  // Start with click-through enabled on transparent areas
-  win.setIgnoreMouseEvents(true, { forward: true });
-
-  // Remove menu bar
+  setIgnore(true);
   win.setMenu(null);
-
-  // Prevent the window from being closed accidentally
-  win.on('close', (e) => {
-    // Allow close
+  win.loadURL('http://127.0.0.1:7771/?overlay=true');
+  win.once('ready-to-show', () => win.showInactive());
+  // Links open in the normal browser
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) shell.openExternal(url);
+    return { action: 'deny' };
   });
+  win.webContents.on('will-navigate', e => e.preventDefault());
 
-  win.on('closed', () => {
-    win = null;
-  });
+  const timer = setInterval(() => {
+    if (!win) return;
+    const p = screen.getCursorScreenPoint(), b = win.getBounds();
+    win.webContents.send('cursor', p.x - b.x, p.y - b.y);
+  }, 16);
+  win.on('closed', () => { clearInterval(timer); win = null; });
 }
 
-// IPC: Toggle click-through based on mouse position over opaque content
-ipcMain.on('set-ignore-mouse', (event, ignore) => {
-  if (win) {
-    if (ignore) {
-      win.setIgnoreMouseEvents(true, { forward: true });
-    } else {
-      win.setIgnoreMouseEvents(false);
-    }
-  }
-});
-
-// IPC: Minimize to tray / restore
-ipcMain.on('minimize-overlay', () => {
-  if (win) win.minimize();
-});
-
-ipcMain.on('close-overlay', () => {
-  if (win) win.close();
-  app.quit();
-});
+// While Angel works, her own clicks must pass through her to the button behind.
+ipcMain.on('set-ignore-mouse', (_e, ignore) => setIgnore(working || ignore));
+ipcMain.on('working', (_e, on) => { working = on; if (on) { setIgnore(true); win?.moveTop(); } });
+ipcMain.on('focus-overlay', () => win?.focus());
+ipcMain.on('blur-overlay', () => win?.blur());
+ipcMain.on('close-overlay', () => app.quit());
+ipcMain.handle('place', place);
 
 app.whenReady().then(() => {
-  // Small delay for transparent visuals to initialize on Windows
-  setTimeout(createWindow, 300);
+  createWindow();
+  // Hold to talk: angel.py watches the keys, this only keeps them from reaching other programs
+  if ((process.env.TALK_KEY || 'on').toLowerCase() !== 'off') globalShortcut.register('Control+Space', () => {});
+  screen.on('display-metrics-changed', () => win?.webContents.send('place', place()));
 });
-
-app.on('window-all-closed', () => {
-  app.quit();
-});
+app.on('window-all-closed', () => app.quit());

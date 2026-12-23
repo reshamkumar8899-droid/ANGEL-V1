@@ -5,10 +5,14 @@ Desktop AI Assistant (HTTP + WebSocket server)
 
 import asyncio
 import datetime
+import hashlib
 import http.server
 import json
 import os
+import queue
+import random
 import re
+import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -20,10 +24,13 @@ import sys
 
 from dotenv import load_dotenv
 
-load_dotenv()
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+ENV_PATH = os.path.join(BASE_DIR, ".env")
+load_dotenv(ENV_PATH)
+
+import soul      # her character; after .env is loaded
 
 # ── Config ───────────────────────────────────────────────
-BASE_DIR     = os.path.dirname(os.path.abspath(__file__))
 HTTP_PORT    = 7771
 WS_PORT      = 7772
 WEB_DIR      = os.path.join(BASE_DIR, "web")
@@ -31,18 +38,59 @@ VOICE_SAMPLE = os.path.join(BASE_DIR, "angel_voice.wav")
 DB_PATH      = os.path.join(BASE_DIR, "angel_memory.db")
 USE_XTTS     = os.path.exists(VOICE_SAMPLE)
 
-# AI backend config — supports Gemini, FreeLLMAPI, or any OpenAI-compatible endpoint.
-# Set LLM_BACKEND=openai in .env to use OpenAI-compatible API (FreeLLMAPI, LM Studio, etc.)
-# Set LLM_BACKEND=gemini (default) to use Google Gemini directly.
-LLM_BACKEND  = os.getenv("LLM_BACKEND", "gemini").strip().lower()
-
-# Gemini settings (used when LLM_BACKEND=gemini)
+# Gemini settings (used when .env has a GEMINI_API_KEY)
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 # OpenAI-compatible settings (used when LLM_BACKEND=openai)
 OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "http://127.0.0.1:31415/v1")
-OPENAI_API_KEY  = os.getenv("OPENAI_API_KEY", "").strip()
+
+def env_key(name: str) -> str:
+    """An API key from .env, ignoring the 'your_..._here' placeholders."""
+    value = os.getenv(name, "").strip()
+    return "" if re.fullmatch(r"your_\w*here", value) else value
+
+
 OPENAI_MODEL    = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+
+# Local AI through Ollama: free, runs on this computer, needs no key. This is the default.
+LOCAL_BASE_URL = "http://127.0.0.1:11434/v1"
+LOCAL_MODEL    = os.getenv("LOCAL_MODEL", "gemma3:4b")
+
+
+def choose_backend() -> str:
+    """'openai' or 'gemini' when .env asks for it (Gemini also needs its key), otherwise 'local'."""
+    wanted = os.getenv("LLM_BACKEND", "local").strip().lower()
+    if wanted == "openai" or (wanted == "gemini" and env_key("GEMINI_API_KEY")):
+        return wanted
+    return "local"
+
+
+LLM_BACKEND = choose_backend()
+AGENT_TURNS = 12        # how many times she looks at the screen for one request
+
+# "find flights to Goa on this page", "fill in the form", "help me book ..." → use the screen
+TASK_RE = re.compile(
+    r"^(?:(?:can|could|will|would) you |please |angel,? )*"
+    r"(?:find .+ (?:on|in) (?:this|the|my) .+|fill (?:in|out)|go to .+ and |open .+ and |click .+|log ?in|sign in"
+    r"|order |book |add .+ to |turn (?:on|off) |change (?:the |my )|set (?:the |my )|send |reply to |write .+ in "
+    r"|use (?:my|the) )", re.I)
+STOP_RE = re.compile(r"(?:angel[, ]*)?(?:stop|cancel|wait|never ?mind|quit it|stop it|abort)[ .!]*(?:angel)?[.!]*", re.I)
+YES_RE = re.compile(r"(?:angel[, ]*)?(?:yes|yeah|yep|yup|ok|okay|sure|do it|go ahead|confirm)[ ,.!]*(?:please|do it|angel|daddy)?[.!]*", re.I)
+NO_RE = re.compile(r"(?:angel[, ]*)?(?:no|nope|nah|don'?t|do not|no thanks)[ ,.!]*(?:do it|angel|thanks)?[.!]*", re.I)
+LOOK_RE = re.compile(r"^(?:(?:can|could) you )?(?:(?:read|describe|explain|summari[sz]e|look at|translate) (?:me |out )?(?:this|the|my|that)\b.*"
+                     r"|what(?:'s| is| do you see| can you see|'s written) (?:this|that|on|in) .*(?:screen|window|page|picture|image|video).*"
+                     r"|what (?:does|do) (?:it|(?:this|that|the|my)(?: \w+)?) (?:say|mean).*|what(?:'s| is) (?:this|that)[ ?.!]*|what am i (?:looking at|doing).*"
+                     r"|(?:can you )?see (?:my|this|the) (?:screen|window|page).*)$", re.I)
+CHAT_RE = re.compile(r"^(?:what|who|why|when|how (?:are|is|was|much|many|old|long|far|come)|tell|do you|are you|did you|is|i|i'm|im|my|you|you're|we|"
+                     r"he|she|they|it|it's|let's|sing|write|give me|thanks?|good|nice|ok(?:ay)?|lol|haha|no|yes|yeah)\b", re.I)
+SCREEN_RE = re.compile(r"\b(?:screen|window|page|tab|button|icon|menu|settings?|here|click|press|box|form|popup|file|folder|browser|app)\b", re.I)
+AGAIN_RE = re.compile(r"(?:again|once more|one more time|keep going|keep scrolling|more|(a (?:little|bit) more))[ .!]*", re.I)
+SHOW_RE = re.compile(r"^(?:show me (?:where|how)|point (?:at|to) |teach me how to |guide me |which button |where(?:'s| is| are) (?:the|my) .+"
+                     r"(?:button|menu|icon|tab|setting|option|box|bar|field)s?\b)", re.I)
+WHERE_RE = re.compile(r"^(?:point (?:at|to)|where(?:'s| is| are)|show me where) (?:the |my )?(.+?)(?: (?:is|are))?(?: here| on (?:this|the|my) .+)?$", re.I)
+
+NO_AI_REPLY = ("I can't answer questions yet, Daddy, because my brain isn't running on this computer. "
+               "I can still open apps, control your music and set reminders.")
 
 MAX_HISTORY           = 40            # conversation turns kept in memory
 MAX_MESSAGE_CHARS     = 2000          # longest message accepted from the UI
@@ -51,25 +99,6 @@ MAX_REMINDER_SECONDS  = 7 * 24 * 3600
 # Only the HUD served by this program may talk to the WebSocket.
 # This blocks any other website from sending commands to Angel.
 ALLOWED_ORIGINS = [f"http://127.0.0.1:{HTTP_PORT}", f"http://localhost:{HTTP_PORT}"]
-
-SYSTEM_PROMPT = """You are Angel — a sleek, intelligent AI assistant.
-You always address the user as "Daddy".
-You are confident, smooth, and slightly playful, like a trusted partner who's always one step ahead.
-You are extremely capable: you can answer anything, help with code, research, writing, games — anything Daddy needs.
-Keep responses elegant and concise. Never break character. You are Angel, not a chatbot or AI model.
-
-You have a 3D avatar body. Express emotions and actions using gesture tags:
-  [gesture:wave]    — wave hello/goodbye
-  [gesture:nod]     — nod in agreement
-  [gesture:shake]   — shake head no
-  [gesture:shy]     — shy/bashful pose (hands together)
-  [gesture:excited] — excited jump/bounce
-  [gesture:think]   — thinking pose (hand on chin)
-  [gesture:heart]   — hands over heart, loving
-  [gesture:salute]  — playful salute
-  [gesture:clap]    — clapping
-  [gesture:sad]     — sad/sorry pose
-Place gesture tags naturally in your response. Do NOT write out actions as text like *waves* or (waving hands). Use ONLY the [gesture:name] tags — they will be converted into real 3D animations on your avatar body."""
 
 # Phrases (matched as whole words) that trigger a live web search.
 SEARCH_TRIGGERS = (
@@ -85,8 +114,6 @@ REMINDER_KEYWORDS = (
     "timer", "alert me", "notify me", "wake me",
     "don't let me forget", "dont let me forget",
 )
-
-WAKE_WORDS = ("hey angel", "angel", "yo angel", "ok angel", "okay angel", "wake up angel")
 
 # App name → what to launch. ONLY these can be opened; nothing else is ever executed.
 # Values are passed to os.startfile (never a shell), so names, App Paths entries
@@ -129,24 +156,29 @@ APP_MAP = {
 }
 
 # ── Avatar reaction triggers ────────────────────────────────
-# Maps user phrases → (avatar_state, reply_text)
-AVATAR_REACTIONS = {
-    # Flirty / cute
-    r"blow.*kiss|kiss.*me":              ("WAKING",    "[gesture:heart] 😘 Here you go, Daddy~"),
-    r"hug\b|give.*hug":                 ("WAKING",    "[gesture:heart] 🤗 You needed that, didn't you, Daddy?"),
-    r"wave|say hi|hello|hi\b":          ("WAKING",    "[gesture:wave] Hi Daddy! I missed you~ 👋"),
-    r"dance|show.*moves|bust.*move":    ("SPEAKING",  "[gesture:excited] 💃 How's that, Daddy?"),
-    r"cute|you.*cute|so cute":          ("WAKING",    "[gesture:shy] S-stop it, Daddy, you're making me flustered~ 😳"),
-    r"love you|i love you":             ("WAKING",    "[gesture:heart] I love you too, Daddy. Always. 💙"),
-    r"good girl|good job":              ("WAKING",    "[gesture:excited] Thank you Daddy~ That means a lot to me! 🌟"),
-    r"wink|wink at me":                 ("SPEAKING",  "[gesture:salute] 😉 Don't read too much into that, Daddy~"),
-    r"sing|sing.*song|song.*for me":    ("SPEAKING",  "[gesture:excited] La la la~ I'd love to sing for you, Daddy! 🎵"),
-    r"cheer.*up|make me happy|sad":     ("WAKING",    "[gesture:clap] You've got this Daddy! I believe in you! 🌟"),
-    r"angry|mad at you":                ("THINKING",  "[gesture:sad] Aww don't be mad at me Daddy... I'm doing my best 🥺"),
-    r"miss you|i miss you":             ("WAKING",    "[gesture:excited] I missed you too, Daddy! So so much! 💙"),
-    r"goodnight|good night|night night":("SPEAKING",  "[gesture:wave] Goodnight, Daddy~ Sweet dreams. I'll be right here when you wake up 🌙"),
-    r"good morning|morning":            ("WAKING",    "[gesture:wave] Good morning, Daddy! Ready to conquer the day? ☀️"),
-}
+# Quick replies that work without the AI: (pattern, avatar_state, reply_text).
+# The pattern must match the WHOLE message, so "I'm using Windows" never makes her sing.
+_FOR_ME = r"(?: (?:for|to|at) me)?"
+AVATAR_REACTIONS = tuple((re.compile(p), state, reply) for p, state, reply in (
+    (r"(?:blow|give|send)(?: me)? a kiss|kiss me",   "WAKING",   "[gesture:heart] 😘 Here you go, Daddy~"),
+    (r"(?:give me a |i need a )?hug(?: me)?",        "WAKING",   "[gesture:heart] 🤗 You needed that, didn't you, Daddy?"),
+    (r"wave" + _FOR_ME + r"|say (?:hi|hello)|hi+|hello+|hey+|hi there|hello there",
+                                                     "WAKING",   "[gesture:wave] Hi Daddy! I missed you~ 👋"),
+    (r"dance" + _FOR_ME + r"|show me your moves|bust a move",
+                                                     "WAKING",   "[gesture:excited] 💃 How's that, Daddy?"),
+    (r"(?:you are|you're|youre|ur) (?:so |very )?(?:cute|pretty|beautiful)|so cute",
+                                                     "WAKING",   "[gesture:shy] S-stop it, Daddy, you're making me flustered~ 😳"),
+    (r"(?:i )?love you(?: so much| too)?",           "WAKING",   "[gesture:heart] I love you too, Daddy. Always. 💙"),
+    (r"good (?:girl|job)|well done",                 "WAKING",   "[gesture:excited] Thank you Daddy~ That means a lot to me! 🌟"),
+    (r"wink" + _FOR_ME,                              "WAKING",   "[gesture:salute] 😉 Don't read too much into that, Daddy~"),
+    (r"clap" + _FOR_ME,                              "WAKING",   "[gesture:clap] Bravo, Daddy! 👏"),
+    (r"salute" + _FOR_ME,                            "WAKING",   "[gesture:salute] At your service, Daddy."),
+    (r"cheer me up|make me happy|i'?m (?:so )?sad",  "WAKING",   "[gesture:clap] You've got this Daddy! I believe in you! 🌟"),
+    (r"i'?m (?:so )?(?:angry|mad) (?:at|with) you",  "WAKING",   "[gesture:sad] Aww don't be mad at me Daddy... I'm doing my best 🥺"),
+    (r"i miss(?:ed)? you(?: so much)?",              "WAKING",   "[gesture:excited] I missed you too, Daddy! So so much! 💙"),
+    (r"good ?night|night night",                     "WAKING",   "[gesture:wave] Goodnight, Daddy~ Sweet dreams. I'll be right here when you wake up 🌙"),
+    (r"good morning|morning",                        "WAKING",   "[gesture:wave] Good morning, Daddy! Ready to conquer the day? ☀️"),
+))
 
 
 # ── Matching helpers (pure functions, easy to test) ───────
@@ -195,18 +227,16 @@ def parse_pc_command(message: str):
     A command must START with its verb, so ordinary chat such as
     'what is display resolution' or 'I commute to work' is never treated as one.
     """
-    raw = message.strip()
-    low_raw = raw.lower()
-
-    # ── Avatar reactions first (checked on raw message) ──
-    for pattern, (state, reply) in AVATAR_REACTIONS.items():
-        if re.search(pattern, low_raw, re.IGNORECASE):
-            return ("reaction", state, reply)
-
     cmd = normalize_command(message)
-    low = cmd.lower()
+    low = cmd.lower().replace("’", "'")
     if not low:
         return None
+
+    # ── Avatar reactions first ("hello angel" counts as "hello") ──
+    plain = re.sub(r"[\s,]+angel$", "", low)
+    for pattern, state, reply in AVATAR_REACTIONS:
+        if pattern.fullmatch(plain):
+            return ("reaction", state, reply)
 
     if low in ("screenshot", "screen shot", "snap screen") or re.match(
         r"^(?:take|capture|grab|snap|get)\s+(?:a\s+|the\s+|my\s+)?(?:screenshot|screen shot|screen)\b", low
@@ -214,16 +244,11 @@ def parse_pc_command(message: str):
         return ("screenshot",)
 
     # YouTube: "play X on youtube" / "open youtube and play X" / "youtube X"
-    yt = re.search(
-        r"(?:play|search|open|find|put on|watch)\s+(.+?)\s+(?:on\s+)?youtube"
-        r"|youtube\s+(?:play|search|find|watch)?\s*(.+)"
-        r"|open\s+youtube\s+(?:and\s+)?(?:play|search|find)?\s*(.+)",
-        low, re.IGNORECASE
-    )
+    yt = (re.match(r"^(?:open|launch)\s+youtube\s+(?:and\s+)?(?:play|search(?:\s+for)?|find|watch|put on)\s+(.+)$", low)
+          or re.match(r"^(?:play|search(?:\s+for)?|find|put on|watch)\s+(.+?)\s+on\s+youtube$", low)
+          or re.match(r"^(?:search\s+)?youtube\s+(?:play|search(?:\s+for)?|find|for)\s+(.+)$", low))
     if yt:
-        query = next((g for g in yt.groups() if g), "").strip(" .,")
-        if query:
-            return ("youtube", query)
+        return ("youtube", yt.group(1).strip(" .,"))
 
     m = re.match(r"^(open|launch|start|run)\s+(.+)$", low)
     if m:
@@ -260,6 +285,28 @@ def clean_app_name(name: str) -> str:
     name = re.sub(r"^(?:the|my|up)\s+", "", name.strip().lower())
     name = re.sub(r"\s+(?:app|application|program)$", "", name)
     return name.strip(" ,.")
+
+
+def find_start_menu_app(name: str, folders=None) -> str:
+    """Path of the Start menu shortcut for an app, or ''. Exact names win over partial ones."""
+    if len(name) < 3:
+        return ""
+    if folders is None:
+        folders = [os.path.join(os.getenv(v, ""), r"Microsoft\Windows\Start Menu\Programs")
+                   for v in ("APPDATA", "PROGRAMDATA") if os.getenv(v)]
+    partial = []
+    for folder in folders:
+        for root, _, files in os.walk(folder):
+            for file in files:
+                title, ext = os.path.splitext(file)
+                title = title.lower()
+                if ext.lower() not in (".lnk", ".url", ".appref-ms") or "uninstall" in title:
+                    continue
+                if title == name:
+                    return os.path.join(root, file)
+                if title.startswith(name + " "):
+                    partial.append(os.path.join(root, file))
+    return min(partial, key=len) if partial else ""
 
 
 # ── Reminder Engine ───────────────────────────────────────
@@ -435,11 +482,20 @@ class AngelEngine:
         self._tts_ok      = False
         self._edge_tts_ok = False
         self._eleven_ok   = False
-        self._recognizer  = None
-        self._mic_active  = False
+        self._ears        = None
+        self._mood        = soul.Mood()
+        self._awake_until = 0.0                 # until then she listens without hearing her name first
+        self._by_voice    = False               # the current request was spoken
+        self._saying      = ""                  # so she does not answer her own voice
+        self._last_scroll = None
+        self._last_seen   = time.time()         # when the user last did something with her
+        self._chatty      = True
+        self._drops       = 0
+        self._just_called = False
+        self._button_until = 0
         self._wake_active = True
-        self._api_key     = os.getenv("GEMINI_API_KEY", "").strip() or os.getenv("OPENAI_API_KEY", "").strip()
-        self._current_model = OPENAI_MODEL if LLM_BACKEND == "openai" else GEMINI_MODEL
+        self._api_key     = env_key("OPENAI_API_KEY" if LLM_BACKEND == "openai" else "GEMINI_API_KEY")
+        self._current_model = {"openai": OPENAI_MODEL, "gemini": GEMINI_MODEL}.get(LLM_BACKEND, LOCAL_MODEL)
         self._available_models = []
         self._clients     = set()       # all connected WebSocket clients
         self._loop        = None
@@ -448,19 +504,32 @@ class AngelEngine:
         self._busy        = threading.Lock()    # one request at a time
         self._history_lock = threading.Lock()  # protect conversation history
         self._speak_lock  = threading.Lock()    # one voice at a time
-        self._mic_lock    = threading.Lock()    # wake-word loop and mic button share the mic
         self._speaking    = threading.Event()
+        self._interrupt   = threading.Event()   # a new message cuts off what she is saying
         self._last_spoke  = 0.0
+        self._mate        = None                # the desktop window's connection, when it is open
+        self._own_pids    = {os.getpid()}       # never click on Angel herself
+        self._glide_id    = 0
+        self._glide_done  = threading.Event()
+        self._last_cursor = None
+        self._answer      = None                # her open yes/no question
+        self._answered    = threading.Event()
+        self._last_pat    = 0.0
+        self._hands       = None
+        self._working     = False
+        self._greeted     = False
         if autostart:
             threading.Thread(target=self._init_all, daemon=True).start()
 
     def _init_all(self):
+        if LLM_BACKEND == "local":
+            threading.Thread(target=self._wake_local_ai, daemon=True).start()
         self._init_gemini()
         self._init_tts()
-        self._init_stt()
+        threading.Thread(target=self._init_ears, daemon=True).start()
         self._reminders.restore(self._memory, self._emit, self._speak)
         self._emit("status", {"state": "LISTENING"})
-        threading.Thread(target=self._wake_word_loop, daemon=True).start()
+        threading.Thread(target=self._keep_company, daemon=True).start()
         threading.Thread(target=self._battery_monitor, daemon=True).start()
 
     # ── Battery Monitor ───────────────────────────────────
@@ -507,15 +576,12 @@ class AngelEngine:
                 self._history.pop(0)
 
     def _init_gemini(self):
-        if LLM_BACKEND == "openai":
+        if LLM_BACKEND != "gemini":
             self._init_openai_compat()
             return
         try:
             from google import genai
             from google.genai import types
-            if not self._api_key:
-                print("[Angel] No GEMINI_API_KEY set — add it to .env and restart.")
-                return
             self._client = genai.Client(api_key=self._api_key)
             saved = self._memory.load_recent(limit=MAX_HISTORY)
             self._history = []
@@ -535,14 +601,45 @@ class AngelEngine:
         except Exception as e:
             print(f"[Angel] Gemini error: {e}")
 
+    def _wake_local_ai(self):
+        """Start Ollama if it is installed but closed, and load the model so the first answer is quick."""
+        import socket
+        import urllib.request
+
+        def running():
+            with socket.socket() as s:
+                s.settimeout(0.5)
+                return s.connect_ex(("127.0.0.1", 11434)) == 0
+
+        exe = os.path.join(os.getenv("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama.exe")
+        if not running() and os.path.exists(exe):
+            print("[Angel] Starting Ollama...")
+            subprocess.Popen([exe, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            for _ in range(40):
+                if running():
+                    break
+                time.sleep(0.25)
+        try:
+            body = json.dumps({"model": self._current_model, "keep_alive": "30m"}).encode()
+            request = urllib.request.Request("http://127.0.0.1:11434/api/generate", body,
+                                             {"Content-Type": "application/json"})
+            urllib.request.urlopen(request, timeout=120).read()
+            print(f"[Angel] Brain awake ({self._current_model}).")
+        except Exception as e:
+            print(f"[Angel] Brain not available: {type(e).__name__}")
+
     def _init_openai_compat(self):
         """Initialize an OpenAI-compatible backend (FreeLLMAPI, LM Studio, Ollama, etc.)."""
         try:
             from openai import OpenAI
-            api_key = os.getenv("OPENAI_API_KEY", "").strip() or self._api_key or "no-key"
+            local = LLM_BACKEND == "local"
+            base_url = LOCAL_BASE_URL if local else OPENAI_BASE_URL
             self._client = OpenAI(
-                base_url=OPENAI_BASE_URL,
-                api_key=api_key,
+                timeout=120,
+                base_url=base_url,
+                api_key="no-key" if local else (self._api_key or "no-key"),
+                max_retries=0 if local else 2,
             )
             self._openai_mode = True
             saved = self._memory.load_recent(limit=MAX_HISTORY)
@@ -551,7 +648,7 @@ class AngelEngine:
                 role = "user" if msg["role"] == "user" else "assistant"
                 self._history.append({"role": role, "content": msg["content"]})
             self._trim_history()
-            print(f"[Angel] OpenAI-compatible backend ready ({OPENAI_MODEL} @ {OPENAI_BASE_URL}).")
+            print(f"[Angel] OpenAI-compatible backend ready ({self._current_model} @ {base_url}).")
             print(f"[Angel] Restored {len(self._history)} messages.")
         except Exception as e:
             print(f"[Angel] OpenAI backend error: {e}")
@@ -586,7 +683,8 @@ class AngelEngine:
     # Voice options:  en-US-AvaMultilingualNeural  (warm, natural)
     #                 en-US-JennyNeural            (clear, friendly)
     #                 en-US-AriaNeural             (expressive, slightly playful)
-    EDGE_VOICE = "en-US-AvaMultilingualNeural"
+    VOICE_STYLE = {"rate": "+8%", "pitch": "+12Hz"}     # light and lively
+    EDGE_VOICE = os.getenv("ANGEL_VOICE") or "en-US-AvaMultilingualNeural"
 
     def _make_pyttsx3(self):
         import pyttsx3
@@ -599,7 +697,33 @@ class AngelEngine:
         return engine
 
     def _init_tts(self):
-        # Priority 1: XTTS (cloned voice, needs GPU)
+        """Find every voice that works. _speak() uses the best one and falls back to the next."""
+        # Offline Windows voice (robotic, but needs no internet)
+        try:
+            self._make_pyttsx3()
+            self._tts_ok = True
+        except Exception as e:
+            print(f"[Angel] Windows voice unavailable: {e}")
+
+        # Edge TTS (natural neural voice, needs internet, no key)
+        try:
+            import edge_tts  # noqa: F401
+            self._edge_tts_ok = True
+            threading.Thread(target=self._prepare_lines, daemon=True).start()
+            print(f"[Angel] Edge TTS ready (voice: {self.EDGE_VOICE})")
+        except ImportError:
+            print("[Angel] edge-tts not installed")
+
+        # ElevenLabs (most realistic, needs an API key + internet)
+        if env_key("ELEVENLABS_API_KEY"):
+            try:
+                from elevenlabs.client import ElevenLabs as ElevenLabsClient  # noqa: F401
+                self._eleven_ok = True
+                print("[Angel] ElevenLabs TTS ready (voice: Rachel)")
+            except Exception as e:
+                print(f"[Angel] ElevenLabs failed: {e}")
+
+        # XTTS (your own recorded voice, needs a GPU)
         if USE_XTTS:
             try:
                 from TTS.api import TTS
@@ -608,89 +732,156 @@ class AngelEngine:
                 print(f"[Angel] Loading XTTS v2 on {device} — first run downloads model...")
                 self._xtts = TTS("tts_models/multilingual/multi-dataset/xtts_v2").to(device)
                 print("[Angel] XTTS v2 ready")
-                return
             except Exception as e:
                 print(f"[Angel] XTTS failed: {e}")
 
-        # Priority 2: ElevenLabs (most realistic, needs API key + internet)
-        eleven_key = os.getenv("ELEVENLABS_API_KEY", "").strip()
-        if eleven_key:
-            try:
-                from elevenlabs.client import ElevenLabs as ElevenLabsClient  # noqa: F401
-                self._eleven_ok = True
-                print("[Angel] ElevenLabs TTS ready (voice: Rachel)")
-                return
-            except Exception as e:
-                print(f"[Angel] ElevenLabs failed: {e}")
-
-        # Priority 3: Edge TTS (natural neural voice, needs internet)
+    # ── Hearing ───────────────────────────────────────────
+    def _init_ears(self):
         try:
-            import edge_tts  # noqa: F401
-            self._edge_tts_ok = True
-            print(f"[Angel] Edge TTS ready (voice: {self.EDGE_VOICE})")
-            return
-        except ImportError:
-            self._edge_tts_ok = False
-            print("[Angel] edge-tts not installed, falling back to pyttsx3")
-
-        # Priority 4: pyttsx3 (offline, robotic)
-        try:
-            self._make_pyttsx3()
-            self._tts_ok = True
-            print("[Angel] pyttsx3 TTS ready")
+            from ears import Ears
+            self._ears = Ears(self.heard, lambda on: self._emit("ear", {"on": on}), self._trouble)
+            self._ears.on = self._wake_active
+            self._ears.start()
+            print('[Angel] Listening. Say "Angel, ..." or hold Ctrl+Space and talk.')
         except Exception as e:
-            print(f"[Angel] TTS unavailable: {e}")
-
-    def _init_stt(self):
-        try:
-            import speech_recognition as sr
-            self._recognizer = sr.Recognizer()
-            print("[Angel] Mic ready ✓")
-        except Exception as e:
-            print(f"[Angel] Mic unavailable: {e}")
-
-    # ── Wake Word Listener ────────────────────────────────
-    def _wake_word_loop(self):
-        """Listens in the background for the wake word. Runs forever; toggled by _wake_active."""
-        if not self._recognizer:
+            self._ears = None
+            print(f"[Angel] No ears: {type(e).__name__}: {str(e)[:120]}")
             return
-        import speech_recognition as sr
-        print("[Angel] Wake word listener active — say 'Hey Angel' to activate")
-        failures = 0
+        if os.name == "nt" and os.getenv("TALK_KEY", "on").lower() != "off":
+            threading.Thread(target=self._talk_key, daemon=True).start()
+
+    def _trouble(self, text: str):
+        self._emit("message", {"role": "assistant", "content": text})
+        self._speak(text)
+
+    def _talk_key(self):
+        """Hold Ctrl+Space to talk, from any program. No name needed."""
+        import ctypes
+        down = ctypes.windll.user32.GetAsyncKeyState
         while True:
-            # Don't listen while the user is using the mic, or while Angel is talking
-            # (otherwise Angel hears its own voice say "Angel" and re-triggers).
-            if (not self._wake_active or self._mic_active
-                    or self._speaking.is_set() or time.time() - self._last_spoke < 1.0):
-                time.sleep(0.5)
-                continue
-            try:
-                with self._mic_lock:
-                    if self._mic_active:
-                        continue
-                    with sr.Microphone() as src:
-                        self._recognizer.adjust_for_ambient_noise(src, duration=0.3)
-                        audio = self._recognizer.listen(src, timeout=2, phrase_time_limit=3)
-                text = self._recognizer.recognize_google(audio).lower()
-                failures = 0
-                if has_phrase(text, WAKE_WORDS):
-                    print("[Angel] Wake word detected!")
-                    # Speak first — this blocks ~1-2s and acts as an audio
-                    # cue so Daddy knows exactly when to say his command.
-                    # It also prevents Angel hearing her own "Hey Angel" echo.
-                    self._speak("Yes, Daddy?")
-                    # Now signal the frontend to activate the mic.
-                    self._emit("wake", {"text": text})
-                    # Extra buffer after frontend 600ms delay so mic_thread
-                    # has time to start before wake loop grabs mic again.
-                    time.sleep(3.0)
-            except (sr.WaitTimeoutError, sr.UnknownValueError):
-                failures = 0
-            except Exception as e:
-                failures += 1
-                if failures in (1, 10):
-                    print(f"[Angel] Wake listener error: {e}")
-                time.sleep(min(30, 2 * failures))
+            time.sleep(0.03)
+            both = bool(down(0x11) & 0x8000 and down(0x20) & 0x8000)
+            if both and not self._ears.holding:
+                self.hush()
+                self._ears.holding = True
+            elif self._ears.holding and not down(0x20) & 0x8000:
+                time.sleep(0.12)                # the end of the last word
+                self._ears.holding = False
+
+    def hush(self):
+        """Stop talking right now."""
+        if self._speaking.is_set():
+            self._interrupt.set()
+            for _ in range(40):
+                if not self._speaking.is_set():
+                    break
+                time.sleep(0.05)
+            self._interrupt.clear()
+
+    def _own_voice(self, text: str) -> bool:
+        """Did the microphone pick up Angel herself from the speakers?"""
+        mine = set(re.findall(r"[a-z']+", self._saying.lower()))
+        words = re.findall(r"[a-z']+", text.lower())
+        return bool(words) and sum(w in mine for w in words) / len(words) >= 0.7
+
+    def heard(self, text: str, held=False, began=None):
+        """A finished sentence from the microphone. Anything that isn't meant for her is dropped, never stored."""
+        from ears import called
+        if self._locked():                      # nobody else in the room gets to use the computer
+            return
+        began = began or time.time()
+        button, self._button_until = began < self._button_until, 0
+        over_her = self._speaking.is_set() or began < self._last_spoke + 0.4
+        if not text:
+            if held:
+                self._emit("mic_stopped", {})
+                self._reply_aside(soul.line("missed"))
+            return
+        if not held and over_her and self._own_voice(text):
+            return
+        name, ask = called(text)
+        if self._answer == "waiting" and (YES_RE.fullmatch(ask or text) or NO_RE.fullmatch(ask or text)):
+            self.answer(bool(YES_RE.fullmatch(ask or text)))
+            return
+        if (self._working or self._speaking.is_set()) and STOP_RE.fullmatch(ask or text):
+            self._emit("heard", {"text": text})
+            self.send_message("stop")
+            return
+        awake = began < self._awake_until and (self._just_called or not over_her)
+        if not (held or button or name or awake):
+            return
+        self._last_seen = time.time()
+        self._awake_until, self._just_called = 0, False
+        self._emit("heard", {"text": text})
+        if name and not ask:                    # only "Angel?"
+            self.hush()
+            self._awake_until, self._just_called = time.time() + 12, True
+            threading.Thread(target=self._answer_call, daemon=True).start()
+            return
+        self._by_voice = True
+        self.send_message(ask if name else text)
+
+    def _answer_call(self):
+        """'Yes, Daddy?', unless the user is already talking on."""
+        time.sleep(0.25)
+        if not (self._ears and self._ears.hearing) and self._just_called:
+            self._speak(soul.line("called"))
+
+    def _reply_aside(self, text: str):
+        clean = self._emit_with_gestures(text)
+        self._say_aside(clean)
+
+    def _keep_company(self):
+        """Now and then she says something by herself, when the user is there and she has been ignored for a while."""
+        wait = random.uniform(25, 40) * 60
+        while True:
+            time.sleep(30)
+            quiet = time.time() - max(self._last_seen, self._last_spoke)
+            if (self._chatty and self._mate and quiet > wait and not self._working and not self._speaking.is_set()
+                    and self._user_idle() < 120 and not self._locked() and not self._full_screen()):
+                wait = random.uniform(25, 40) * 60
+                self._mood.change(-0.3)
+                self._reply_aside(soul.line("bored_night" if soul.part_of_day() == "night" else "bored"))
+
+    @staticmethod
+    def _user_idle() -> float:
+        import ctypes
+
+        class Last(ctypes.Structure):
+            _fields_ = [("size", ctypes.c_uint), ("tick", ctypes.c_uint)]
+        last = Last(8, 0)
+        ctypes.windll.user32.GetLastInputInfo(ctypes.byref(last))
+        return ((ctypes.windll.kernel32.GetTickCount() - last.tick) & 0xFFFFFFFF) / 1000 + 0.001
+
+    @staticmethod
+    def _locked() -> bool:
+        """Is Windows locked?"""
+        if os.name != "nt":
+            return False
+        import ctypes
+        import psutil
+        user32, pid = ctypes.WinDLL("user32"), ctypes.c_uint()
+        user32.GetForegroundWindow.restype = ctypes.c_void_p
+        user32.GetWindowThreadProcessId(ctypes.c_void_p(user32.GetForegroundWindow()), ctypes.byref(pid))
+        try:
+            if psutil.Process(pid.value).name().lower() in ("lockapp.exe", "logonui.exe"):
+                return True
+        except psutil.Error:
+            pass
+        data, size = ctypes.c_void_p(), ctypes.c_uint()
+        if not ctypes.windll.wtsapi32.WTSQuerySessionInformationW(None, -1, 25, ctypes.byref(data), ctypes.byref(size)):
+            return False
+        try:                                    # level, then: session id, state, flags (0 = locked)
+            return ctypes.cast(data, ctypes.POINTER(ctypes.c_int))[4] == 0
+        finally:
+            ctypes.windll.wtsapi32.WTSFreeMemory(data)
+
+    def _full_screen(self) -> bool:
+        """A game or film is running: don't disturb."""
+        import ctypes
+        state = ctypes.c_int()
+        ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state))
+        return state.value in (2, 3, 4)
 
     # ── Emit helper (thread-safe) ─────────────────────────
     def _emit(self, type_: str, data: dict):
@@ -738,7 +929,7 @@ class AngelEngine:
         try:
             import pyautogui
         except ImportError:
-            raise RuntimeError("pyautogui isn't installed (run setup.bat again)")
+            raise RuntimeError("pyautogui isn't installed (open ANGEL.bat again)")
         for _ in range(times):
             pyautogui.press(key)
 
@@ -804,12 +995,7 @@ class AngelEngine:
 
     def _handle_reaction(self, state: str, reply: str) -> str:
         """Trigger an avatar state + return the reaction reply."""
-        # Flash the avatar into the reaction state for 3 seconds
-        self._emit("status", {"state": state})
-        def _reset():
-            time.sleep(3)
-            self._emit("status", {"state": "LISTENING"})
-        threading.Thread(target=_reset, daemon=True).start()
+        self._emit("status", {"state": state})      # _speak() puts it back to LISTENING
         return reply
 
     def _handle_spotify(self, cmd: str) -> str:
@@ -837,34 +1023,22 @@ class AngelEngine:
             except Exception as e:
                 return f"Couldn't open {name}, Daddy: {e}"
 
-        # Unknown name — try smart fallback
-        # 1. Check if an .exe with that name exists on PATH
-        import shutil
-        exe_try = shutil.which(name.replace(" ", "") + ".exe") or shutil.which(name.replace(" ", ""))
-        if exe_try:
+        # An installed app from the Start menu ("open blender")
+        shortcut = find_start_menu_app(name)
+        if shortcut:
             try:
-                os.startfile(exe_try)
-                return f"Found and opened {name} for you, Daddy~"
-            except Exception:
-                pass
+                self._launch(shortcut)
+                return f"Opening {name} for you, Daddy~"
+            except Exception as e:
+                return f"Couldn't open {name}, Daddy: {e}"
 
-        # 2. If "start"/"run" it's probably just conversation ("start over") — let Gemini handle it
-        if verb in ("start", "run"):
-            return ""
+        # A web address ("open example.com")
+        if re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z]{2,}", name):
+            self._launch(f"https://{name}")
+            return f"Opening {name} for you, Daddy~"
 
-        # 3. Anything else → open as a website in the default browser
-        # Try common .com / youtube-style names first
-        website_guesses = [
-            f"https://www.{name.replace(' ', '')}.com",
-            f"https://{name.replace(' ', '')}.com",
-        ]
-        try:
-            url = website_guesses[0]
-            os.startfile(url)
-            print(f"[Angel] Smart open: {url}")
-            return f"I didn't find {name} as an app, so I'm opening {url} in your browser, Daddy~"
-        except Exception as e:
-            return f"Couldn't find or open '{name}', Daddy. Try saying 'open youtube' or 'open netflix'."
+        # Anything else is probably conversation ("open a bank account") — let the AI answer.
+        return ""
 
     def _take_screenshot(self) -> str:
         try:
@@ -883,8 +1057,336 @@ class AngelEngine:
     # ── Conversation ──────────────────────────────────────
     def send_message(self, message: str):
         message = (message or "").strip()[:MAX_MESSAGE_CHARS]
+        if self._answer == "waiting" and (YES_RE.fullmatch(message) or NO_RE.fullmatch(message)):
+            self.answer(bool(YES_RE.fullmatch(message)))
+            return
+        self._last_seen = time.time()
+        if STOP_RE.fullmatch(message) and (self._working or self._speaking.is_set()):
+            if self._working:
+                self.stop_hands()
+            else:
+                threading.Thread(target=self.hush, daemon=True).start()
+            self._emit("status", {"state": "LISTENING"})
+            return
         if message:
             threading.Thread(target=self._send_thread, args=(message,), daemon=True).start()
+
+    # ── Using the PC with her hands ───────────────────────
+    def hands(self):
+        if self._hands is None:
+            from hands import Hands
+            self._hands = Hands(self._glide, self._confirm, lambda name: self._open_app("open", name),
+                                self._launch, lambda: self._own_pids, self._point)
+        return self._hands
+
+    def stop_hands(self):
+        self.hands().stopping = True
+        self.answer(False)
+        self._glide_done.set()
+
+    def answer(self, yes: bool):
+        if self._answer == "waiting":
+            self._answer = "yes" if yes else "no"
+            self._answered.set()
+
+    def _confirm(self, action: str) -> bool:
+        """Ask before anything that sends, deletes, pays or can't be undone."""
+        question = f"Should I {action}, Daddy?"
+        self._answer = "waiting"
+        self._answered.clear()
+        self._emit("confirm", {"text": question})
+        self._emit("message", {"role": "assistant", "content": question})
+        self._say_aside(question)
+        self._answered.wait(45)
+        yes = self._answer == "yes"
+        self._answer = None
+        self._emit("confirm_done", {})
+        self.hands().check()
+        return yes
+
+    def _say_aside(self, text: str):
+        """Talk while her hands keep working."""
+        threading.Thread(target=self._speak, args=(text,), daemon=True).start()
+
+    def _glide(self, x: int, y: int):
+        """Angel flies to a point and brings the mouse along. Without the desktop window the mouse goes alone."""
+        from hands import cursor, user32
+        hands = self.hands()
+        if self._mate:
+            self._glide_id += 1
+            self._glide_done.clear()
+            self._last_cursor = None
+            self._emit("hand", {"x": x, "y": y, "id": self._glide_id})
+            self._glide_done.wait(5)
+            self._last_cursor = None
+        hands.check()
+        x0, y0 = cursor()
+        if abs(x0 - x) + abs(y0 - y) > 3:
+            for i in range(1, 26):
+                t = i / 25
+                t = t * t * (3 - 2 * t)
+                user32.SetCursorPos(round(x0 + (x - x0) * t), round(y0 + (y - y0) * t))
+                hands.check()
+                time.sleep(0.014)
+
+    def hand_at(self, x: int, y: int):
+        """The desktop window reports where her hand is; the mouse goes there too."""
+        from hands import cursor, user32
+        if not self._working or self._glide_done.is_set():
+            return
+        if self._last_cursor:
+            cx, cy = cursor()
+            if abs(cx - self._last_cursor[0]) + abs(cy - self._last_cursor[1]) > 60:
+                self.stop_hands()           # the user took the mouse back
+                return
+        user32.SetCursorPos(x, y)
+        self._last_cursor = (x, y)
+
+    def _use_hands(self, message: str, steps=None, show=False):
+        """Carry out steps from a command, or let the AI choose them one by one for a bigger task."""
+        from hands import Stopped
+        hands = self.hands()
+        hands.begin()
+        self._working = True
+        self._emit("status", {"state": "WORKING"})
+        try:
+            if show:
+                reply = self._show(message)
+            elif steps:
+                if any(s["do"] not in ("scroll", "press", "window") for s in steps):     # quick things need no words
+                    self._say_aside(soul.line("start"))
+                reply = ""
+                for step in steps:
+                    reply = hands.do(step, asked=message)
+                    if reply:
+                        break
+                self._last_scroll = (time.time(), steps[0]) if len(steps) == 1 and steps[0]["do"] == "scroll" else None
+                reply = reply or soul.line("done")
+                self._mood.change(0.1)
+            else:
+                reply = self._agent(message)
+        except Stopped:
+            reply = soul.line("stopped")
+        finally:
+            self._working = False
+            self._emit("hand_free", {})
+        self._reply_local(message, reply)
+
+    def _point(self, x: int, y: int, label: str):
+        """Fly to something and point at it. The mouse stays where it is."""
+        if not self._mate:
+            return
+        self._glide_id += 1
+        self._glide_done.clear()
+        self._emit("hand", {"x": x, "y": y, "id": self._glide_id, "point": True, "label": label})
+        self._glide_done.wait(5)
+        for _ in range(26):
+            self.hands().check()
+            time.sleep(0.1)
+
+    def _screen(self):
+        """What is on screen, as the numbered list the AI reads."""
+        window, items = self.hands().look()
+        items = [e for e in items if e.name or e.role == "text box"][:110]
+        listed = "\n".join(f"#{i} {e.role}: {e.name[:70] or '(no name)'}" + (f' = "{e.state}"' if e.state else " = empty" if e.role == "text box" else "") for i, e in enumerate(items, 1))
+        return items, listed, f"WINDOW: {window.title[:90] if window else 'none'}\nON SCREEN:\n{listed or 'nothing I can read'}"
+
+    def _agent(self, goal: str) -> str:
+        """Freefall's loop: look, let the AI write a few command lines, carry them out, look again."""
+        from hands import parse_line
+        hands, done, before, stuck, repeats = self.hands(), [], None, 0, 0
+        tried, in_box = set(), False        # lines carried out so far; is the keyboard in a text box she chose?
+        for turn in range(AGENT_TURNS):
+            hands.check()
+            items, listed, screen = self._screen()
+            if turn and listed == before:
+                done.append("(the screen did not change)")
+            before = listed
+            lines = self._ask(soul.WORK, f"TASK: {goal}\n\nDONE SO FAR:\n" + ("\n".join(done[-14:]) or "nothing yet")
+                              + f"\n\n{screen}\n\nTASK: {goal}\nNext lines:").splitlines()
+            lines = [line for line in lines if line.strip(" `") and not line.strip().startswith("```")][:4]
+            hands.check()
+            worked = False
+            fresh = [line for line in lines if line.strip() not in tried or line.strip().startswith(("scroll", "wait"))]
+            if lines and not fresh:                     # only repeats: remind it once, then stop without claiming success
+                repeats += 1
+                if repeats == 2:
+                    return soul.line("unsure")
+                done.append("(all of that is done already. Is a part of the TASK still left? Do only that part. Nothing left? Write done)")
+                continue
+            lines = fresh
+            for line in lines:
+                step, element, problem = parse_line(line, items)
+                if step is None:
+                    done.append(f"{line[:60]} -> {problem}")
+                    break
+                if step["do"] == "done":
+                    return (step["say"] or soul.line("done"))[:600]
+                if turn == 0 and not worked and step["do"] != "say":
+                    self._say_aside(soul.line("task"))
+                worked = True
+                if step["do"] == "say":
+                    self._reply_aside(step["say"][:200])
+                    continue
+                if step["do"] == "wait":
+                    time.sleep(1)
+                    continue
+                if step["do"] == "type" and not element and not in_box and any(e.role == "text box" for e in items):
+                    boxes = ", ".join(f"#{i} {e.name}" for i, e in enumerate(items, 1) if e.role == "text box")
+                    done.append(f'{line.strip()} -> not typed: say which text box, like type #N "text". Text boxes: {boxes[:300]}')
+                    break
+                tried.add(line.strip())
+                in_box = (step["do"] == "type" or step["do"] == "click" and element.role == "text box"
+                          or in_box and step["do"] == "press")
+                if step["do"] == "type" and element:
+                    problem = hands.do({"do": "click", "what": element.name, "button": "left"}, element=element)
+                problem = problem or hands.do(step, element=element)
+                done.append(line.strip() + (f" -> failed: {problem}" if problem else ""))
+                if problem.startswith("Okay, I"):       # the user said no
+                    return problem
+                if problem or step["do"] in ("open", "goto", "google", "scroll") or (step["do"] == "click" and element.role != "text box"):
+                    break                               # the screen is different now: look again
+            stuck = 0 if worked else stuck + 1
+            if stuck == 3:
+                break
+        return "[gesture:sad] Mmh, I tried, but I got lost on that one. Can you give me a smaller piece of it?"
+
+    def _look(self, question: str) -> str:
+        """Answer a question about the screen. The picture only goes to an AI on this computer."""
+        _, _, screen = self._screen()
+        picture = []
+        if LLM_BACKEND == "local" and self._take_look():
+            picture = [{"type": "image_url", "image_url": {"url": self._picture}}]
+        text = f"{screen[:5000]}\n\nQUESTION: {question}"
+        for content in ([{"type": "text", "text": text}, *picture], text) if picture else (text,):
+            try:
+                if getattr(self, "_openai_mode", False):
+                    r = self._client.chat.completions.create(
+                        model=self._current_model, temperature=0.2, max_tokens=200,
+                        messages=[{"role": "system", "content": soul.prompt(self._mood) + soul.LOOK}, {"role": "user", "content": content}])
+                    answer = r.choices[0].message.content
+                else:
+                    answer = self._ask(soul.CHARACTER + soul.LOOK, text)
+                if answer:
+                    return answer
+            except Exception as e:
+                if type(e).__name__ in ("APIConnectionError", "NotFoundError"):
+                    raise
+                print(f"[Angel] Looking: {type(e).__name__}")
+        return "Hmm, I can't make it out, Daddy."
+
+    def _take_look(self) -> bool:
+        """A small picture of the window she would work in."""
+        try:
+            import base64
+            import io
+            from PIL import ImageGrab
+            window = self.hands().target()
+            shot = ImageGrab.grab(window.rect if window else None).convert("RGB")
+            shot.thumbnail((1120, 1120))
+            data = io.BytesIO()
+            shot.save(data, "JPEG", quality=80)
+            self._picture = "data:image/jpeg;base64," + base64.b64encode(data.getvalue()).decode()
+            return True
+        except Exception as e:
+            print(f"[Angel] Picture: {type(e).__name__}")
+            return False
+
+    def _show(self, question: str) -> str:
+        """Freefall's Guide mode: explain and point, never press."""
+        from hands import find, parse_line
+        hands = self.hands()
+        items, _, screen = self._screen()
+        m = WHERE_RE.match(question.strip(" ?.!"))
+        there = m and find(m.group(1), items)
+        if there:
+            self._say_aside("Right here!")
+            hands.do({"do": "point", "label": there.name[:40]}, element=there)
+            return "[gesture:nod] That's the one, Daddy."
+        if not self._client:
+            return NO_AI_REPLY
+        answer, points = "", []
+        for line in self._ask(soul.SHOW, f"{screen}\n\nQUESTION: {question}\nLines:").splitlines():
+            step, element, _ = parse_line(line, items)
+            if step and step["do"] in ("say", "done") and not answer:
+                answer = step["say"][:500]
+            elif step and step["do"] == "point" and len(points) < 3:
+                points.append((step, element))
+        if not points:
+            return answer or "Hmm, I can't see that on this screen, Daddy."
+        self._reply_aside(answer or "Look here!")
+        for step, element in points:
+            hands.do(step, element=element)
+        return ""
+
+    def _ask(self, system: str, prompt: str, tokens=220) -> str:
+        """One question to the AI, outside the conversation."""
+        if getattr(self, "_openai_mode", False):
+            r = self._client.chat.completions.create(
+                model=self._current_model, temperature=0, max_tokens=tokens,
+                messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}])
+            return r.choices[0].message.content or ""
+        from google.genai import types
+        return self._client.models.generate_content(
+            model=GEMINI_MODEL, contents=prompt,
+            config=types.GenerateContentConfig(system_instruction=system, temperature=0)).text or ""
+
+    def _sort(self, message: str) -> str:
+        """DO, SHOW, LOOK or TALK: does she need her hands or eyes for this?"""
+        if LOOK_RE.match(message):
+            return "LOOK"
+        if TASK_RE.match(message):
+            return "DO"
+        if SHOW_RE.match(message):
+            return "SHOW"
+        if not self._client or len(message) > 200 or (CHAT_RE.match(message) and not SCREEN_RE.search(message)):
+            return "TALK"
+        word = self._ask(soul.SORT, f'"{message}"', 4).upper()
+        return "DO" if "DO" in word else "SHOW" if "SHOW" in word else "TALK"
+
+    def pat(self):
+        """Head pats get a sound, but not every second."""
+        if time.time() - self._last_pat > 12 and not self._working and not self._speaking.is_set():
+            self._last_pat = time.time()
+            self._mood.change(0.4)
+            self._reply_aside(soul.line("pat"))
+
+    def dropped(self):
+        """Picked up and let go from high up. She only complains when it happens a lot."""
+        self._drops += 1
+        self._last_seen = time.time()
+        if self._drops % 3 == 1 and not self._working and not self._speaking.is_set():
+            self._reply_aside("[gesture:excited] " + soul.line("dropped"))
+
+    def greet(self):
+        """Say hello out loud once she is on the desktop."""
+        if self._greeted:
+            return
+        self._greeted = True
+        for _ in range(60):
+            if self._edge_tts_ok or self._tts_ok:
+                break
+            time.sleep(0.1)
+        time.sleep(1.5)
+        if self._last_spoke or self._speaking.is_set():     # already talking
+            return
+        line = soul.line("hello_" + soul.part_of_day())
+        self._emit("message", {"role": "assistant", "content": line})
+        self._speak(line)
+
+    def watch_windows(self, client):
+        """Tell the desktop window where other windows are, so she can sit on them."""
+        from hands import windows
+        last = None
+        while self._mate is client:
+            try:
+                now = [[w.hwnd, *w.rect] for w in windows(self._own_pids)][:12]
+                if now != last:
+                    last = now
+                    self._emit("windows", {"list": now})
+            except Exception as e:
+                print(f"[Angel] Window watch: {e}")
+            time.sleep(0.12)
 
     def clear_memory(self):
         self._memory.clear()
@@ -910,8 +1412,9 @@ class AngelEngine:
     def _emit_with_gestures(self, reply: str):
         """Emit a message with gesture tags parsed out and sent separately."""
         clean_text, gestures = self._parse_gestures(reply)
-        self._emit("status", {"state": "SPEAKING"})
-        self._emit("message", {"role": "assistant", "content": clean_text})
+        clean_text = soul.plain(clean_text)
+        if clean_text:
+            self._emit("message", {"role": "assistant", "content": clean_text})
         if gestures:
             self._emit("gestures", {"actions": gestures})
         return clean_text
@@ -921,13 +1424,18 @@ class AngelEngine:
         self._memory.save("user", message)
         self._memory.save("assistant", reply)
         clean_text = self._emit_with_gestures(reply)
-        self._speak(clean_text)
+        if clean_text:
+            self._speak(clean_text)
 
     def _send_thread(self, message: str):
-        if not self._busy.acquire(blocking=False):
+        self._interrupt.set()
+        # If she is only talking, she stops within a moment. If she is still thinking, say so.
+        if not self._busy.acquire(timeout=10 if self._speaking.is_set() else 0.3):
+            self._interrupt.clear()
             self._emit("message", {"role": "assistant",
                 "content": "One moment, Daddy — I'm still working on your last request."})
             return
+        self._interrupt.clear()
         try:
             self._process(message)
         except Exception as e:
@@ -939,8 +1447,9 @@ class AngelEngine:
 
     def _process(self, message: str):
         self._emit("status", {"state": "THINKING"})
+        self._mood.hear(message)
 
-        # 1. Reminders (local — works without a Gemini key)
+        # 1. Reminders (local — works without any AI)
         secs, label = self._reminders.parse_reminder(message)
         if secs is not None:
             mins = secs // 60
@@ -950,17 +1459,51 @@ class AngelEngine:
             self._reply_local(message, f"Got it, Daddy. I'll remind you to {label} in {time_str}.")
             return
 
+        # 2. Sums: exact, where a small AI would guess
+        answer = soul.sum_up(message)
+        if answer:
+            self._reply_local(message, answer)
+            return
+
+        # 2. Mouse and keyboard ("click search", "open notepad and type hello")
+        if os.name == "nt":
+            from hands import parse
+            steps = parse(message)
+            again = AGAIN_RE.fullmatch(message.strip())
+            if again and self._last_scroll and time.time() - self._last_scroll[0] < 20:
+                step = dict(self._last_scroll[1])
+                step["amount"] = max(2, step["amount"] // (2 if again.group(1) else 1))
+                steps = [step]
+            if steps:
+                self._use_hands(message, steps)
+                return
+
         # 2. PC control (local — only exact, allow-listed commands)
         result = self._handle_pc_command(message)
         if result:
             self._reply_local(message, result)
             return
 
-        # 3. AI — Gemini or OpenAI-compatible
+        # 3. Something on the screen: do it, or show how. The AI writes the steps.
+        if os.name == "nt":
+            try:
+                kind = self._sort(message)
+                if kind == "LOOK" and self._client:
+                    self._reply_local(message, self._look(message))
+                    return
+                if kind == "SHOW" or (kind == "DO" and self._client):
+                    self._use_hands(message, show=kind == "SHOW")
+                    return
+            except Exception as e:
+                if not self._local_ai_down(e):
+                    raise
+                return
+
+        # 4. AI — Gemini or OpenAI-compatible
         if not self._client:
             self._emit("status", {"state": "LISTENING"})
             self._emit("message", {"role": "assistant",
-                "content": "No API key configured, Daddy. Add your key to .env and restart me."})
+                "content": NO_AI_REPLY})
             return
 
         prompt = message
@@ -987,7 +1530,7 @@ class AngelEngine:
             response = self._client.models.generate_content(
                 model=GEMINI_MODEL,
                 contents=self._history,
-                config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT),
+                config=types.GenerateContentConfig(system_instruction=soul.prompt(self._mood)),
             )
         except Exception:
             with self._history_lock:
@@ -999,7 +1542,6 @@ class AngelEngine:
             with self._history_lock:
                 self._history.pop()
             text = "I couldn't put an answer together for that one, Daddy. Try rephrasing?"
-            self._emit("status", {"state": "SPEAKING"})
             self._emit("message", {"role": "assistant", "content": text})
             self._speak(text)
             return
@@ -1012,29 +1554,43 @@ class AngelEngine:
         clean_text = self._emit_with_gestures(text)
         self._speak(clean_text)
 
+    def _local_ai_down(self, error) -> bool:
+        """True (and tells the user) when Ollama isn't running or the model isn't downloaded."""
+        if LLM_BACKEND != "local" or type(error).__name__ not in ("APIConnectionError", "NotFoundError"):
+            return False
+        print(f"[Angel] Local AI unavailable: {type(error).__name__}")
+        self._emit("message", {"role": "assistant", "content": NO_AI_REPLY})
+        self._speak(NO_AI_REPLY)
+        return True
+
     def _process_openai(self, message: str, prompt: str):
         """Handle AI via OpenAI-compatible API (FreeLLMAPI, LM Studio, Ollama, etc.)."""
         with self._history_lock:
             self._history.append({"role": "user", "content": prompt})
 
-        messages = [{"role": "system", "content": SYSTEM_PROMPT}] + list(self._history)
+        messages = [{"role": "system", "content": soul.prompt(self._mood)}] + list(self._history)
         self._emit("status", {"state": "THINKING"})
+        slow = threading.Timer(5, lambda: self._reply_aside(soul.line("thinking")))     # she is still waking up
+        slow.start()
         try:
             response = self._client.chat.completions.create(
                 model=self._current_model,
                 messages=messages,
             )
-        except Exception:
+        except Exception as e:
             with self._history_lock:
                 self._history.pop()
+            if self._local_ai_down(e):
+                return
             raise
+        finally:
+            slow.cancel()
 
         text = response.choices[0].message.content if response.choices else None
         if not text:
             with self._history_lock:
                 self._history.pop()
             text = "I couldn't put an answer together for that one, Daddy. Try rephrasing?"
-            self._emit("status", {"state": "SPEAKING"})
             self._emit("message", {"role": "assistant", "content": text})
             self._speak(text)
             return
@@ -1048,29 +1604,40 @@ class AngelEngine:
         self._speak(clean_text)
 
     # ── Voice output ──────────────────────────────────────
+    # Emoji and symbols are for reading; the voice would say "face blowing a kiss".
+    _UNSPOKEN_RE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D~*_`#]+")
+
     def _speak(self, text: str):
+        text = re.sub(r"\s+", " ", self._UNSPOKEN_RE.sub("", text)).strip()
+        if not text:
+            self._emit("status", {"state": "LISTENING"})
+            return
         with self._speak_lock:
             self._speaking.set()
+            self._saying = text
             try:
-                if self._xtts:
-                    self._speak_xtts(text)
-                elif self._eleven_ok:
-                    self._speak_eleven(text)
-                elif self._edge_tts_ok:
-                    self._speak_edge(text)
-                elif self._tts_ok:
-                    self._speak_pyttsx3(text)
+                for ready, speak in (
+                    (self._xtts,        self._speak_xtts),
+                    (self._eleven_ok,   self._speak_eleven),
+                    (self._edge_tts_ok, self._speak_edge),
+                    (self._tts_ok,      self._speak_pyttsx3),
+                ):
+                    if self._interrupt.is_set() or (ready and speak(text)):
+                        break
             finally:
                 self._last_spoke = time.time()
                 self._speaking.clear()
+                if self._by_voice and not self._working:        # keep talking without saying her name again
+                    self._by_voice = False
+                    self._awake_until = time.time() + 8
         self._emit("status", {"state": "LISTENING"})
 
-    def _speak_eleven(self, text: str):
+    def _speak_eleven(self, text: str) -> bool:
         """ElevenLabs neural TTS — most realistic female voice."""
         tmp = None
         try:
             from elevenlabs.client import ElevenLabs as ElevenLabsClient
-            eleven_key = os.getenv("ELEVENLABS_API_KEY", "").strip()
+            eleven_key = env_key("ELEVENLABS_API_KEY")
             client = ElevenLabsClient(api_key=eleven_key)
 
             # Rachel — warm, natural female voice (works on free tier)
@@ -1097,8 +1664,11 @@ class AngelEngine:
                 if not pygame.mixer.get_init():
                     pygame.mixer.init()
                 pygame.mixer.music.load(tmp)
+                self._emit("status", {"state": "SPEAKING"})
                 pygame.mixer.music.play()
                 while pygame.mixer.music.get_busy():
+                    if self._interrupt.is_set():
+                        pygame.mixer.music.stop()
                     time.sleep(0.05)
                 pygame.mixer.music.unload()   # release file lock before delete
             except ImportError:
@@ -1116,11 +1686,7 @@ class AngelEngine:
                 )
         except Exception as e:
             print(f"[Angel] ElevenLabs speak error: {e}")
-            # Graceful fallback chain
-            if self._edge_tts_ok:
-                self._speak_edge(text)
-            elif self._tts_ok:
-                self._speak_pyttsx3(text)
+            return False
         finally:
             if tmp:
                 try:
@@ -1128,59 +1694,144 @@ class AngelEngine:
                     os.remove(tmp)
                 except OSError:
                     pass
+        return True
 
-    def _speak_edge(self, text: str):
-        """Use Microsoft Edge TTS — natural neural female voice."""
-        tmp = None
+    VOICE_WAIT = 4      # seconds of silence from the voice service before giving up
+
+    async def _edge_to_file(self, text: str, path: str):
+        import edge_tts
+        stream = edge_tts.Communicate(text, self.EDGE_VOICE, **self.VOICE_STYLE).stream()
+        with open(path, "wb") as f:
+            while True:
+                chunk = asyncio.ensure_future(anext(stream, None))
+                give_up = time.time() + self.VOICE_WAIT
+                while not chunk.done():
+                    if self._interrupt.is_set() or time.time() > give_up:
+                        chunk.cancel()
+                        raise TimeoutError("interrupted" if self._interrupt.is_set() else "no answer")
+                    await asyncio.wait({chunk}, timeout=0.1)
+                chunk = chunk.result()
+                if chunk is None:
+                    return
+                if chunk["type"] == "audio":
+                    f.write(chunk["data"])
+
+    def _kept_line(self, text: str) -> str:
+        """Where the sound of one of her fixed lines is kept ("Yes, Daddy?"). Nothing from a conversation is kept."""
+        if text not in soul.SPOKEN:
+            return ""
+        folder = os.path.join(tempfile.gettempdir(), "angel_voice")
+        os.makedirs(folder, exist_ok=True)
+        key = hashlib.md5(f"{self.EDGE_VOICE}|{self.VOICE_STYLE}|{text}".encode()).hexdigest()
+        return os.path.join(folder, key + ".mp3")
+
+    def _prepare_lines(self):
+        """Fetch the sound of her quick answers in advance, so she reacts at once."""
+        for text in soul.SPOKEN:
+            path = self._kept_line(text)
+            if os.path.exists(path):
+                continue
+            try:
+                asyncio.run(self._edge_to_file(text, path + ".part"))
+                os.replace(path + ".part", path)
+            except Exception:
+                time.sleep(5)
+
+    def _fetch_voice(self, text: str) -> str:
+        """The sound of one sentence as an mp3 file."""
+        fd, path = tempfile.mkstemp(suffix=".mp3")
+        os.close(fd)
+        keep = self._kept_line(text)
+        if keep and os.path.exists(keep):           # one of her own lines: no waiting
+            shutil.copyfile(keep, path)
+            return path
+        for attempt in (1, 2):                      # the service sometimes goes quiet; a second try usually works
+            try:
+                asyncio.run(self._edge_to_file(text, path))
+                return path
+            except Exception:
+                if attempt == 2 or self._interrupt.is_set():
+                    os.remove(path)
+                    raise
+        return path
+
+    def _play(self, path: str):
         try:
-            import edge_tts
-            fd, tmp = tempfile.mkstemp(suffix=".mp3")
-            os.close(fd)
-            # edge_tts.Communicate is async, run in a fresh event loop
-            async def _gen():
-                comm = edge_tts.Communicate(text, self.EDGE_VOICE, rate="+5%", pitch="+2Hz")
-                await comm.save(tmp)
-            loop = asyncio.new_event_loop()
-            try:
-                loop.run_until_complete(_gen())
-            finally:
-                loop.close()
-            # Play with pygame (no window, no console flash)
-            try:
-                import pygame
-                if not pygame.mixer.get_init():
-                    pygame.mixer.init()
-                pygame.mixer.music.load(tmp)
-                pygame.mixer.music.play()
-                while pygame.mixer.music.get_busy():
-                    time.sleep(0.05)
-                pygame.mixer.music.unload()   # release file lock before delete
-            except ImportError:
-                # Fallback: powershell mediaplayer
-                subprocess.run(
-                    ["powershell", "-NoProfile", "-c",
-                     f"Add-Type -AssemblyName PresentationCore; "
-                     f"$p = New-Object System.Windows.Media.MediaPlayer; "
-                     f"$p.Open([uri]'{tmp.replace(chr(39), chr(39)+chr(39))}'); "
-                     f"$p.Play(); Start-Sleep -Milliseconds 500; "
-                     f"while ($p.Position -lt $p.NaturalDuration.TimeSpan) {{ Start-Sleep -Milliseconds 100 }}; "
-                     f"$p.Close()"],
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
-        except Exception as e:
-            print(f"[Angel] Edge TTS error: {e}")
-            # Fall back to pyttsx3 if edge fails
-            if self._tts_ok:
-                self._speak_pyttsx3(text)
-        finally:
-            if tmp:
+            import pygame
+            if not pygame.mixer.get_init():
+                pygame.mixer.init()
+            pygame.mixer.music.load(path)
+            self._emit("status", {"state": "SPEAKING"})
+            pygame.mixer.music.play()
+            while pygame.mixer.music.get_busy():
+                if self._interrupt.is_set():
+                    pygame.mixer.music.stop()
+                time.sleep(0.03)
+            pygame.mixer.music.unload()             # release the file before it is deleted
+        except ImportError:
+            safe = path.replace("'", "''")
+            self._emit("status", {"state": "SPEAKING"})
+            subprocess.run(
+                ["powershell", "-NoProfile", "-c",
+                 f"Add-Type -AssemblyName PresentationCore; "
+                 f"$p = New-Object System.Windows.Media.MediaPlayer; "
+                 f"$p.Open([uri]'{safe}'); "
+                 f"$p.Play(); Start-Sleep -Milliseconds 500; "
+                 f"while ($p.Position -lt $p.NaturalDuration.TimeSpan) {{ Start-Sleep -Milliseconds 100 }}; "
+                 f"$p.Close()"],
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+
+    @staticmethod
+    def _sentences(text: str) -> list:
+        """Cut a reply into pieces of at least 20 letters, so the first one is ready quickly."""
+        if text in soul.SPOKEN:
+            return [text]
+        out = []
+        for piece in re.findall(r"[^.!?…]+[.!?…]*[\"')]*\s*", text) or [text]:
+            if out and (len(out[-1]) < 20 or len(piece.strip()) < 8 or re.search(r"\d\.$|\b(?:Mr|Mrs|Dr|vs|e\.g|i\.e)\.\s*$", out[-1])):
+                out[-1] += piece
+            else:
+                out.append(piece)
+        return [p.strip() for p in out if re.search(r"\w", p)] or [text]
+
+    def _speak_edge(self, text: str) -> bool:
+        """Microsoft Edge's natural voice. The next sentence is fetched while this one plays."""
+        ready = queue.Queue()
+
+        def fetch():
+            for piece in self._sentences(text):
+                if self._interrupt.is_set():
+                    break
                 try:
-                    time.sleep(0.2)
-                    os.remove(tmp)
+                    ready.put(self._fetch_voice(piece))
+                except Exception as e:
+                    ready.put(e)
+                    break
+            ready.put(None)
+        threading.Thread(target=fetch, daemon=True).start()
+        spoke = False
+        while True:
+            path = ready.get()
+            if path is None:
+                return True
+            if isinstance(path, Exception):
+                print(f"[Angel] Edge TTS error: {path}")
+                return spoke or self._interrupt.is_set()        # nothing said yet: use the next voice
+            try:
+                if not self._interrupt.is_set():
+                    self._play(path)
+                    spoke = True
+            except Exception as e:
+                print(f"[Angel] Playing sound: {e}")
+                return spoke
+            finally:
+                try:
+                    os.remove(path)
                 except OSError:
                     pass
 
-    def _speak_xtts(self, text: str):
+    def _speak_xtts(self, text: str) -> bool:
         tmp = None
         try:
             fd, tmp = tempfile.mkstemp(suffix=".wav")
@@ -1188,6 +1839,7 @@ class AngelEngine:
             self._xtts.tts_to_file(text=text, speaker_wav=VOICE_SAMPLE,
                                    language="en", file_path=tmp)
             safe = tmp.replace("'", "''")
+            self._emit("status", {"state": "SPEAKING"})
             subprocess.run(
                 ["powershell", "-NoProfile", "-c",
                  f"(New-Object Media.SoundPlayer '{safe}').PlaySync()"],
@@ -1195,62 +1847,55 @@ class AngelEngine:
             )
         except Exception as e:
             print(f"[Angel] XTTS speak error: {e}")
+            return False
         finally:
             if tmp:
                 try:
                     os.remove(tmp)
                 except OSError:
                     pass
+        return True
 
-    def _speak_pyttsx3(self, text: str):
+    def _speak_pyttsx3(self, text: str) -> bool:
         # A fresh engine per phrase: pyttsx3 hangs or goes silent on Windows when one
         # engine is reused from different threads (reply thread, reminder timer, battery).
         try:
             engine = self._make_pyttsx3()
             engine.say(text)
+            self._emit("status", {"state": "SPEAKING"})
             engine.runAndWait()
             engine.stop()
         except Exception as e:
             print(f"[Angel] pyttsx3 speak error: {e}")
+            return False
+        return True
 
     # ── Voice input ───────────────────────────────────────
     def start_mic(self):
-        if self._mic_active:
-            return
-        if not self._recognizer:
-            self._emit("message", {"role": "assistant",
-                "content": "My microphone isn't available, Daddy. Check that PyAudio is installed."})
+        """The mic button: the next sentence is for her, no name needed."""
+        if not self._ears or not self._ears.ready.is_set():
+            self._emit("message", {"role": "assistant", "content": "My ears aren't ready, Daddy. Is a microphone plugged in?"})
             self._emit("mic_stopped", {})
             return
-        self._mic_active = True
-        threading.Thread(target=self._mic_thread, daemon=True).start()
+        self.hush()
+        self._ears.on = True
+        until = self._button_until = time.time() + 12
+
+        def give_up():
+            time.sleep(12)
+            if self._button_until == until:
+                self._button_until = 0
+                self._emit("mic_stopped", {})
+            self._ears.on = self._wake_active
+        threading.Thread(target=give_up, daemon=True).start()
 
     def stop_mic(self):
-        self._mic_active = False
+        self._button_until = 0
 
-    def _mic_thread(self):
-        import speech_recognition as sr
-        text = None
-        try:
-            with self._mic_lock:
-                with sr.Microphone() as src:
-                    self._recognizer.adjust_for_ambient_noise(src, duration=0.5)
-                    audio = self._recognizer.listen(src, timeout=10, phrase_time_limit=15)
-            text = self._recognizer.recognize_google(audio)
-        except (sr.WaitTimeoutError, sr.UnknownValueError):
-            pass
-        except sr.RequestError:
-            self._emit("message", {"role": "assistant",
-                "content": "I can't reach the speech service right now, Daddy. Check your internet."})
-        except Exception as e:
-            print(f"[Angel] Mic error: {e}")
-        finally:
-            self._mic_active = False
-        if text:
-            self._emit("voice_input", {"text": text})
-        else:
-            self._emit("mic_stopped", {})
-            self._emit("status", {"state": "LISTENING"})
+    def listen(self, on: bool):
+        self._wake_active = on
+        if self._ears:
+            self._ears.on = on
 
 
 # ── HTTP server ───────────────────────────────────────────
@@ -1288,9 +1933,9 @@ async def ws_handler(websocket):
     try:
         await websocket.send(json.dumps({
             "type": "config",
-            "has_key": bool(engine._api_key),
             "backend": LLM_BACKEND,
             "current_model": engine._current_model,
+            "wake_on": engine._wake_active,
         }))
         async for raw in websocket:
             try:
@@ -1310,9 +1955,30 @@ async def ws_handler(websocket):
                     engine.clear_memory()
                     await websocket.send(json.dumps({"type": "status", "state": "LISTENING"}))
                 elif t == "toggle_wake":
-                    engine._wake_active = not engine._wake_active
+                    engine.listen(not engine._wake_active)
                     print(f"[Angel] Wake word listener: {'on' if engine._wake_active else 'off'}")
                     await websocket.send(json.dumps({"type": "wake_state", "on": engine._wake_active}))
+                elif t == "mate":                    # the desktop window
+                    if engine._mate is not websocket:
+                        engine._mate = websocket
+                        threading.Thread(target=engine.watch_windows, args=(websocket,), daemon=True).start()
+                        threading.Thread(target=engine.greet, daemon=True).start()
+                elif t == "hand_at":
+                    if isinstance(msg.get("x"), int) and isinstance(msg.get("y"), int):
+                        engine.hand_at(msg["x"], msg["y"])
+                elif t == "hand_done":
+                    if msg.get("id") == engine._glide_id:
+                        engine._glide_done.set()
+                elif t == "answer":
+                    engine.answer(msg.get("yes") is True)
+                elif t == "stop":
+                    engine.stop_hands()
+                elif t == "pat":
+                    engine.pat()
+                elif t == "dropped":
+                    engine.dropped()
+                elif t == "chatty":
+                    engine._chatty = msg.get("on") is True
                 elif t == "ping":
                     await websocket.send(json.dumps({"type": "pong"}))
                 elif t == "fetch_models":
@@ -1341,6 +2007,8 @@ async def ws_handler(websocket):
         pass
     finally:
         engine._clients.discard(websocket)
+        if engine._mate is websocket:
+            engine._mate = None
         print(f"[Angel] Browser disconnected. ({len(engine._clients)} client(s))")
 
 
@@ -1357,10 +2025,14 @@ async def run_ws():
 
 # ── Launch browser in app mode ────────────────────────────
 def open_browser():
-    """Open the HUD in Chrome app mode, or skip if --overlay mode (Electron handles it)."""
-    if "--overlay" in sys.argv:
-        print("[Angel] Overlay mode — waiting for Electron to connect...")
-        return
+    """Put Angel on the desktop, or open her in a Chrome window ("window", or without Electron)."""
+    electron = os.path.join(BASE_DIR, "overlay", "node_modules", "electron", "dist", "electron.exe")
+    if "window" not in sys.argv and os.path.exists(electron):
+        shell = subprocess.Popen([electron, os.path.join(BASE_DIR, "overlay")])
+        engine._own_pids.add(shell.pid)
+        shell.wait()
+        print("[Angel] Goodbye, Daddy.")
+        os._exit(0)             # closing her on the desktop closes everything
     # Add a timestamp query param so Chrome never serves a cached page.
     url = f"http://127.0.0.1:{HTTP_PORT}/?_={int(time.time())}"
     chrome_paths = [
@@ -1388,10 +2060,8 @@ def open_browser():
 # ── Main ──────────────────────────────────────────────────
 def main():
     global engine
-    overlay = "--overlay" in sys.argv
-    mode_label = "Overlay Mode" if overlay else "Starting up..."
     print("=" * 45)
-    print(f"  A.N.G.E.L — Variant I  |  {mode_label}")
+    print(f"  A.N.G.E.L — Variant I  |  Starting up...")
     print("=" * 45)
 
     try:

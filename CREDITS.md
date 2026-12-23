@@ -1,0 +1,30 @@
+# Credits
+
+Angel uses ideas and formats from these projects. Thank you!
+
+- **[Freefall](https://github.com/walidboulanouar/freefall)** (MIT): the short command lines the AI writes (`press #3`, `type #2 "..."`,
+  `point #1 "..."`, `done "..."`) and parts of their instructions, the look-act-look loop, Guide mode (explain and point, never press),
+  hold Ctrl+Space to talk, and starting the transcription in the pause before a sentence ends.
+- **[Silero VAD](https://github.com/snakers4/silero-vad)** (MIT, Copyright (c) 2020-present Silero Team): `models/silero_vad.onnx`, hears what is speech.
+- **[faster-whisper](https://github.com/SYSTRAN/faster-whisper)** and **[Whisper](https://github.com/openai/whisper)** (MIT): speech to text.
+- **[three-vrm](https://github.com/pixiv/three-vrm)** and **[three.js](https://github.com/mrdoob/three.js)** (MIT): drawing her.
+
+The MIT License, for Freefall (Copyright (c) 2026 Freefall contributors) and Silero VAD:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

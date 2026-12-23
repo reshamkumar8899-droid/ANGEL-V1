@@ -1,14 +1,16 @@
 # Core AI
 google-genai>=0.5
-openai>=1.0
+openai>=1.55.3
 python-dotenv>=1.0
 
 # Web Search (free, no API key needed)
 ddgs>=9.0
 
-# Voice input (Speech-to-Text)
-SpeechRecognition>=3.10
-pyaudio>=0.2.14
+# Hearing: runs on this computer, nothing is sent away (ANGEL.bat also installs pygame)
+faster-whisper>=1.0.3
+onnxruntime>=1.17
+sounddevice>=0.4.6
+numpy>=1.24
 
 # Voice output fallback (if no voice sample)
 pyttsx3>=2.90
@@ -21,8 +23,6 @@ pyttsx3>=2.90
 # Edge TTS (natural neural voice, no API key needed)
 edge-tts>=6.1
 
-# Audio playback (used by Edge TTS and ElevenLabs)
-pygame>=2.5
 
 # ElevenLabs TTS — optional, needs ELEVENLABS_API_KEY
 # pip install elevenlabs
@@ -30,7 +30,8 @@ pygame>=2.5
 # WebSocket server
 websockets>=12.0
 
-# PC Control (open apps, screenshots, volume)
+# PC Control (open apps, screenshots, volume, seeing and pressing buttons)
+comtypes>=1.4; sys_platform == "win32"
 pyautogui>=0.9.54
 
 # Battery & system monitoring

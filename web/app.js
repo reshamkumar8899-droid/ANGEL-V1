@@ -9,7 +9,7 @@ const WS_URL = 'ws://127.0.0.1:7772';
 let socket = null;
 let micActive = false;
 let isWaiting = false;
-let currentBackend = 'gemini';   // updated on config message
+let currentBackend = 'local';   // updated on config message
 
 // ── WebSocket ─────────────────────────────────────────────
 function connect() {
@@ -20,7 +20,6 @@ function connect() {
     isWaiting = false;      // a dropped connection must not leave the input locked
     resetMic();
     setState('LISTENING');
-    hideSetup();
   };
 
   socket.onmessage = (event) => {
@@ -55,17 +54,21 @@ function handleEvent(msg) {
   switch (msg.type) {
     case 'status':
       setState(msg.state);
-      isWaiting = (msg.state === 'THINKING' || msg.state === 'SPEAKING');
+      isWaiting = ['THINKING', 'SEARCHING'].includes(msg.state);
       break;
     case 'message':
       addMessage(msg.role, formatText(msg.content));
-      if (msg.role === 'assistant') setResponseText(formatText(msg.content));
+      if (msg.role === 'assistant') {
+        isWaiting = false;      // answered: the next message may interrupt her voice
+        setResponseText(formatText(msg.content));
+        window.mateSay?.(msg.content);
+      }
       break;
-    case 'voice_input':
-      resetMic();           // mic session is over — without this the wake word only worked once
-      document.getElementById('cmdInput').value = msg.text;
+    case 'heard':           // what she understood from the microphone
+      resetMic();
+      addMessage('user', formatText(msg.text));
       setTranscript(msg.text);
-      sendMessage();
+      window.mateEvent?.(msg);
       break;
     case 'transcript':
       setTranscript(msg.content || '');
@@ -75,14 +78,9 @@ function handleEvent(msg) {
       clearTranscript();
       break;
     case 'config':
-      currentBackend = msg.backend || 'gemini';
-      if (msg.has_key) {
-        hideSetup();
-      } else if (currentBackend === 'gemini') {
-        showSetup();   // only show Gemini key modal for Gemini backend
-      } else {
-        hideSetup();   // OpenAI backend — key comes from .env, no modal
-      }
+      currentBackend = msg.backend || 'local';
+      window.mateEvent?.(msg);
+      showWake(msg.wake_on !== false);
       // Show model picker for OpenAI-compatible backends
       if (currentBackend === 'openai') {
         const picker = document.getElementById('modelPicker');
@@ -98,14 +96,16 @@ function handleEvent(msg) {
     case 'model_changed':
       setCurrentModelDisplay(msg.model);
       break;
-    case 'wake':
-      handleWake();
-      break;
     case 'reminder':
       handleReminder(msg.content);
       break;
+    case 'wake_state':
+      showWake(msg.on);
+      break;
     case 'pong':
       break;
+    default:
+      window.mateEvent?.(msg);     // hand, windows, confirm, ear: handled on the desktop
     case 'gestures':
       if (msg.actions && window.playGestures) {
         window.playGestures(msg.actions);
@@ -121,26 +121,10 @@ function resetMic() {
   if (btn) btn.classList.remove('active');
 }
 
-// ── Wake word activation ───────────────────────────────
-function handleWake() {
-  if (isWaiting || micActive) return;
-  setState('WAKING');
-  setTranscript('Wake word detected — listening...');
-  setTimeout(() => {
-    if (!micActive) {
-      micActive = true;
-      const btn = document.getElementById('micBtn');
-      if (btn) btn.classList.add('active');
-      send({ type: 'mic_start' });
-      setState('LISTENING');
-    }
-  }, 800);
-}
-
-
 // ── Reminder notification ─────────────────────────────
 function handleReminder(content) {
   // Add to chat log as a special reminder card
+  window.mateSay?.(content);
   const log = document.getElementById('chatLog');
   const div = document.createElement('div');
   div.className = 'message assistant reminder-card';
@@ -184,14 +168,15 @@ function setState(state) {
 
 // ── Send message ──────────────────────────────────────────
 function sendMessage() {
-  if (isWaiting) return;
   const input = document.getElementById('cmdInput');
+  if (isWaiting) { flash(input); return; }   // still thinking: keep the text in the box
   const text  = input.value.trim();
   if (!text) return;
   input.value = '';
   input.focus();
   clearTranscript();
   addMessage('user', escapeHtml(text));
+  window.mateSent?.();
   send({ type: 'message', content: text });
 }
 
@@ -219,20 +204,12 @@ function toggleChat() {
   btn.classList.toggle('active', isOpen);
 }
 
-// ── Setup modal ───────────────────────────────────────────
-function showSetup() {
-  document.getElementById('setupModal').classList.add('visible');
-}
-function hideSetup() {
-  document.getElementById('setupModal').classList.remove('visible');
-}
-async function saveApiKey() {
-  // The key lives in .env (never in the browser) — keeps it out of the page and out of reach of scripts.
-  if (currentBackend === 'openai') {
-    alert('Open the .env file in your Angel folder, set OPENAI_API_KEY and OPENAI_BASE_URL, then restart Angel.');
-  } else {
-    alert('Open the .env file in your Angel folder, set GEMINI_API_KEY=your_key, then restart Angel.');
-  }
+// ── "Hey Angel" listening on/off ──────────────────────────
+function toggleWake() { send({ type: 'toggle_wake' }); }
+function showWake(on) {
+  const btn = document.getElementById('wakeBtn');
+  btn.textContent = `LISTENING: ${on ? 'ON' : 'OFF'}`;
+  btn.classList.toggle('off', !on);
 }
 
 // ── Chat log helpers ──────────────────────────────────────
@@ -369,78 +346,15 @@ window.addEventListener('load', () => {
   setState('CONNECTING');
   connect();
 
-  // Activate overlay mode if launched via Electron overlay
-  if (isOverlayMode) {
-    document.body.classList.add('overlay-mode');
-    initOverlayClickThrough();
-  }
+  if (isOverlayMode) document.body.classList.add('overlay-mode');
 });
-
-// ── Overlay mode: click-through on transparent areas ──────
-function initOverlayClickThrough() {
-  if (!window.angelOverlay) return;
-
-  // Elements that should always be interactive (not click-through)
-  const interactiveSelectors = [
-    '.composer', '.chat-overlay.open', '.header-left',
-    '.overlay-controls', '.setup-modal.visible'
-  ];
-
-  document.addEventListener('mousemove', (e) => {
-    // Check if mouse is over any interactive element
-    const isOverInteractive = interactiveSelectors.some(sel => {
-      const el = document.querySelector(sel);
-      if (!el) return false;
-      const rect = el.getBoundingClientRect();
-      return (
-        e.clientX >= rect.left && e.clientX <= rect.right &&
-        e.clientY >= rect.top && e.clientY <= rect.bottom
-      );
-    });
-
-    // Check if mouse is over the 3D avatar (non-transparent pixel)
-    const canvas = document.getElementById('vrm-canvas');
-    if (canvas && !isOverInteractive) {
-      const rect = canvas.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
-      const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-      if (gl) {
-        const pixel = new Uint8Array(4);
-        const px = Math.floor(x * (canvas.width / rect.width));
-        const py = canvas.height - Math.floor(y * (canvas.height / rect.height));
-        gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-        // If pixel has alpha > threshold, it's the avatar — make interactive
-        if (pixel[3] > 10) {
-          window.angelOverlay.setIgnoreMouse(false);
-          return;
-        }
-      }
-    }
-
-    if (isOverInteractive) {
-      window.angelOverlay.setIgnoreMouse(false);
-    } else {
-      window.angelOverlay.setIgnoreMouse(true);
-    }
-  });
-}
-
-// ── Overlay control buttons ───────────────────────────────
-function minimizeOverlay() {
-  if (window.angelOverlay) window.angelOverlay.minimize();
-}
-function closeOverlay() {
-  if (window.angelOverlay) window.angelOverlay.close();
-}
 
 // ── Expose functions to HTML onclick handlers ─────────────
 window.sendMessage      = sendMessage;
 window.toggleMic        = toggleMic;
 window.toggleChat       = toggleChat;
-window.saveApiKey        = saveApiKey;
-window.minimizeOverlay  = minimizeOverlay;
-window.closeOverlay     = closeOverlay;
+window.toggleWake       = toggleWake;
+window.angelSend        = send;
 window.toggleModelPicker = toggleModelPicker;
 window.refreshModels     = refreshModels;
 window.selectModel       = selectModel;

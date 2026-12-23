@@ -9,8 +9,8 @@ npm-debug.log*
 # Voice sample (large binary, personal)
 angel_voice.wav
 
-# VRM 3D model (large binary, downloaded at setup)
-web/angel.vrm
+# Angel's private chat memory
+angel_memory.db*
 
 # Python cache
 __pycache__/

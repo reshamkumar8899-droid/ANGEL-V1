@@ -1,0 +1,502 @@
+/* A.N.G.E.L on the desktop: skydives in, walks on the taskbar, sits on windows, plays with the
+   mouse, and flies to buttons to press them with her own hand.
+   Everything here is in screen (CSS) pixels; avatar.js turns poses into bones. */
+import { drive, look, pose } from './avatar.js?v=17';
+
+const api = window.angelOverlay || {           // lets the page also open in a normal browser, for tests
+  setIgnoreMouse() {}, setWorking() {}, focus() {}, blur() {}, close() {},
+  place: async () => ({ x: 0, y: 0, scale: devicePixelRatio }), onPlace() {},
+  onCursor: fn => addEventListener('mousemove', e => fn(e.clientX, e.clientY)),
+};
+const $ = id => document.getElementById(id);
+const canvas = $('vrm-canvas'), bubble = $('mateBubble'), menu = $('mateMenu');
+const composer = document.querySelector('.composer'), input = $('cmdInput');
+const send = msg => window.angelSend(msg);
+const { sin, cos, abs, min, max, hypot, random, sign, PI } = Math;
+const clamp = (v, a, b) => min(b, max(a, v));
+const smooth = t => t * t * (3 - 2 * t);
+const between = (a, b) => a + random() * (b - a);
+
+const SIZES = { Small: 250, Medium: 340, Large: 460 };
+const AREA = 2.6;                              // the canvas is this many times her height
+let size = localStorage.mateSize in SIZES ? localStorage.mateSize : 'Medium';
+let H = SIZES[size], P = 1;                    // her height, and pixels per model unit
+let rig, pivot, inner;
+let place = { x: 0, y: 0, scale: 1 };
+
+// ── Where she is and what she is doing ────────────────────
+let mode = 'fall', since = 0, clock = 0, next = 6;
+let x = innerWidth * between(0.55, 0.8), y = -200, vx = 0, vy = 0;       // x, y: her hips
+let yaw = 0, roll = 0, dip = 0, fellFrom = -1e4, landed = false;
+let sitSide = 1, surface = null, walkTo = 0, hop = null, job = null, calmUntil = 0;
+let mouse = { x: -999, y: -999 }, grab = null, pat = 0, patted = 0, speaking = false;
+const hipH = () => rig.hips * P;               // hips above the soles
+const headY = () => y - (rig.height - rig.hips) * P * 0.82;
+const go = (m, wait = 0) => {
+  if (m === 'sit' && mode !== 'sit') sitSide = x < innerWidth / 2 ? 1 : -1;   // face the middle of the screen
+  mode = m; since = 0; next = wait;
+};
+
+// ── Things to stand on ────────────────────────────────────
+let windows = [];
+const ground = () => ({ id: 0, left: 0, y: innerHeight, x0: 0, x1: innerWidth });
+
+/** Top edges of windows that can be seen and have room for her above. */
+function surfaces() {
+  const list = [ground()];
+  windows.forEach((w, i) => {
+    if (w.y < H * 0.72 || w.y > innerHeight - 50) return;
+    let spans = [[max(w.x0, 0), min(w.x1, innerWidth)]];
+    for (const over of windows.slice(0, i)) {
+      if (over.y > w.y + 4 || over.y1 < w.y) continue;
+      spans = spans.flatMap(([a, b]) => [[a, min(b, over.x0)], [max(a, over.x1), b]]).filter(([a, b]) => b > a);
+    }
+    for (const [x0, x1] of spans) if (x1 - x0 > H * 0.45) list.push({ id: w.id, left: w.x0, y: w.y, x0, x1 });
+  });
+  return list;
+}
+
+/** Stay on the window when it moves; fall when it is gone. */
+function ride() {
+  const same = surfaces().filter(s => s.id === surface.id);
+  if (!same.length) return false;
+  const dx = same[0].left - surface.left;
+  x += dx; walkTo += dx;
+  const under = same.find(s => x > s.x0 - 6 && x < s.x1 + 6);
+  if (!under) return false;
+  surface = under;
+  return true;
+}
+const sitGap = () => H * 0.035;
+const restY = sitting => surface.y - (sitting ? sitGap() : hipH());
+
+// ── Poses ─────────────────────────────────────────────────
+const straight = { left: [0, 0.03, 0.02], right: [0, 0.03, 0.02] };
+const SPREAD = () => pose([1.0, 0.5 + sin(clock * 9) * 0.03, 0.1], [1, -1, -0.3], [0, -0.6, 1], [0.8, 0.6, 0.1], 0.06);
+const LAP = () => pose([0.16, -0.72, 0.36], [1, -0.2, -0.6], [-0.1, -1, 0], [-0.35, -0.2, 1], 0.25);
+
+/** Pointing arm for a target that is level, above or below her. */
+function pointing(level) {
+  const [at, palm, fingers] = {
+    level: [[1.12, 0.06, 0.4], [0, -1, 0.1], [1, 0.02, 0.3]],
+    up:    [[0.78, 0.82, 0.35], [0, 0, 1], [0.6, 0.8, 0.2]],
+    down:  [[0.86, -0.62, 0.42], [0, 0, -1], [0.7, -0.7, 0.3]],
+  }[level];
+  return { ...pose(at, [0.3, -1, -0.2], palm, fingers, 1.35), point: true, fast: 14 };
+}
+
+/** Reach for the mouse when it is close enough to touch. */
+function reachForMouse(out) {
+  if (abs(roll) > 0.2 || patted > 0 || (abs(yaw) > 0.3 && mode !== 'sit')) return;
+  const sx = mouse.x - x, sy = (y - (rig.shoulder - rig.hips) * P) - mouse.y;
+  const far = hypot(sx, sy) / (rig.reach * P);
+  if (far > 1.7 || far < 0.25) return;
+  const side = sx < 0 ? 'right' : 'left';      // she faces us, so her right hand is on our left
+  const k = min(1, 1.02 / far);
+  out.arms[side] = { ...pose([abs(sx) / (rig.reach * P) * k, sy / (rig.reach * P) * k, 0.4],
+    [0.7, -1, 0], [0, 0, 1], [abs(sx) / 60 + 0.1, sy / 60 + 0.4, 0.2], 0.12), fast: 9 };
+}
+
+// ── Every frame, before the bones move ────────────────────
+function update(dt) {
+  if (!rig) return {};
+  clock += dt; since += dt;
+  const out = { arms: {}, legs: straight, head: [0, 0, 0], face: {}, spine: 0 };
+  let wantYaw = 0, wantRoll = 0, wantDip = 0;
+  const attention = speaking || hearing || clock < calmUntil || composer.classList.contains('open');
+
+  if (['stand', 'walk', 'sit', 'land'].includes(mode) && !ride()) startFall();
+
+  if (mode === 'fall') {
+    vy = min(vy + 1500 * dt, fellFrom < innerHeight - H * 2 ? 620 : 900);
+    vx *= Math.exp(-dt * 1.2);
+    const feet = y + hipH();
+    x = clamp(x + vx * dt, H * 0.2, innerWidth - H * 0.2); y += vy * dt;
+    const land = surfaces().filter(s => s.y >= feet - 3 && s.y <= y + hipH() && x > s.x0 && x < s.x1)
+      .sort((a, b) => a.y - b.y)[0];
+    const long = y - fellFrom > 90;
+    const near = surfaces().some(s => x > s.x0 && x < s.x1 && s.y - feet > 0 && s.y - feet < H * 0.45);
+    out.arms.left = out.arms.right = long || vy > 300 ? SPREAD() : undefined;
+    out.legs = near ? { left: [0.25, 0.1, 0.4], right: [0.15, 0.1, 0.3] }
+      : { left: [-0.15 + sin(clock * 7) * 0.08, 0.42, 1.0], right: [-0.15 - sin(clock * 7) * 0.08, 0.42, 1.0] };
+    wantRoll = near ? 0 : sin(clock * 2.6) * 0.16 - vx * 0.0006;
+    out.face = { happy: 0.7 };
+    if (land) {
+      surface = land; y = restY(false); vx = 0;
+      go('land'); dip = 0;
+      if (!landed) { landed = true; setTimeout(() => window.playGestures(['wave']), 500); }
+    }
+  } else if (mode === 'land') {
+    const k = sin(min(1, since / 0.42) * PI);
+    wantDip = k * 0.13;
+    out.legs = { left: [0.75 * k, 0.12, 1.3 * k], right: [0.75 * k, 0.12, 1.3 * k] };
+    out.spine = 0.25 * k;
+    if (since > 0.42) go('stand', surface.id ? 1.5 : between(4, 8));
+  } else if (mode === 'stand') {
+    y = restY(false);
+    reachForMouse(out);
+    if (since > next && !attention) decide();
+  } else if (mode === 'walk') {
+    y = restY(false) - abs(sin(clock * 5.2)) * H * 0.008;
+    const dir = sign(walkTo - x), s = sin(clock * 5.2) * 0.5;
+    x += dir * H * 0.24 * dt;
+    wantYaw = dir * 1.25;
+    out.legs = { left: [s, 0.02, max(0, -cos(clock * 5.2)) * 0.8], right: [-s, 0.02, max(0, cos(clock * 5.2)) * 0.8] };
+    out.arms.left = pose([0.42, -0.9, 0.06 - s * 0.45], [0.3, 0, -1], [-1, 0, 0.1], [0.1, -1, 0.1 - s * 0.4], 0.25);
+    out.arms.right = pose([0.42, -0.9, 0.06 + s * 0.45], [0.3, 0, -1], [-1, 0, 0.1], [0.1, -1, 0.1 + s * 0.4], 0.25);
+    if (abs(walkTo - x) < 4 || attention) go('stand', between(3, 8));
+  } else if (mode === 'sit') {
+    y += (restY(true) - y) * min(1, dt * 9);
+    const swing = sin(clock * 1.9) * 0.22;
+    // Side-on with her knees together, so the skirt stays over her legs
+    wantYaw = sitSide * 0.75;
+    out.legs = { left: [1.0, -0.035, 0.95 + swing], right: [1.0, -0.035, 0.95 - swing] };
+    out.arms.left = out.arms.right = LAP();
+    reachForMouse(out);
+    if (since > next && !attention) decide();
+  } else if (mode === 'hop') {
+    const t = min(1, since / hop.time);
+    x = hop.x0 + (hop.x1 - hop.x0) * smooth(t);
+    y = hop.y0 + (hop.y1() - hop.y0) * t - sin(t * PI) * hop.up;
+    wantYaw = sign(hop.x1 - hop.x0) * 0.5 * sin(t * PI);
+    out.arms.left = out.arms.right = SPREAD();
+    out.legs = { left: [0.5, 0.15, 1.1], right: [0.1, 0.15, 0.9] };
+    out.face = { happy: 0.6 };
+    if (t >= 1) { surface = hop.to; ride() ? go(hop.sit ? 'sit' : 'land', between(18, 45)) : startFall(); }
+  } else if (mode === 'drag') {
+    const px = x;
+    x = mouse.x - grab.dx; y = mouse.y - grab.dy;
+    vx += ((x - px) / max(dt, 0.004) - vx) * 0.25;
+    wantRoll = clamp(-vx * 0.0011, -0.7, 0.7);
+    out.arms.left = out.arms.right = pose([0.75, 0.72 + sin(clock * 6) * 0.05, 0.1], [1, -0.5, 0], [0, 0, 1], [0.4, 1, 0], 0.15);
+    out.legs = { left: [0.25 + sin(clock * 8) * 0.25, 0.12, 0.5], right: [0.25 - sin(clock * 8) * 0.25, 0.12, 0.5] };
+    out.face = { surprised: 0.5, happy: 0.2 };
+  } else if (mode === 'fly') {
+    fly(dt, out);
+    wantRoll = job ? job.roll : 0;
+  }
+
+  if (hearing && mode !== 'fly') out.head[2] += 0.16;      // she tilts her head and listens
+
+  // Head pats
+  patted = max(0, patted - dt); pat = max(0, pat - dt * 60);
+  if (patted > 0) {
+    out.face = { happy: 0.85, blink: 0 };
+    out.head = [0.12, 0, sin(clock * 3) * 0.09];
+  }
+
+  const ease = 1 - Math.exp(-dt * 8);
+  yaw += (wantYaw - yaw) * ease;
+  roll += (wantRoll - roll) * (1 - Math.exp(-dt * 10));
+  dip += (wantDip - dip) * (1 - Math.exp(-dt * 22));
+  out.yaw = yaw;
+  const away = mode === 'walk' || mode === 'fall';
+  look(away ? 0 : (mouse.x - x) / 420, away ? 0 : (mouse.y - headY()) / 420);
+  return out;
+}
+
+function startFall() { fellFrom = y; vy = 0; surface = null; hop = null; go('fall'); }
+
+/** What to do next when nobody needs her. */
+function decide() {
+  const dice = random();
+  const spots = surfaces().filter(s => s.id !== surface.id && s.id);
+  if (mode === 'stand' && surface.id && dice < 0.75) return go('sit', between(18, 45));
+  if (dice < 0.4 && spots.length) return hopTo(spots[Math.floor(random() * spots.length)]);
+  if (surface.id && dice < 0.7) { vx = 60 * sign(random() - 0.5); y -= 4; x = clamp(x, 0, innerWidth); return hopTo(ground()); }
+  if (dice < 0.8 && mode === 'stand') {
+    walkTo = clamp(between(surface.x0, surface.x1), surface.x0 + H * 0.2, surface.x1 - H * 0.2);
+    return go('walk');
+  }
+  if (mode === 'stand') window.playGestures([['wave', 'shy', 'excited', 'heart', 'clap'][Math.floor(random() * 5)]]);
+  since = 0; next = between(5, 11);
+}
+function hopTo(to) {
+  const x1 = clamp(clamp(x + between(-260, 260), to.x0 + H * 0.2, to.x1 - H * 0.2), H * 0.2, innerWidth - H * 0.2);
+  const sit = !!to.id;
+  hop = { x0: x, y0: y, x1, to, sit, time: clamp(hypot(x1 - x, to.y - y) / 620, 0.7, 1.4),
+    up: max(60, H * 0.35), y1: () => to.y - (sit ? sitGap() : hipH()) };
+  go('hop');
+}
+
+// ── Working: her hand is the mouse ────────────────────────
+function startJob(msg) {
+  const to = { x: msg.x / place.scale - place.x, y: msg.y / place.scale - place.y };
+  api.setWorking(!msg.point);
+  closeMenu(); closeComposer();
+  const tip = fingertip(job?.side || 'right');
+  job = { id: msg.id, to, side: job?.side, tip, roll: 0, hold: 0, done: false, point: msg.point, label: msg.label };
+  leg(!msg.point && hypot(mouse.x - to.x, mouse.y - to.y) > 40 && hypot(mouse.x - tip.x, mouse.y - tip.y) > 40 ? 'fetch' : 'carry');
+  if (mode !== 'fly') go('fly');
+}
+/** One stretch of flight: first to the mouse, then with the mouse to the button. */
+function leg(kind) {
+  const to = kind === 'fetch' ? { ...mouse } : job.to;
+  const side = to.x < innerWidth / 2 ? 'right' : 'left';
+  job.from = side === job.side || !job.side ? { ...job.tip } : fingertip(side);
+  Object.assign(job, { kind, goal: to, side, t: 0,
+    time: clamp(hypot(to.x - job.from.x, to.y - job.from.y) / 1300, 0.35, 0.95),
+    level: to.y > innerHeight - H * 0.62 ? 'down' : to.y < H * 0.5 ? 'up' : 'level' });
+}
+function fly(dt, out) {
+  const j = job;
+  j.t = min(1, j.t + dt / j.time);
+  const k = smooth(j.t), dx = j.goal.x - j.from.x, dy = j.goal.y - j.from.y;
+  const speed = 6 * j.t * (1 - j.t) / 1.5;               // 0 → 1 → 0 along the way
+  j.tip = { x: j.from.x + dx * k, y: j.from.y + dy * k - sin(k * PI) * min(70, abs(dx) * 0.12) };
+  // Dive: her head leads the way
+  j.roll = clamp(-dx / 500, -1, 1) * 0.95 * speed + (j.side === 'right' ? 0.12 : -0.12);
+  out.arms[j.side] = pointing(j.level);
+  out.arms[j.side === 'right' ? 'left' : 'right'] =
+    pose([0.62, -0.62, -0.18], [0.4, 0, -1], [-1, 0, 0], [0.4, -1, -0.3], 0.2);
+  const kick = sin(clock * 10) * 0.12;
+  out.legs = { left: [-0.35 + kick, 0.12, 0.75], right: [-0.1 - kick, 0.12, 0.45] };
+  out.face = { happy: 0.45 };
+  if (j.done) {
+    j.hold += dt;
+    if (j.hold < 0.22) j.tip.y += sin(j.hold / 0.22 * PI) * 7;             // the press
+    if (j.hold > (j.free ? 0.55 : 25)) { job = null; api.setWorking(false); startFall(); }
+  }
+}
+/** After the bones moved: hand over the mouse position and finish the stretch. */
+function report() {
+  const j = job;
+  if (!j || j.done) return;
+  if (j.kind === 'carry' && !j.point) {
+    send({ type: 'hand_at', x: Math.round((j.tip.x + place.x) * place.scale), y: Math.round((j.tip.y + place.y) * place.scale) });
+  }
+  if (j.t < 1) return;
+  if (j.kind === 'fetch') return leg('carry');
+  j.done = true;
+  ring(j.goal);
+  if (j.point) {              // showing, not pressing
+    for (const ms of [500, 1000, 1500]) setTimeout(() => ring(j.goal), ms);
+    if (j.label) tag(j.goal, j.label, 2600);
+  }
+  send({ type: 'hand_done', id: j.id });
+}
+function tag(at, text, ms) {
+  const el = document.createElement('div');
+  el.className = 'mate-tag'; el.textContent = text;
+  $('mateFx').append(el);
+  el.style.left = clamp(at.x - el.offsetWidth / 2, 8, innerWidth - el.offsetWidth - 8) + 'px';
+  el.style.top = (at.y + 56 > innerHeight ? at.y - 56 : at.y + 24) + 'px';
+  setTimeout(() => el.remove(), ms);
+}
+function ring(at) {
+  const el = document.createElement('div');
+  el.className = 'mate-ring';
+  el.style.left = at.x + 'px'; el.style.top = at.y + 'px';
+  $('mateFx').append(el);
+  setTimeout(() => el.remove(), 600);
+}
+
+/** Where her index fingertip is on screen, relative to the canvas centre. */
+function tipOffset(side) {
+  const { THREE } = rig, a = new THREE.Vector3(), b = new THREE.Vector3();
+  const end = rig.raw(side + 'IndexDistal') || rig.raw(side + 'Hand');
+  const mid = rig.raw(side + 'IndexIntermediate') || rig.raw(side + 'LowerArm');
+  end.getWorldPosition(a); mid.getWorldPosition(b);
+  a.lerp(b, -0.8);
+  const near = rig.camera.position.z / (rig.camera.position.z - a.z);
+  return { x: a.x * P * near, y: -a.y * P * near };
+}
+const fingertip = side => { const o = tipOffset(side); return { x: x + o.x, y: y + o.y }; };
+
+// ── After the bones moved: put her on the screen ──────────
+function after() {
+  if (!rig) return;
+  pivot.rotation.z = roll;
+  pivot.updateMatrixWorld(true);
+  if (mode === 'fly' && job) {
+    const o = tipOffset(job.side);
+    x = job.tip.x - o.x; y = job.tip.y - o.y;
+    report();
+  }
+  const half = H * AREA / 2;
+  canvas.style.transform = `translate(${x - half}px, ${y + dip * H - half}px)`;
+  if (grab && mode !== 'drag' && hypot(mouse.x - grab.x, mouse.y - grab.y) > 6) go('drag');
+  placeUi();
+  hover();
+}
+
+function resize() {
+  P = H / rig.height;
+  const side = H * AREA, dist = AREA * rig.height / 2 / Math.tan(6 * PI / 180);
+  rig.renderer.setSize(side, side);
+  Object.assign(rig.camera, { fov: 12, aspect: 1, near: 0.1, far: dist * 3 });
+  rig.camera.position.set(0, 0, dist);
+  rig.camera.lookAt(0, 0, 0);
+  rig.camera.updateProjectionMatrix();
+}
+
+// ── Mouse: hover, head pats, dragging, clicks ─────────────
+function onHer(px, py) {
+  if (mode === 'fly' || mode === 'fall') return false;
+  const top = headY();
+  if (hypot(px - x, py - top) < H * 0.12) return 'head';
+  const near = (y0, y1, r) => py > y0 && py < y1 && abs(px - x) < r;
+  if (near(top, y + H * 0.1, H * 0.13)) return 'body';
+  return mode === 'sit' ? near(y, y + H * 0.33, H * 0.12) && 'body' : near(y, y + hipH(), H * 0.1) && 'body';
+}
+const ui = '.composer.open, .mate-bubble.open, .mate-menu.open, .chat-overlay.open';
+const overUi = (px, py) => document.elementFromPoint(px, py)?.closest(ui);
+let part = false, heardUntil = 0;
+function hover() {
+  part = onHer(mouse.x, mouse.y);
+  api.setIgnoreMouse(!(grab || part || overUi(mouse.x, mouse.y)));
+  canvas.style.cursor = document.body.style.cursor = grab ? 'grabbing' : part ? 'grab' : '';
+}
+api.onCursor((mx, my) => {
+  const moved = hypot(mx - mouse.x, my - mouse.y);
+  mouse = { x: mx, y: my };
+  if (part === 'head' && !grab && moved < 200) {
+    pat += moved;
+    if (pat > H * 0.4) {
+      pat = 0; calmUntil = clock + 3;
+      if (patted <= 0) send({ type: 'pat' });
+      patted = 1.6; heart();
+    }
+  }
+});
+function heart() {
+  const el = document.createElement('div');
+  el.className = 'mate-heart'; el.textContent = '♥';
+  el.style.left = x + between(-0.13, 0.13) * H + 'px'; el.style.top = headY() - H * 0.08 + 'px';
+  $('mateFx').append(el);
+  setTimeout(() => el.remove(), 1300);
+}
+addEventListener('mousedown', e => {
+  if (e.target.closest(ui)) return;
+  closeMenu();
+  if (e.button === 0 && onHer(e.clientX, e.clientY)) {
+    mouse = { x: e.clientX, y: e.clientY };
+    grab = { ...mouse, dx: mouse.x - x, dy: mouse.y - y };
+  }
+});
+addEventListener('mouseup', () => {
+  if (!grab) return;
+  grab = null;
+  if (mode === 'drag') { if (innerHeight - y > H * 1.6) send({ type: 'dropped' }); startFall(); vx = clamp(vx, -900, 900); }
+  else if (composer.classList.contains('open')) closeComposer(); else openComposer();
+});
+addEventListener('contextmenu', e => {
+  e.preventDefault();
+  if (onHer(e.clientX, e.clientY)) openMenu(e.clientX, e.clientY);
+});
+
+// ── Speech bubble, message box, menu ──────────────────────
+let hideAt = 0, asking = false, hearing = false, chatty = localStorage.mateChatty !== 'off';
+window.mateSay = text => {
+  $('mateText').textContent = String(text).replace(/\[gesture:\w+\]/g, '').trim();
+  bubble.classList.add('open');
+  hideAt = clock + clamp(text.length * 0.075, 4, 25);
+  calmUntil = clock + 3;
+};
+window.mateSent = () => { bubble.classList.remove('open'); };
+function openComposer() {
+  composer.classList.add('open');
+  api.focus();
+  setTimeout(() => input.focus(), 60);
+}
+function closeComposer() {
+  if (!composer.classList.contains('open')) return;
+  composer.classList.remove('open');
+  input.blur(); api.blur();
+}
+function answer(yes) { send({ type: 'answer', yes }); }
+$('mateYes').onclick = () => answer(true);
+$('mateNo').onclick = () => answer(false);
+addEventListener('keydown', e => { if (e.key === 'Escape') { closeComposer(); closeMenu(); } });
+
+function openMenu(mx, my) {
+  const wake = !$('wakeBtn').classList.contains('off');
+  const items = [
+    ['Talk to me', () => window.toggleMic()],
+    ['Type a message', openComposer],
+    [`Listening: ${wake ? 'on' : 'off'}`, () => window.toggleWake()],
+    [`Talks by herself: ${chatty ? 'on' : 'off'}`, () => {
+      chatty = !chatty; localStorage.mateChatty = chatty ? 'on' : 'off'; send({ type: 'chatty', on: chatty }); }],
+    ['Chat history', () => window.toggleChat()],
+    mode === 'sit' ? ['Stand up', () => go('stand', 8)] : ['Sit down', () => surface && go('sit', 60)],
+    ...Object.keys(SIZES).filter(s => s !== size).map(s => [`Make me ${s.toLowerCase()}`, () => setSize(s)]),
+    ['Close Angel', () => api.close()],
+  ];
+  menu.replaceChildren(...items.map(([label, fn]) => {
+    const b = document.createElement('button');
+    b.textContent = label; b.setAttribute('role', 'menuitem');
+    b.onclick = () => { closeMenu(); fn(); };
+    return b;
+  }));
+  menu.classList.add('open');
+  menu.style.left = clamp(mx, 8, innerWidth - menu.offsetWidth - 8) + 'px';
+  menu.style.top = clamp(my, 8, innerHeight - menu.offsetHeight - 8) + 'px';
+}
+function closeMenu() { menu.classList.remove('open'); }
+function setSize(s) {
+  size = localStorage.mateSize = s; H = SIZES[s];
+  resize();
+  if (surface) y = restY(mode === 'sit');
+}
+function placeUi() {
+  if (bubble.classList.contains('open')) {
+    if (clock > hideAt && !asking && !speaking) bubble.classList.remove('open');
+    const w = bubble.offsetWidth, h = bubble.offsetHeight, above = headY() - H * 0.17 - h;
+    const beside = above < 8;                 // no room above her head
+    const right = x + H * 0.24 + w < innerWidth;
+    bubble.style.left = clamp(beside ? (right ? x + H * 0.24 : x - H * 0.24 - w) : x - w / 2, 8, innerWidth - w - 8) + 'px';
+    bubble.style.top = clamp(beside ? headY() - h / 2 : above, 8, innerHeight - h - 8) + 'px';
+  }
+  const ear = $('mateEar'), said = $('mateHeard');
+  if (hearing) { ear.style.left = x + H * 0.13 + 'px'; ear.style.top = headY() - H * 0.1 + 'px'; }
+  if (said.classList.contains('open')) {
+    if (clock > heardUntil) said.classList.remove('open');
+    said.style.left = clamp(x - said.offsetWidth / 2, 8, innerWidth - said.offsetWidth - 8) + 'px';
+    said.style.top = clamp(y + (mode === 'sit' ? H * 0.38 : hipH() - 34), 8, innerHeight - 40) + 'px';
+  }
+  if (composer.classList.contains('open')) {
+    composer.style.left = clamp(x, composer.offsetWidth / 2 + 8, innerWidth - composer.offsetWidth / 2 - 8) + 'px';
+    composer.style.top = clamp(y + (mode === 'sit' ? H * 0.4 : hipH() - 40), 8, innerHeight - 62) + 'px';
+  }
+}
+
+// ── Messages from Angel's brain ───────────────────────────
+window.mateEvent = msg => {
+  if (msg.type === 'hand' && rig) startJob(msg);
+  if (msg.type === 'hand_free' && job) { job.free = true; job.hold = max(job.done ? 0.22 : 0, min(job.hold, 0.3)); job.done = true; }
+  if (msg.type === 'windows') windows = msg.list.map(([id, l, t, r, b]) => ({
+    id, x0: l / place.scale - place.x, y: t / place.scale - place.y, x1: r / place.scale - place.x, y1: b / place.scale - place.y }));
+  if (msg.type === 'config') { send({ type: 'mate' }); send({ type: 'chatty', on: chatty }); }
+  if (msg.type === 'ear') { hearing = msg.on; $('mateEar').classList.toggle('open', hearing); }
+  if (msg.type === 'heard') { $('mateHeard').textContent = msg.text; $('mateHeard').classList.add('open'); heardUntil = clock + 4; calmUntil = clock + 4; }
+  if (msg.type === 'confirm') { asking = true; bubble.classList.add('open', 'asking'); api.setWorking(false); }
+  if (msg.type === 'confirm_done') { asking = false; bubble.classList.remove('asking'); hideAt = 0; if (job) api.setWorking(true); }
+};
+function setPlace(p) {
+  place = p;
+  x = clamp(x, H * 0.2, innerWidth - H * 0.2);
+}
+api.onPlace(setPlace);
+
+let odd = false;
+drive({
+  update, after,
+  state(s) { speaking = s === 'SPEAKING' || s === 'REMINDER'; },
+  /** Half the frames are enough while she rests. */
+  skip() { odd = !odd; return odd && (mode === 'stand' || mode === 'sit') && patted <= 0; },
+  start(r) {
+    rig = r;
+    pivot = new r.THREE.Group(); inner = new r.THREE.Group();
+    inner.position.y = -(r.hips + r.floor);
+    inner.add(r.vrm.scene); pivot.add(inner); r.scene.add(pivot);
+    resize();
+    api.place().then(p => { setPlace(p); send({ type: 'mate' }); });
+    y = -H * 0.6; fellFrom = y - 1000;
+    pivot.updateMatrixWorld(true);
+    r.vrm.springBoneManager?.reset();
+  },
+});
+
+// For tests
+window.mateDebug = () => ({ mode, x, y, H, surface, job: job && { kind: job.kind, done: job.done }, windows: windows.length, tip: rig && fingertip(job?.side || 'right') });
+window.mateGo = (m, more = {}) => { if (more.surface) surface = surfaces().find(s => s.id === more.surface); if ('x' in more) x = more.x; go(m, 999); };
