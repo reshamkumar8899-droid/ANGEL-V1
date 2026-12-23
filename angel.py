@@ -1956,6 +1956,11 @@ class AngelEngine:
             time.sleep(0.1)
         return False
 
+    def _only_selects(self, step, element) -> bool:
+        """One click on a file only selects it: what she wanted to do with it can follow at once."""
+        seen = getattr(self.hands(), "seen_window", None)
+        return bool(element.role == "item" and not step.get("double") and step.get("button") == "left" and seen and seen.program == "explorer")
+
     def _step(self, step: dict, asked="", element=None) -> str:
         """One step with her hands, and a line on the screen about what she is doing."""
         self._emit("doing", {"text": doing(step, element), "step": True, "words": step.get("text", "")[:1500]})
@@ -2284,9 +2289,9 @@ class AngelEngine:
                     if len(hands.closed) > closed:          # what is on screen now is another window
                         done.append(f'("{hands.closed[-1][:60]}" is closed now. The window below is a DIFFERENT one. If the TASK was only to close, write done)')
                         break
-                    if problem or step["do"] in ("open", "goto", "google", "scroll", "click_at", "switch") or (step["do"] == "click" and element.role != "text box"):
+                    if problem or step["do"] in ("open", "goto", "google", "scroll", "click_at", "switch") or (step["do"] == "click" and element.role != "text box" and not self._only_selects(step, element)):
                         break                               # the screen is different now: look again
-                    if step["do"] == "press" and step["keys"].lower() not in ("tab", "shift+tab", "ctrl+a"):
+                    if step["do"] == "press" and step["keys"].lower() not in ("tab", "shift+tab", "ctrl+a", "ctrl+c", "ctrl+x") and not to_box(step["keys"]):
                         break
                 if lines and not fresh:                     # only repeats: remind it once, then stop without claiming success
                     repeats += 1

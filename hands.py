@@ -302,7 +302,7 @@ def _state(e, role) -> str:
             return re.sub(r"\s+", " ", str(e.GetCachedPropertyValue(30045) or ""))[:60]
         if role == "checkbox":
             return {0: "off", 1: "on"}.get(e.GetCachedPropertyValueEx(30086, True), "")
-        if role in ("tab", "option") and e.GetCachedPropertyValueEx(30079, True) is True:
+        if role in ("tab", "option", "item") and e.GetCachedPropertyValueEx(30079, True) is True:
             return "selected"
     except Exception:
         pass
@@ -1171,6 +1171,7 @@ class Hands:
         if not w or w.hwnd != self.hwnd:
             self.box = None
         self.hwnd, self.seen, self.lost = (w.hwnd, (w.hwnd, tuple(w.rect)), "") if w else (None, None, "")
+        self.seen_window = w
         return (w, self._things(w)) if w else (None, [])
 
     def _things(self, w) -> list:

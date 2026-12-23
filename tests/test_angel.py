@@ -3105,3 +3105,20 @@ def test_minecraft_starts_from_its_launcher(engine, monkeypatch):
     assert "Modrinth App" in engine._open_app("open", "minecraft") and opened == ["shell:AppsFolder\\Modrinth.App"]
     monkeypatch.setattr(angel, "installed_apps", lambda fresh=False: {"epic games launcher": "Epic"})
     assert engine._open_app("open", "minecraft") == "" and len(opened) == 1
+
+
+@pytestmark_hands
+def test_a_new_folder_gets_its_name_in_one_go(worker):
+    worker._luna = StreamingLuna(['press ctrl+shift+n\ntype "homework"\npress return\n'], ['done "Made it!"'])
+    worker._use_hands("make a new folder called homework")
+    assert [d["text"].split()[0] for d in boards(worker, "doing") if d.get("step")] == ["Pressing", "Typing", "Pressing"]
+
+
+@pytestmark_hands
+@pytest.mark.parametrize("program, role, more, only", [
+    ("explorer", "item", {}, True), ("explorer", "item", {"double": True}, False), ("explorer", "item", {"button": "right"}, False),
+    ("explorer", "button", {}, False), ("chrome", "item", {}, False)])
+def test_one_click_on_a_file_only_selects_it(worker, program, role, more, only):
+    worker.hands().seen_window = types.SimpleNamespace(program=program)
+    step = {"do": "click", "what": "notes", "button": "left", "double": False, **more}
+    assert worker._only_selects(step, hands.Element("notes", role, (0, 0, 9, 9))) is only
