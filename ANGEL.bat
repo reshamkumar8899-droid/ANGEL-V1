@@ -43,6 +43,7 @@ if errorlevel 1 pause
 exit /b
 
 :nopython
+if /i "%~1"=="setup" echo Python was not found. & exit /b 1
 echo Angel needs Python. Install it from https://www.python.org/downloads/
 echo Tick "Add Python to PATH" while installing, then open this file again.
 start "" https://www.python.org/downloads/
@@ -52,5 +53,6 @@ exit /b 1
 :failed
 echo.
 echo Setup did not finish. Check your internet, then open this file again.
+if /i "%~1"=="setup" exit /b 1
 pause
 exit /b 1

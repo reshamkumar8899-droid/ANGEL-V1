@@ -518,3 +518,9 @@ body.overlay-mode .mate-board.steps .mate-x { display:none; }
 .mate-bubble .to-come { visibility:hidden; }
 @keyframes board-blink { to { opacity:0; } }
 @media (prefers-reduced-motion:reduce) { .board-line.now::after { animation:none; } }
+
+/* A little cloud to sit on, in the middle of a window */
+.mate-seat { display:none; }
+body.overlay-mode .mate-seat.open { display:block; position:fixed; height:18px; transform:translateX(-50%); border-radius:50%; pointer-events:none;
+  background:radial-gradient(closest-side, rgba(236,247,255,.98), rgba(158,204,236,.9) 62%, rgba(120,176,216,0)); }
+.mate-heart.cross { font-size:26px; }

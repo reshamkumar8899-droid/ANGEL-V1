@@ -1,8 +1,8 @@
 /* A.N.G.E.L on the desktop: skydives in, walks on the taskbar, sits on windows, plays with the
    mouse, and flies to buttons to press them with her own hand.
    Everything here is in screen (CSS) pixels; avatar.js turns poses into bones. */
-import { drive, look, pose } from './avatar.js?v=22';
-import { board, boardClose, boardEvent, boardFrame, boardSide } from './board.js?v=22';
+import { drive, look, pose } from './avatar.js?v=23';
+import { board, boardClose, boardEvent, boardFrame, boardSide } from './board.js?v=23';
 
 const api = window.angelOverlay || {           // lets the page also open in a normal browser, for tests
   setIgnoreMouse() {}, setWorking() {}, setGame() {}, focus() {}, blur() {}, close() {}, onHint() {},
@@ -31,6 +31,7 @@ let x = innerWidth * between(0.55, 0.8), y = -200, vx = 0, vy = 0;       // x, y
 let yaw = 0, roll = 0, dip = 0, fellFrom = -1e4, landed = false;
 let sitSide = 1, surface = null, walkTo = 0, hop = null, job = null, calmUntil = 0;
 let mouse = { x: -999, y: -999 }, grab = null, pat = 0, patted = 0, speaking = false, gaming = false;
+let seat = null, stride = 0, pace = 0, swing = 0, swingV = 0, lifts = [], crossFor = 0, feel = null, feelNext = 5, faceNow = {};
 const hipH = () => rig.hips * P;               // hips above the soles
 const headY = () => y - (rig.height - rig.hips) * P * 0.82;
 const go = (m, wait = 0) => {
@@ -45,6 +46,8 @@ const ground = () => ({ id: 0, left: 0, y: innerHeight, x0: 0, x1: innerWidth })
 /** Top edges of windows that can be seen and have room for her above. */
 function surfaces() {
   const list = [ground()];
+  const under = seat && windows.find(w => w.id === seat.id);
+  if (under) list.push({ id: 'seat', left: under.x0 + seat.shift, y: seatY(under.y + seat.dy), x0: max(under.x0, 0), x1: min(under.x1, innerWidth) });
   windows.forEach((w, i) => {
     if (w.y < H * 0.72 || w.y > innerHeight - 50) return;
     let spans = [[max(w.x0, 0), min(w.x1, innerWidth)]];
@@ -57,8 +60,25 @@ function surfaces() {
   return list;
 }
 
+/** A seat in the middle of a window, for when she is put down there: her head and her legs stay on the screen. */
+const seatY = at => clamp(at, H * 0.66, innerHeight - H * 0.36);
+const windowAt = (px, py) => windows.find(w => px > w.x0 && px < w.x1 && py > w.y && py < w.y1);       // the front one comes first
+const seatOn = w => { seat = { id: w.id, shift: 0, dy: y - w.y }; return surfaces().find(s => s.id === 'seat'); };
+/** Another window came in front, or hers was closed: she keeps her place, on what is there now. */
+function keepSeat() {
+  const mine = windows.find(w => w.id === seat.id);
+  const dx = mine ? mine.x0 + seat.shift - surface.left : 0, at = mine ? seatY(mine.y + seat.dy) : surface.y;
+  const front = windowAt(x + dx, at);
+  if (front && front !== mine) {
+    x += dx; walkTo += dx;
+    surface = { ...surface, left: front.x0, y: at };
+    seat = { id: front.id, shift: 0, dy: at - front.y };
+  }
+}
+
 /** Stay on the window when it moves; fall when it is gone. */
 function ride() {
+  if (surface.id !== 'seat') seat = null; else if (seat) keepSeat();
   const same = surfaces().filter(s => s.id === surface.id);
   if (!same.length) return false;
   const dx = same[0].left - surface.left;
@@ -96,6 +116,73 @@ function reachForMouse(out) {
   const k = min(1, 1.02 / far);
   out.arms[side] = { ...pose([abs(sx) / (rig.reach * P) * k, sy / (rig.reach * P) * k, 0.4],
     [0.7, -1, 0], [0, 0, 1], [abs(sx) / 60 + 0.1, sy / 60 + 0.4, 0.2], 0.12), fast: 9 };
+}
+
+// ── Moods ─────────────────────────────────────────────────
+// Little faces she makes by herself: [face, head tilt, seconds]
+const FACES = [
+  [{ happy: 0.75 }, [0, 0, 0.09], 2.6], [{ relaxed: 0.8 }, [0.05, 0, -0.07], 3.4], [{ surprised: 0.45 }, [-0.07, 0, 0], 1.5],
+  [{ happy: 0.35, blinkleft: 1 }, [0, 0, 0.12], 1.1], [{ happy: 0.35, blinkright: 1 }, [0, 0, -0.12], 1.1],
+  [{ angry: 0.4, ou: 0.45, happy: 0 }, [0.06, 0.2, 0], 2.2], [{ sad: 0.35, happy: 0 }, [0.13, 0, 0.1], 2.4],
+  [{ relaxed: 0.5, blink: 0.55 }, [0.12, 0, 0.05], 3], [{}, [-0.05, 0.32, 0.06], 2.4], [{}, [-0.05, -0.32, -0.06], 2.4],
+  [{ happy: 0.5, oh: 0.35 }, [-0.05, 0, 0.05], 1.6],
+];
+let lastFace = -1;
+const setFeel = (face, head, time) => { feel = { face, head, time, t: 0 }; feelNext = between(3, 8); };
+/** The face she makes right now, faded in and out. */
+function mood(dt, out) {
+  if (!feel && (feelNext -= dt) <= 0) {
+    let n = Math.floor(random() * FACES.length);
+    if (n === lastFace) n = (n + 1) % FACES.length;
+    lastFace = n;
+    if (!speaking && !hearing && !gaming && ['stand', 'sit', 'walk'].includes(mode)) setFeel(...FACES[n]); else feelNext = 3;
+  }
+  if (!feel) return;
+  feel.t += dt;
+  const k = smooth(clamp(min(feel.t, feel.time - feel.t) / 0.3, 0, 1));
+  if (feel.t >= feel.time) { feel = null; return; }
+  if (speaking && feel.face.ou) return;           // her mouth is busy
+  for (const [n, v] of Object.entries(feel.face)) if (!(n in out.face)) out.face[n] = v * k + (n === 'happy' ? 0.12 * (1 - k) : 0);
+  feel.head.forEach((v, i) => { out.head[i] += v * k; });
+}
+/** A sign that pops up next to her head. */
+function pop(text, kind = '') {
+  const el = document.createElement('div');
+  el.className = 'mate-heart ' + kind; el.textContent = text;
+  el.style.left = x + between(-0.13, 0.13) * H + 'px'; el.style.top = headY() - H * 0.08 + 'px';
+  $('mateFx').append(el);
+  setTimeout(() => el.remove(), 1300);
+}
+
+// ── Picked up and put down ────────────────────────────────
+function pickUp() {
+  lifts = lifts.filter(t => clock - t < 30).concat(clock);
+  crossFor = min(4, 0.9 + lifts.length * 0.5);        // again and again makes her cross for longer
+  swing = roll; swingV = 0; vx = vy = 0; feel = null; seat = null;
+  go('drag');
+  pop('💢', 'cross');
+  send({ type: 'picked' });
+}
+/** Let go: she sits down on the window or tab that is there. Without one, or when she is thrown, she falls. */
+function putDown() {
+  setFeel({ happy: 0.8 }, [0, 0, 0.08], 3);
+  const thrown = hypot(vx, vy) > 1100, low = y + hipH() > innerHeight - H * 0.14;
+  if (!thrown && !low) {
+    const edge = surfaces().filter(s => s.id && x > s.x0 - 12 && x < s.x1 + 12 && s.y > y - H * 0.3 && s.y < y + H * 0.55)
+      .sort((a, b) => abs(a.y - y) - abs(b.y - y))[0];
+    const w = !edge && windowAt(x, y), to = edge || (w && seatOn(w));
+    if (to) {
+      surface = to;
+      x = clamp(x, to.x0 + min(H * 0.12, (to.x1 - to.x0) / 2), to.x1 - min(H * 0.12, (to.x1 - to.x0) / 2));
+      go('sit', between(120, 260));                   // she was put there, so she stays for a while
+      send({ type: 'seated' });
+      return;
+    }
+  }
+  if (innerHeight - y > H * 1.6) send({ type: 'dropped' });
+  const [side, down] = [vx, vy];
+  startFall();
+  vx = clamp(side, -900, 900); vy = clamp(down, -700, 500);
 }
 
 // ── Every frame, before the bones move ────────────────────
@@ -138,14 +225,21 @@ function update(dt) {
     reachForMouse(out);
     if (since > next && !attention) decide();
   } else if (mode === 'walk') {
-    y = restY(false) - abs(sin(clock * 5.2)) * H * 0.008;
-    const dir = sign(walkTo - x), s = sin(clock * 5.2) * 0.5;
-    x += dir * H * 0.24 * dt;
+    const dir = sign(walkTo - x) || 1, left = abs(walkTo - x);
+    if (attention) walkTo = x + dir * min(left, pace * 0.25);
+    pace += (min(H * 0.42, left * 2.4 + 8) - pace) * (1 - Math.exp(-dt * 5));
+    const moved = min(left, pace * dt);
+    x += dir * moved;
+    stride += moved / (H * 0.3) * PI;                 // the steps follow the way she really goes, so her feet don't slide
+    const s = sin(stride), c = cos(stride), k = clamp(pace / (H * 0.42), 0.15, 1);
+    y = restY(false) - abs(c) * H * 0.012 * k;
     wantYaw = dir * 1.25;
-    out.legs = { left: [s, 0.02, max(0, -cos(clock * 5.2)) * 0.8], right: [-s, 0.02, max(0, cos(clock * 5.2)) * 0.8] };
-    out.arms.left = pose([0.42, -0.9, 0.06 - s * 0.45], [0.3, 0, -1], [-1, 0, 0.1], [0.1, -1, 0.1 - s * 0.4], 0.25);
-    out.arms.right = pose([0.42, -0.9, 0.06 + s * 0.45], [0.3, 0, -1], [-1, 0, 0.1], [0.1, -1, 0.1 + s * 0.4], 0.25);
-    if (abs(walkTo - x) < 4 || attention) go('stand', between(3, 8));
+    // The knee bends in the leg that swings forward
+    out.legs = { left: [s * 0.36 * k + 0.03, 0.02, 0.06 + max(0, c) * 0.75 * k], right: [-s * 0.36 * k + 0.03, 0.02, 0.06 + max(0, -c) * 0.75 * k] };
+    out.arms.left = pose([0.42, -0.9, 0.06 - s * 0.32 * k], [0.3, 0, -1], [-1, 0, 0.1], [0.1, -1, 0.1 - s * 0.3], 0.25);
+    out.arms.right = pose([0.42, -0.9, 0.06 + s * 0.32 * k], [0.3, 0, -1], [-1, 0, 0.1], [0.1, -1, 0.1 + s * 0.3], 0.25);
+    out.spine = 0.03 * k;
+    if (abs(walkTo - x) < 2) { pace = 0; go('stand', between(3, 8)); }
   } else if (mode === 'sit') {
     y += (restY(true) - y) * min(1, dt * 9);
     const swing = sin(clock * 1.9) * 0.22;
@@ -165,13 +259,21 @@ function update(dt) {
     out.face = { happy: 0.6 };
     if (t >= 1) { surface = hop.to; ride() ? go(hop.sit ? 'sit' : 'land', between(18, 45)) : startFall(); }
   } else if (mode === 'drag') {
-    const px = x;
-    x = mouse.x - grab.dx; y = mouse.y - grab.dy;
-    vx += ((x - px) / max(dt, 0.004) - vx) * 0.25;
-    wantRoll = clamp(-vx * 0.0011, -0.7, 0.7);
-    out.arms.left = out.arms.right = pose([0.75, 0.72 + sin(clock * 6) * 0.05, 0.1], [1, -0.5, 0], [0, 0, 1], [0.4, 1, 0], 0.15);
-    out.legs = { left: [0.25 + sin(clock * 8) * 0.25, 0.12, 0.5], right: [0.25 - sin(clock * 8) * 0.25, 0.12, 0.5] };
-    out.face = { surprised: 0.5, happy: 0.2 };
+    const px = x, py = y, k = 1 - Math.exp(-dt * 24), v = 1 - Math.exp(-dt * 12), t = max(dt, 0.004);
+    x += (mouse.x - grab.dx - x) * k; y += (mouse.y - grab.dy - y) * k;
+    vx += ((x - px) / t - vx) * v; vy += ((y - py) / t - vy) * v;
+    // She hangs from the hand and swings like a pendulum
+    swingV += ((clamp(-vx * 0.0009, -0.65, 0.65) - swing) * 70 - swingV * 6.5) * min(dt, 0.04);
+    swing += swingV * min(dt, 0.04);
+    wantRoll = roll = clamp(swing, -0.8, 0.8);
+    const cross = 1 - smooth(clamp((since - crossFor) / 0.9, 0, 1)), fun = 1 - cross;      // cross at first, then she likes it
+    const beat = 7 + cross * 7, kick = sin(clock * beat) * (0.2 + cross * 0.22);
+    out.arms.left = out.arms.right = cross > 0.5
+      ? pose([0.62, -0.42 + sin(clock * beat) * 0.12, 0.3], [1, -0.3, -0.5], [0, -1, 0.2], [0.2, -0.3, 1], 1.3)
+      : pose([0.75, 0.72 + sin(clock * 6) * 0.05, 0.1], [1, -0.5, 0], [0, 0, 1], [0.4, 1, 0], 0.15);
+    out.legs = { left: [0.25 + kick, 0.12, 0.6 + kick * 0.6], right: [0.25 - kick, 0.12, 0.6 - kick * 0.6] };
+    out.head = [0.04 * cross, sin(clock * 9) * 0.1 * cross, 0];
+    out.face = { angry: 0.75 * cross, ou: 0.3 * cross, happy: 0.75 * fun, surprised: 0 };
   } else if (mode === 'fly') {
     fly(dt, out);
     wantRoll = job ? job.roll : 0;
@@ -193,6 +295,9 @@ function update(dt) {
     out.head = [0.12, 0, sin(clock * 3) * 0.09];
   }
 
+  if (patted <= 0 && mode !== 'drag') mood(dt, out);
+  faceNow = out.face;
+
   const ease = 1 - Math.exp(-dt * 8);
   yaw += (wantYaw - yaw) * ease;
   roll += (wantRoll - roll) * (1 - Math.exp(-dt * 10));
@@ -203,10 +308,11 @@ function update(dt) {
   return out;
 }
 
-function startFall() { fellFrom = y; vy = 0; surface = null; hop = null; go('fall'); }
+function startFall() { fellFrom = y; vy = 0; surface = null; hop = null; seat = null; go('fall'); }
 
 /** What to do next when nobody needs her. */
 function decide() {
+  if (surface.id === 'seat') { if (mode === 'stand') go('sit', 60); since = 0; next = 60; return; }      // the user put her there
   const dice = random();
   const spots = surfaces().filter(s => s.id !== surface.id && s.id);
   if (mode === 'stand' && surface.id && dice < 0.75) return go('sit', between(18, 45));
@@ -219,8 +325,8 @@ function decide() {
   if (mode === 'stand') window.playGestures([['wave', 'shy', 'excited', 'heart', 'clap'][Math.floor(random() * 5)]]);
   since = 0; next = between(5, 11);
 }
-function hopTo(to) {
-  const x1 = clamp(clamp(x + between(-260, 260), to.x0 + H * 0.2, to.x1 - H * 0.2), H * 0.2, innerWidth - H * 0.2);
+function hopTo(to, at = x + between(-260, 260)) {
+  const x1 = clamp(clamp(at, to.x0 + H * 0.2, to.x1 - H * 0.2), H * 0.2, innerWidth - H * 0.2);
   const sit = !!to.id;
   hop = { x0: x, y0: y, x1, to, sit, time: clamp(hypot(x1 - x, to.y - y) / 620, 0.7, 1.4),
     up: max(60, H * 0.35), y1: () => to.y - (sit ? sitGap() : hipH()) };
@@ -236,6 +342,7 @@ function startJob(msg) {
   const tip = fingertip(job?.side || 'right');
   job = { id: msg.id, to, side: job?.side, tip, roll: 0, hold: 0, done: false, point: msg.point, own: msg.own, label: msg.label };
   leg(!msg.point && !msg.own && hypot(mouse.x - to.x, mouse.y - to.y) > 40 && hypot(mouse.x - tip.x, mouse.y - tip.y) > 40 ? 'fetch' : 'carry');
+  if (seat && mode !== 'fly') seat.x = x;
   if (mode !== 'fly') go('fly');
 }
 /** One stretch of flight: first to the mouse, then with the mouse to the button. */
@@ -264,7 +371,11 @@ function fly(dt, out) {
   if (j.done) {
     j.hold += dt;
     if (j.hold < 0.22) j.tip.y += sin(j.hold / 0.22 * PI) * 7;             // the press
-    if (j.hold > (j.free ? 0.55 : 25)) { job = null; api.setWorking(false); startFall(); }
+    if (j.hold > (j.free ? 0.55 : 25)) {
+      job = null; api.setWorking(false);
+      const back = seat && surfaces().find(v => v.id === 'seat');       // back to the place the user gave her
+      if (back) hopTo(back, seat.x); else startFall();
+    }
   }
 }
 /** After the bones moved: hand over the mouse position and finish the stretch. */
@@ -324,7 +435,7 @@ function after() {
   }
   const half = H * AREA / 2;
   canvas.style.transform = `translate(${x - half}px, ${y + dip * H - half}px)`;
-  if (grab && mode !== 'drag' && hypot(mouse.x - grab.x, mouse.y - grab.y) > 6) go('drag');
+  if (grab && mode !== 'drag' && hypot(mouse.x - grab.x, mouse.y - grab.y) > 6) pickUp();
   placeUi();
   hover();
 }
@@ -368,13 +479,7 @@ api.onCursor((mx, my) => {
     }
   }
 });
-function heart() {
-  const el = document.createElement('div');
-  el.className = 'mate-heart'; el.textContent = '♥';
-  el.style.left = x + between(-0.13, 0.13) * H + 'px'; el.style.top = headY() - H * 0.08 + 'px';
-  $('mateFx').append(el);
-  setTimeout(() => el.remove(), 1300);
-}
+const heart = () => pop('♥');
 addEventListener('mousedown', e => {
   if (e.target.closest(ui)) return;
   closeMenu();
@@ -386,7 +491,7 @@ addEventListener('mousedown', e => {
 addEventListener('mouseup', () => {
   if (!grab) return;
   grab = null;
-  if (mode === 'drag') { if (innerHeight - y > H * 1.6) send({ type: 'dropped' }); startFall(); vx = clamp(vx, -900, 900); api.blur(); }
+  if (mode === 'drag') { putDown(); api.blur(); }
   else if (composer.classList.contains('open')) closeComposer(); else openComposer();
 });
 addEventListener('contextmenu', e => {
@@ -437,7 +542,7 @@ $('bubbleX').onclick = () => { bubble.classList.remove('open'); api.blur(); };  
 addEventListener('blur', () => {
   if (!input.value.trim()) closeComposer();
   closeMenu();
-  if (grab) { grab = null; if (mode === 'drag') startFall(); }      // the button may come up in another program
+  if (grab) { grab = null; if (mode === 'drag') putDown(); }      // the button may come up in another program
 });
 function answer(yes) { send({ type: 'answer', yes }); api.blur(); }
 $('mateYes').onclick = () => answer(true);
@@ -475,6 +580,9 @@ function setSize(s) {
   if (surface) y = restY(mode === 'sit');
 }
 function placeUi() {
+  const cloud = $('mateSeat'), onSeat = surface?.id === 'seat' && (mode === 'sit' || mode === 'stand');
+  cloud.classList.toggle('open', onSeat);
+  if (onSeat) { cloud.style.width = H * 0.34 + 'px'; cloud.style.left = x + 'px'; cloud.style.top = surface.y + H * 0.012 + 'px'; }
   if (bubble.classList.contains('open')) {
     if (clock > hideAt && !asking && !speaking) bubble.classList.remove('open');
     const w = bubble.offsetWidth, h = bubble.offsetHeight, above = headY() - H * 0.17 - h;
@@ -553,5 +661,6 @@ drive({
 });
 
 // For tests
-window.mateDebug = () => ({ mode, x, y, H, surface, job: job && { kind: job.kind, done: job.done }, windows: windows.length, tip: rig && fingertip(job?.side || 'right') });
+window.mateDebug = () => ({ mode, x, y, H, surface, roll, face: { ...faceNow }, pace, stride, job: job && { kind: job.kind, done: job.done }, windows: windows.length, tip: rig && fingertip(job?.side || 'right') });
+window.mateWalk = to => { walkTo = to; go('walk'); };
 window.mateGo = (m, more = {}) => { if (more.surface) surface = surfaces().find(s => s.id === more.surface); if ('x' in more) x = more.x; go(m, 999); };

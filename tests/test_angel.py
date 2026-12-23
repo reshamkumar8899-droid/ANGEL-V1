@@ -3122,3 +3122,21 @@ def test_one_click_on_a_file_only_selects_it(worker, program, role, more, only):
     worker.hands().seen_window = types.SimpleNamespace(program=program)
     step = {"do": "click", "what": "notes", "button": "left", "double": False, **more}
     assert worker._only_selects(step, hands.Element("notes", role, (0, 0, 9, 9))) is only
+
+
+def test_she_complains_when_lifted_but_not_every_time(engine, monkeypatch):
+    said, now = [], [1000.0]
+    monkeypatch.setattr(engine, "_reply_aside", said.append)
+    monkeypatch.setattr(angel.time, "time", lambda: now[0])
+    engine.picked()
+    engine.picked()
+    engine.seated()
+    engine.seated()
+    assert len(said) == 2 and said[0] in angel.soul.LINES["picked"] and said[1] in angel.soul.LINES["seated"]
+    now[0] += 30
+    engine._working = True              # busy: no chatter
+    engine.picked()
+    assert len(said) == 2
+    engine._working = False
+    engine.picked()
+    assert len(said) == 3

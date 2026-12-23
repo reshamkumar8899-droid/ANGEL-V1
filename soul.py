@@ -37,6 +37,8 @@ LINES = {
     "pat":     ("Hehe, that tickles!", "Mmm, more head pats please.", "You're so gentle, Daddy.",
                 "I could stay like this all day.", "Hey, my hair! Okay, fine, keep going."),
     "dropped": ("Waaah! Warn me next time!", "Hmph. I'm not a toy, you know!", "Again? Okay, that one was kind of fun."),
+    "picked":  ("Hey! Put me down!", "Hmph! A little warning, please?", "Eek! Where are we going?", "Careful with me, Daddy!"),
+    "seated":  ("Ooh, I like it up here!", "Okay, this spot is mine now.", "Hehe, best seat in the house.", "Fine, I forgive you. The view is nice."),
     "missed":  ("Sorry, I didn't catch that. Once more?", "Hmm? Say that again for me?"),
     "hello_morning": ("Good morning, Daddy! Did you sleep okay?", "Morning! Ooh, let's make today a good one."),
     "hello_day":     ("I'm here, Daddy! Just say my name when you need me.", "Hiii! I landed! Did you see that?"),

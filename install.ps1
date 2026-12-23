@@ -12,8 +12,11 @@ function Install-Angel {
 
     function Say($text) { Write-Host "  $text" -ForegroundColor Cyan }
     function Update-Path {
-        $env:Path = @([Environment]::GetEnvironmentVariable('Path', 'Machine'),
-            [Environment]::GetEnvironmentVariable('Path', 'User'), $env:Path) -join ';'
+        # Each folder once: cmd finds no programs at all when this gets longer than 8191 letters
+        $all = (@([Environment]::GetEnvironmentVariable('Path', 'Machine'),
+            [Environment]::GetEnvironmentVariable('Path', 'User'), $env:Path) -join ';') -split ';'
+        $seen = @{}
+        $env:Path = @($all | Where-Object { $_ -and -not $seen[$_.TrimEnd('\')] -and ($seen[$_.TrimEnd('\')] = $true) }) -join ';'
     }
     function Test-Run($command) {
         # cmd keeps the error text of missing programs away from PowerShell

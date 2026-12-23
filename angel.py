@@ -996,6 +996,7 @@ class AngelEngine:
         self._asked_at    = 0.0                 # when she asked it
         self._said_yes    = 0.0                 # when the last one got its yes
         self._last_pat    = 0.0
+        self._last_lift = self._last_seat = 0.0
         self._hands       = None
         self._working     = False
         self._steering    = False       # a longer job is going on: new words change it
@@ -2448,6 +2449,21 @@ class AngelEngine:
             self._mood.change(0.4)
             self._reply_aside(soul.line("pat"))
 
+    def picked(self):
+        """The user lifts her: she complains a little, but not every time."""
+        self._last_seen = time.time()
+        if time.time() - self._last_lift > 25 and not self._working and not self._speaking.is_set():
+            self._last_lift = time.time()
+            self._reply_aside(soul.line("picked"))
+
+    def seated(self):
+        """The user put her on a window."""
+        self._last_seen = time.time()
+        if time.time() - self._last_seat > 60 and not self._working and not self._speaking.is_set():
+            self._last_seat = time.time()
+            self._mood.change(0.2)
+            self._reply_aside(soul.line("seated"))
+
     def dropped(self):
         """Picked up and let go from high up. She only complains when it happens a lot."""
         self._drops += 1
@@ -3286,7 +3302,7 @@ async def ws_handler(websocket):
                     engine.answer(msg.get("yes") is True)
                 elif t == "stop":
                     engine.stop_hands()
-                elif t in ("pat", "dropped"):           # may take a while in other languages
+                elif t in ("pat", "dropped", "picked", "seated"):           # may take a while in other languages
                     threading.Thread(target=getattr(engine, t), daemon=True).start()
                 elif t == "chatty":
                     engine._chatty = msg.get("on") is True

@@ -116,6 +116,8 @@ Every answer is spoken as well as shown.
 
 **The whole computer:** she isn't stuck in one window. She can go to the desktop, open a page of the Windows settings, make and rename folders, use right-click menus and switch between programs. Try *"turn on dark mode"* or *"make a folder on my desktop called homework"*.
 
+**Play with her:** pick her up with the mouse. She is cross for a moment, then she likes it. Put her down on a window or a tab and she sits there, also when you move the window. She makes little faces by herself.
+
 **Watch her work:** when she writes a program, a board next to her shows the code word by word, and a new program also grows in VS Code while she writes it. During a job on the screen, a small list ticks off every step and shows the words she is typing. Her speech bubble writes itself while she talks.
 
 She asks before pressing things like Send, Delete, Buy or Install, unless you named that button yourself. She closes one window per request, and always asks before closing a terminal or code editor. She never types into password boxes. Say or type **stop**, press **Esc**, or just move the mouse to take over.

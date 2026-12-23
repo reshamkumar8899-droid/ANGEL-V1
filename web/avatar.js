@@ -221,7 +221,7 @@ const queue = [];
 const smooth = x => { x = THREE.MathUtils.clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 
 // ── Face ──────────────────────────────────────────────────
-const FACES = ['happy', 'angry', 'sad', 'surprised', 'neutral', 'relaxed', 'aa', 'ih', 'ou', 'ee', 'oh', 'blink'];
+const FACES = ['happy', 'angry', 'sad', 'surprised', 'neutral', 'relaxed', 'aa', 'ih', 'ou', 'ee', 'oh', 'blink', 'blinkleft', 'blinkright'];
 const faceName = {};       // some models call it "Surprised" instead of "surprised"
 const setFace = (n, v) => { if (faceName[n]) vrm.expressionManager.setValue(faceName[n], v); };
 const GLOW = {
