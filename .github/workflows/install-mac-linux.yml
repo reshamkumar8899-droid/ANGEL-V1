@@ -4,7 +4,7 @@ name: "Install on a Mac and on Linux"
 on:
   push:
     branches: [ "master", "mac-linux" ]
-    paths: [ "install.sh", "ANGEL.sh", "desk.py", "angel.py", "requirements.txt", "overlay/**", "tests/talk_to_her.py", ".github/workflows/install-mac-linux.yml" ]
+    paths: [ "install.sh", "ANGEL.sh", "desk.py", "angel.py", "requirements.txt", "overlay/**", "tests/**", ".github/workflows/install-mac-linux.yml" ]
   workflow_dispatch:
 
 permissions:
@@ -17,6 +17,7 @@ jobs:
       matrix:
         os: [ macos-15, macos-15-intel, ubuntu-24.04, ubuntu-22.04 ]
     runs-on: ${{ matrix.os }}
+    defaults: { run: { shell: bash } }
     timeout-minutes: 30
     env:
       ANGEL_BRAIN: "no"
@@ -28,10 +29,10 @@ jobs:
       if: startsWith(matrix.os, 'ubuntu')
       run: |
         sudo apt-get update -q >/dev/null
-        sudo apt-get install -y -q xvfb openbox picom xdotool x11-apps x11-utils gnome-calculator scrot libgtk-3-0* libnss3 libgbm1 >/dev/null
+        sudo apt-get install -y -q xvfb openbox picom xdotool x11-apps x11-utils gnome-calculator scrot xterm hsetroot libgtk-3-0* libnss3 libgbm1 >/dev/null
         (Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &) ; sleep 2
         (openbox >/dev/null 2>&1 &) ; (picom --backend xrender >/dev/null 2>&1 &) ; sleep 1
-        xsetroot -solid "#4a7a9c" || true
+        hsetroot -solid "#4a7a9c"
 
     - name: The command from the README
       timeout-minutes: 12
@@ -45,6 +46,7 @@ jobs:
       timeout-minutes: 6
       run: |
         cd "$HOME/.angel"
+        exec > >(tee -a log.txt) 2>&1
         nohup sh ANGEL.sh > run.txt 2>&1 &
         code=0
         .venv/bin/python tests/talk_to_her.py "open calculator=>Opening calculator" "click on the search button=>can't use the mouse" || code=$?
@@ -52,14 +54,16 @@ jobs:
         .venv/bin/python -c "import desk; desk.screenshot('new-computer.png')" || true
         ps ax -o command | grep -i "[e]lectron\|[C]alculator" | cut -c1-130 | head
         cat run.txt; cat angel.log 2>/dev/null | tail -20
+        pkill -f "alculator" || true
         exit $code
 
     - name: Pick her up with the mouse (Linux)
-      if: startsWith(matrix.os, 'ubuntu')
+      if: ${{ !cancelled() && startsWith(matrix.os, 'ubuntu') }}
       timeout-minutes: 3
       run: |
         cd "$HOME/.angel"
-        xwininfo -name Angel | head -12; xprop -name Angel _NET_WM_STATE || true
+        exec > >(tee -a log.txt) 2>&1
+        .venv/bin/python tests/pick_her_up.py
 
     - name: Run all her tests there
       if: always()
@@ -67,13 +71,15 @@ jobs:
       run: |
         cd "$HOME/.angel"
         .uv/uv pip install -q --python .venv/bin/python pytest
-        .venv/bin/python -m pytest -q tests -o faulthandler_timeout=60
+        .venv/bin/python -m pytest -q tests -o faulthandler_timeout=60 2>&1 | tee -a log.txt; exit ${PIPESTATUS[0]}
 
     - name: Keep the picture
       if: always()
       uses: actions/upload-artifact@v4
       with:
         name: new-${{ matrix.os }}
-        path: ~/.angel/new-computer.png
+        path: |
+          ~/.angel/*.png
+          ~/.angel/log.txt
         include-hidden-files: true
         if-no-files-found: ignore
