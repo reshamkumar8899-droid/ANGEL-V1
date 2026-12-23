@@ -2,8 +2,14 @@
 // through it, except where Angel, her speech bubble or her menu is.
 const { app, BrowserWindow, globalShortcut, ipcMain, screen, shell } = require('electron');
 const path = require('path');
+const fs = require('fs');
 
-let win = null, ignoring = null, working = false;
+// Why her window closed, for finding problems later. Stays on this computer.
+const note = text => {
+  try { fs.appendFileSync(path.join(__dirname, '..', 'angel.log'), `${new Date().toLocaleString('sv')} ${text}\n`); } catch {}
+};
+
+let win = null, ignoring = null, working = false, leaving = false;
 
 function setIgnore(ignore) {
   if (!win || ignore === ignoring) return;
@@ -38,6 +44,10 @@ function createWindow() {
   });
   win.webContents.on('will-navigate', e => e.preventDefault());
 
+  // Her picture crashed: leave with an error, and angel.py brings her back
+  win.webContents.on('render-process-gone', (_e, d) => { note(`picture stopped: ${d.reason}`); app.exit(1); });
+  win.on('close', () => note(leaving ? 'closed from her menu' : 'window was closed (Alt+F4 or another program)'));
+
   const timer = setInterval(() => {
     if (!win) return;
     const p = screen.getCursorScreenPoint(), b = win.getBounds();
@@ -51,7 +61,7 @@ ipcMain.on('set-ignore-mouse', (_e, ignore) => setIgnore(working || ignore));
 ipcMain.on('working', (_e, on) => { working = on; if (on) { setIgnore(true); win?.moveTop(); } });
 ipcMain.on('focus-overlay', () => win?.focus());
 ipcMain.on('blur-overlay', () => win?.blur());
-ipcMain.on('close-overlay', () => app.quit());
+ipcMain.on('close-overlay', () => { leaving = true; app.quit(); });
 ipcMain.handle('place', place);
 
 app.whenReady().then(() => {

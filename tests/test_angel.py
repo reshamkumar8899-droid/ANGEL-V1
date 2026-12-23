@@ -401,3 +401,10 @@ def test_never_claims_what_was_not_done(engine, monkeypatch):
     monkeypatch.setattr(engine, "_ask", ai)
     assert engine._agent("fill in Sam and send it") in soul.LINES["unsure"]
     assert did == ["click", "type"] and "still left" in asked[2]
+
+
+def test_comes_back_after_a_crash_but_not_after_closing():
+    crashes = []
+    assert not angel.come_back(0, crashes, 0) and not crashes
+    assert [angel.come_back(1, crashes, t) for t in (0, 10, 20, 30)] == [True, True, True, False]
+    assert angel.come_back(1, crashes, 1000)          # long ago is forgotten

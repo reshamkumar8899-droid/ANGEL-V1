@@ -2023,14 +2023,39 @@ async def run_ws():
         await asyncio.Future()          # run forever
 
 
+def note(text):
+    """Keep a short record of when and why her window closed (angel.log, stays on this computer)."""
+    try:
+        with open(os.path.join(BASE_DIR, "angel.log"), "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + text + "\n")
+    except OSError:
+        pass
+
+
+def come_back(code, crashes, now):
+    """After a crash (not a normal close) she returns, but not more than 3 times in 10 minutes."""
+    if code == 0:
+        return False
+    crashes[:] = [t for t in crashes if now - t < 600] + [now]
+    return len(crashes) <= 3
+
+
 # ── Launch browser in app mode ────────────────────────────
 def open_browser():
     """Put Angel on the desktop, or open her in a Chrome window ("window", or without Electron)."""
     electron = os.path.join(BASE_DIR, "overlay", "node_modules", "electron", "dist", "electron.exe")
     if "window" not in sys.argv and os.path.exists(electron):
-        shell = subprocess.Popen([electron, os.path.join(BASE_DIR, "overlay")])
-        engine._own_pids.add(shell.pid)
-        shell.wait()
+        crashes = []
+        while True:
+            shell = subprocess.Popen([electron, os.path.join(BASE_DIR, "overlay")])
+            engine._own_pids.add(shell.pid)
+            code = shell.wait()
+            engine._own_pids.discard(shell.pid)
+            note(f"window closed, code {code}")
+            if not come_back(code, crashes, time.time()):
+                break
+            print("[Angel] Her window crashed. Bringing her back...")
+            time.sleep(2)
         print("[Angel] Goodbye, Daddy.")
         os._exit(0)             # closing her on the desktop closes everything
     # Add a timestamp query param so Chrome never serves a cached page.
