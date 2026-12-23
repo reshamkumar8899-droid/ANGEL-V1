@@ -477,3 +477,14 @@ body.overlay-mode .mate-ear.open { display:flex; gap:3px; align-items:center; he
 @keyframes mate-ring  { to { transform:scale(3.6); opacity:0; } }
 @keyframes mate-heart { to { transform:translateY(-54px); opacity:0; } }
 @media (prefers-reduced-motion:reduce) { .mate-ring, .mate-heart { animation-duration:.01s; } .mate-ear i { animation:none; height:14px; } }
+
+/* ✕ on the message box and the speech bubble (desktop only) */
+.mate-x { display:none; }
+body.overlay-mode .mate-x {
+  display:grid; place-items:center; flex:none; width:26px; height:26px; padding:0;
+  border:0; border-radius:50%; background:transparent; color:inherit; opacity:.65; cursor:pointer;
+}
+body.overlay-mode .mate-x:hover, body.overlay-mode .mate-x:focus-visible { opacity:1; background:rgba(127,127,160,.28); }
+body.overlay-mode .mate-bubble { padding-right:34px; }
+body.overlay-mode .mate-bubble .mate-x { position:absolute; top:5px; right:5px; width:22px; height:22px; }
+body.overlay-mode .mate-bubble.asking .mate-x { display:none; }

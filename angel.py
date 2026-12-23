@@ -66,14 +66,26 @@ def choose_backend() -> str:
 
 
 LLM_BACKEND = choose_backend()
+# Luna (GPT-6 Luna through your own ChatGPT login) as her main brain, with the local AI as the backup.
+# Off unless .env says LUNA=on, because questions then go to OpenAI.
+LUNA_ON = os.getenv("LUNA", "off").strip().lower() == "on" and LLM_BACKEND == "local"
+# Also let Luna see a picture of the window she is working in (.env: LUNA_EYES=on)
+LUNA_EYES = os.getenv("LUNA_EYES", "off").strip().lower() == "on"
 AGENT_TURNS = 12        # how many times she looks at the screen for one request
 
 # "find flights to Goa on this page", "fill in the form", "help me book ..." → use the screen
 TASK_RE = re.compile(
     r"^(?:(?:can|could|will|would) you |please |angel,? )*"
     r"(?:find .+ (?:on|in) (?:this|the|my) .+|fill (?:in|out)|go to .+ and |open .+ and |click .+|log ?in|sign in"
-    r"|order |book |add .+ to |turn (?:on|off) |change (?:the |my )|set (?:the |my )|send |reply to |write .+ in "
+    r"|order |book |add .+ to |draw .+ (?:in|on|with) |open .+ and draw |turn (?:on|off) |change (?:the |my )|set (?:the |my )|send |reply to |write .+ in "
     r"|use (?:my|the) )", re.I)
+_APP = (r"(?:calculator|app|application|program|game|timer|stopwatch|clock|website|web ?page|to-?do list|quiz|converter|"
+        r"calendar|counter|drawing (?:pad|board)|paint|notepad|piano|tic.?tac.?toe|snake|pong|flash ?cards?|tracker|planner)")
+MAKE_RE = re.compile(r"^(?:(?:can|could|will|would) you |please |angel,? )*(?:make|build|create|code|program|write)(?: me| us)?"
+                     r"(?: a| an| another| my| the| some)? (?:[\w-]+ ){0,5}?" + _APP + r"s?\b.*", re.I)
+REMAKE_RE = re.compile(r"^(?:(?:can|could) you |please |angel,? )*(?:(?:make|change|fix) (?:it|(?:the|this|that|my) " + _APP + r")\b.*"
+                       r"|add .+ to (?:it|(?:the|this|that|my) " + _APP + r").*)$", re.I)
+BRAIN_RE = re.compile(r"^(?:which|what) (?:brain|ai|model)\b.*(?:using|you|on|now)\b.*$|^are you (?:using|on) (?:luna|gemma)\b.*$", re.I)
 STOP_RE = re.compile(r"(?:angel[, ]*)?(?:stop|cancel|wait|never ?mind|quit it|stop it|abort)[ .!]*(?:angel)?[.!]*", re.I)
 YES_RE = re.compile(r"(?:angel[, ]*)?(?:yes|yeah|yep|yup|ok|okay|sure|do it|go ahead|confirm)[ ,.!]*(?:please|do it|angel|daddy)?[.!]*", re.I)
 NO_RE = re.compile(r"(?:angel[, ]*)?(?:no|nope|nah|don'?t|do not|no thanks)[ ,.!]*(?:do it|angel|thanks)?[.!]*", re.I)
@@ -518,6 +530,9 @@ class AngelEngine:
         self._hands       = None
         self._working     = False
         self._greeted     = False
+        self._luna        = None                # her main brain, when it is on
+        self._luna_rest   = 0                   # Luna failed: use the local AI until then
+        self._last_app    = None                # (file, time) of the app she made last
         if autostart:
             threading.Thread(target=self._init_all, daemon=True).start()
 
@@ -525,6 +540,10 @@ class AngelEngine:
         if LLM_BACKEND == "local":
             threading.Thread(target=self._wake_local_ai, daemon=True).start()
         self._init_gemini()
+        if LUNA_ON:
+            import luna
+            self._luna = luna.make()
+            threading.Thread(target=self._wake_luna, daemon=True).start()
         self._init_tts()
         threading.Thread(target=self._init_ears, daemon=True).start()
         self._reminders.restore(self._memory, self._emit, self._speak)
@@ -628,6 +647,104 @@ class AngelEngine:
             print(f"[Angel] Brain awake ({self._current_model}).")
         except Exception as e:
             print(f"[Angel] Brain not available: {type(e).__name__}")
+
+    # ── Two brains: Luna first, the local AI when Luna can't ──
+    def _wake_luna(self):
+        try:
+            self._luna.start()
+            print(f"[Angel] Luna ready ({self._luna.model}).")
+        except Exception as e:
+            self._luna_failed(e)
+
+    def _luna_ready(self) -> bool:
+        return self._luna is not None and time.time() >= self._luna_rest
+
+    def _luna_failed(self, error):
+        """Rest Luna for a while: longer when her free amount is used up. She is tried again by herself after that."""
+        first = not self._luna_rest
+        self._luna_rest = time.time() + (900 if getattr(error, "limit", False) else 60)
+        print(f"[Angel] Luna can't answer ({error}). Using the local AI for now.")
+        if first:
+            self._emit("notice", {"text": "Luna is resting, so I'm using my little brain"})
+
+    def _luna_works(self):
+        if self._luna_rest:
+            self._luna_rest = 0
+            print("[Angel] Luna is back.")
+            self._emit("notice", {"text": "Luna is back"})
+
+    def _think(self, system: str, messages: list, tokens=None, temperature=None, quick=False, timeout=25,
+               image=None, luna_system=None) -> str:
+        """Ask the best brain that works right now. `quick`: tiny questions, where the local AI is faster.
+        `image` (and `luna_system`, its instructions) only go to Luna."""
+        def with_luna():
+            text = "\n\n".join(f"[{m['role']}]\n{m['content']}" for m in messages[-13:]) if len(messages) > 1 else messages[0]["content"]
+            answer = self._luna.ask(luna_system or system, text, timeout=timeout, image=image)
+            if not answer:
+                raise RuntimeError("empty answer")
+            self._luna_works()
+            return answer
+
+        def with_local():
+            options = {k: v for k, v in (("max_tokens", tokens), ("temperature", temperature)) if v is not None}
+            r = self._client.chat.completions.create(
+                model=self._current_model, messages=[{"role": "system", "content": system}, *messages], **options)
+            return (r.choices[0].message.content if r.choices else None) or ""
+
+        if not self._luna_ready():
+            return with_local()
+        if quick:
+            try:
+                return with_local()
+            except Exception:
+                return with_luna()
+        try:
+            return with_luna()
+        except Exception as e:
+            self._luna_failed(e)
+            return with_local()
+
+    def which_brain(self) -> str:
+        if self._luna_ready():
+            return "I'm using Luna right now, Daddy, with Gemma as my backup."
+        if self._luna:
+            return "Luna is resting, so I'm using Gemma, my little brain. I'll try Luna again by myself."
+        return f"I'm using {self._current_model}, Daddy."
+
+    # ── Making small apps ─────────────────────────────────
+    def _make(self, message: str, change=False):
+        """Luna writes a one-page app; it is tested in a hidden browser, saved and opened."""
+        import apps
+        if not self._luna_ready():
+            self._reply_local(message, "[gesture:sad] I need Luna to make apps, Daddy, and she isn't available right now. "
+                                       "My little brain gets the code wrong. Ask me again in a bit?")
+            return
+        self._reply_aside("Ooh, let me make that! Give me a minute.")
+        self._emit("status", {"state": "THINKING"})
+        old = open(self._last_app[0], encoding="utf-8").read() if change else ""
+        ask = f"Here is the app:\n{old}\n\nChange it like this: {message}" if change else message
+        problem = "it came out empty"
+        try:
+            for _ in range(2):                  # one more try when the first has a mistake
+                page = apps.clean(self._luna.ask(apps.WRITE, ask, timeout=150))
+                if page:
+                    problem = apps.test(page)
+                    if not problem:
+                        break
+                    ask = f"{ask}\n\nYour last version:\n{page}\n\nIt has this mistake: {problem}\nWrite the whole file again, fixed."
+        except Exception as e:
+            self._luna_failed(e)
+            problem = "Luna stopped halfway"
+        if problem:
+            print(f"[Angel] App not finished: {problem}")
+            self._reply_local(message, "[gesture:sad] I tried, Daddy, but it didn't come out right, so I didn't keep it. Want me to try again?")
+            return
+        self._luna_works()
+        path = apps.save(page, self._last_app[0] if change else None)
+        self._last_app = (path, time.time())
+        apps.show(path)
+        self._reply_local(message, "[gesture:excited] " + ("All changed! Take a look, Daddy." if change else
+                          "Ta-da! I made it, Daddy. It's open now, and saved in your Angel apps folder."))
 
     def _init_openai_compat(self):
         """Initialize an OpenAI-compatible backend (FreeLLMAPI, LM Studio, Ollama, etc.)."""
@@ -1195,16 +1312,25 @@ class AngelEngine:
         """Freefall's loop: look, let the AI write a few command lines, carry them out, look again."""
         from hands import parse_line
         hands, done, before, stuck, repeats = self.hands(), [], None, 0, 0
+        view = None
         tried, in_box = set(), False        # lines carried out so far; is the keyboard in a text box she chose?
         for turn in range(AGENT_TURNS):
             hands.check()
             items, listed, screen = self._screen()
-            if turn and listed == before:
+            view = self._see(items)
+            now = (listed, view.jpeg if view else b"")
+            if turn and now == before:
                 done.append("(the screen did not change)")
-            before = listed
-            lines = self._ask(soul.WORK, f"TASK: {goal}\n\nDONE SO FAR:\n" + ("\n".join(done[-14:]) or "nothing yet")
-                              + f"\n\n{screen}\n\nTASK: {goal}\nNext lines:").splitlines()
-            lines = [line for line in lines if line.strip(" `") and not line.strip().startswith("```")][:4]
+            before = now
+            text = (f"TASK: {goal}\n\nDONE SO FAR:\n" + ("\n".join(done[-14:]) or "nothing yet")
+                    + f"\n\n{screen}\n\nTASK: {goal}\nNext lines:")
+            if view:
+                text = f"PICTURE: {view.size[0]} by {view.size[1]} pixels\n{text}"
+                lines = self._think(soul.WORK, [{"role": "user", "content": text}], 220, 0, timeout=40,
+                                    image=view.jpeg, luna_system=soul.WORK + soul.EYES).splitlines()
+            else:
+                lines = self._ask(soul.WORK, text).splitlines()
+            lines = [line for line in lines if line.strip(" `") and not line.strip().startswith("```")][:8 if view else 4]
             hands.check()
             worked = False
             fresh = [line for line in lines if line.strip() not in tried or line.strip().startswith(("scroll", "wait"))]
@@ -1216,7 +1342,7 @@ class AngelEngine:
                 continue
             lines = fresh
             for line in lines:
-                step, element, problem = parse_line(line, items)
+                step, element, problem = parse_line(line, items, view)
                 if step is None:
                     done.append(f"{line[:60]} -> {problem}")
                     break
@@ -1236,7 +1362,7 @@ class AngelEngine:
                     done.append(f'{line.strip()} -> not typed: say which text box, like type #N "text". Text boxes: {boxes[:300]}')
                     break
                 tried.add(line.strip())
-                in_box = (step["do"] == "type" or step["do"] == "click" and element.role == "text box"
+                in_box = (step["do"] in ("type", "click_at") or step["do"] == "click" and element.role == "text box"
                           or in_box and step["do"] == "press")
                 if step["do"] == "type" and element:
                     problem = hands.do({"do": "click", "what": element.name, "button": "left"}, element=element)
@@ -1244,16 +1370,36 @@ class AngelEngine:
                 done.append(line.strip() + (f" -> failed: {problem}" if problem else ""))
                 if problem.startswith("Okay, I"):       # the user said no
                     return problem
-                if problem or step["do"] in ("open", "goto", "google", "scroll") or (step["do"] == "click" and element.role != "text box"):
+                if problem or step["do"] in ("open", "goto", "google", "scroll", "click_at", "switch") or (step["do"] == "click" and element.role != "text box"):
                     break                               # the screen is different now: look again
             stuck = 0 if worked else stuck + 1
             if stuck == 3:
                 break
         return "[gesture:sad] Mmh, I tried, but I got lost on that one. Can you give me a smaller piece of it?"
 
+    def _see(self, items):
+        """A picture of the window for Luna, when the user allowed that (LUNA_EYES)."""
+        if not (LUNA_EYES and self._luna_ready()):
+            return None
+        try:
+            from hands import picture
+            return picture(self.hands().target(), items)
+        except Exception as e:
+            print(f"[Angel] Picture: {type(e).__name__}")
+            return None
+
     def _look(self, question: str) -> str:
-        """Answer a question about the screen. The picture only goes to an AI on this computer."""
-        _, _, screen = self._screen()
+        """Answer a question about the screen. A picture only leaves this computer when LUNA_EYES is on."""
+        items, _, screen = self._screen()
+        view = self._see(items)
+        if view:
+            try:
+                answer = self._luna.ask(soul.prompt(self._mood) + soul.LOOK, f"{screen[:5000]}\n\nQUESTION: {question}", image=view.jpeg, timeout=40)
+                if answer:
+                    self._luna_works()
+                    return answer
+            except Exception as e:
+                self._luna_failed(e)
         picture = []
         if LLM_BACKEND == "local" and self._take_look():
             picture = [{"type": "image_url", "image_url": {"url": self._picture}}]
@@ -1319,13 +1465,10 @@ class AngelEngine:
             hands.do(step, element=element)
         return ""
 
-    def _ask(self, system: str, prompt: str, tokens=220) -> str:
+    def _ask(self, system: str, prompt: str, tokens=220, quick=False) -> str:
         """One question to the AI, outside the conversation."""
         if getattr(self, "_openai_mode", False):
-            r = self._client.chat.completions.create(
-                model=self._current_model, temperature=0, max_tokens=tokens,
-                messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}])
-            return r.choices[0].message.content or ""
+            return self._think(system, [{"role": "user", "content": prompt}], tokens, 0, quick)
         from google.genai import types
         return self._client.models.generate_content(
             model=GEMINI_MODEL, contents=prompt,
@@ -1341,7 +1484,7 @@ class AngelEngine:
             return "SHOW"
         if not self._client or len(message) > 200 or (CHAT_RE.match(message) and not SCREEN_RE.search(message)):
             return "TALK"
-        word = self._ask(soul.SORT, f'"{message}"', 4).upper()
+        word = self._ask(soul.SORT, f'"{message}"', 4, quick=True).upper()
         return "DO" if "DO" in word else "SHOW" if "SHOW" in word else "TALK"
 
     def pat(self):
@@ -1465,6 +1608,16 @@ class AngelEngine:
             self._reply_local(message, answer)
             return
 
+        if BRAIN_RE.match(message.strip()):
+            self._reply_local(message, self.which_brain())
+            return
+
+        # 2. A small app ("make me a calculator", then "make it pink")
+        change = bool(self._last_app and time.time() - self._last_app[1] < 1800 and REMAKE_RE.match(message.strip()))
+        if self._luna and (change or MAKE_RE.match(message.strip())):
+            self._make(message, change)
+            return
+
         # 2. Mouse and keyboard ("click search", "open notepad and type hello")
         if os.name == "nt":
             from hands import parse
@@ -1568,15 +1721,12 @@ class AngelEngine:
         with self._history_lock:
             self._history.append({"role": "user", "content": prompt})
 
-        messages = [{"role": "system", "content": soul.prompt(self._mood)}] + list(self._history)
+        messages = list(self._history)
         self._emit("status", {"state": "THINKING"})
         slow = threading.Timer(5, lambda: self._reply_aside(soul.line("thinking")))     # she is still waking up
         slow.start()
         try:
-            response = self._client.chat.completions.create(
-                model=self._current_model,
-                messages=messages,
-            )
+            text = self._think(soul.prompt(self._mood), messages)
         except Exception as e:
             with self._history_lock:
                 self._history.pop()
@@ -1586,7 +1736,6 @@ class AngelEngine:
         finally:
             slow.cancel()
 
-        text = response.choices[0].message.content if response.choices else None
         if not text:
             with self._history_lock:
                 self._history.pop()

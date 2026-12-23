@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@100;300;400;600;700&family=Rajdhani:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
-  <link rel="stylesheet" href="style.css?v=17"/>
+  <link rel="stylesheet" href="style.css?v=18"/>
 </head>
 <body>
 
@@ -106,12 +106,14 @@
         </svg>
       </button>
       <button class="send-btn" onclick="sendMessage()">SEND</button>
+      <button class="mate-x" id="composerX" title="Close (Esc)" aria-label="Close the message box"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
 
   </div>
 
   <!-- Only on the desktop: speech bubble and menu -->
   <div class="mate-bubble" id="mateBubble" role="status"><p id="mateText"></p>
+    <button class="mate-x" id="bubbleX" title="Close" aria-label="Close what Angel said"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <div class="mate-yesno" id="mateYesNo"><button id="mateYes">Yes, do it</button><button id="mateNo">No</button></div>
   </div>
   <div class="mate-menu" id="mateMenu" role="menu"></div>
@@ -119,7 +121,7 @@
   <div class="mate-ear" id="mateEar" aria-hidden="true"><i></i><i></i><i></i></div>
   <div id="mateFx"></div>
 
-  <script src="app.js?v=17"></script>
+  <script src="app.js?v=18"></script>
 
   <script type="importmap">
   {
@@ -132,7 +134,7 @@
   </script>
 
   <script type="module">
-    if (location.search.includes("overlay")) import("./mate.js?v=17"); else import("./avatar.js?v=17");
+    if (location.search.includes("overlay")) import("./mate.js?v=18"); else import("./avatar.js?v=18");
   </script>
 </body>
 </html>

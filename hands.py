@@ -179,6 +179,105 @@ def focused():
         return None
 
 
+def name_at(x, y):
+    """(name, role, is a password box) of what is at a point on the screen, or None."""
+    try:
+        e = _automation().ElementFromPoint(_uia.tagPOINT(int(x), int(y)))
+        return re.sub(r"\s+", " ", e.CurrentName or "").strip()[:90], _ROLES.get(e.CurrentControlType, "item"), bool(e.CurrentIsPassword)
+    except Exception:
+        return None
+
+
+# ── A picture of one window ───────────────────────────────
+_PRIVATE = re.compile(r"password|1password|bitwarden|keepass|lastpass|authenticator|incognito|inprivate|private browsing", re.I)
+
+
+@dataclass
+class View:
+    """A picture of a window, and where its points are on the screen."""
+    jpeg: bytes
+    size: tuple
+    origin: tuple
+    scale: float
+
+    def to_screen(self, x, y):
+        return round(self.origin[0] + x / self.scale), round(self.origin[1] + y / self.scale)
+
+    def holds(self, x, y):
+        return 0 <= x < self.size[0] and 0 <= y < self.size[1]
+
+
+def _drawn_size(hwnd) -> float:
+    """Older programs draw themselves small and Windows enlarges them. How big its own drawing is (0.8 at 125%)."""
+    try:
+        user32.MonitorFromWindow.restype = wintypes.HMONITOR
+        x, y = wintypes.UINT(), wintypes.UINT()
+        ctypes.windll.shcore.GetDpiForMonitor(wintypes.HMONITOR(user32.MonitorFromWindow(wintypes.HWND(hwnd), 2)), 0,
+                                              ctypes.byref(x), ctypes.byref(y))
+        return min(1.0, user32.GetDpiForWindow(wintypes.HWND(hwnd)) / x.value) or 1.0
+    except Exception:
+        return 1.0
+
+
+def picture(window, items=(), limit=1280):
+    """Only this window (not what is around or on top of it), with password boxes blacked out.
+    None when there is no picture, or when the window is a private one."""
+    if not window or _PRIVATE.search(window.title):
+        return None
+    import io
+    from PIL import Image, ImageDraw
+    r = wintypes.RECT()
+    user32.GetWindowRect(window.hwnd, ctypes.byref(r))
+    w, h = r.right - r.left, r.bottom - r.top
+    if w < 20 or h < 20:
+        return None
+    gdi = ctypes.windll.gdi32
+    for f, kinds, result in ((user32.GetWindowDC, [wintypes.HWND], wintypes.HDC),
+                             (user32.ReleaseDC, [wintypes.HWND, wintypes.HDC], ctypes.c_int),
+                             (user32.PrintWindow, [wintypes.HWND, wintypes.HDC, wintypes.UINT], wintypes.BOOL),
+                             (gdi.CreateCompatibleDC, [wintypes.HDC], wintypes.HDC),
+                             (gdi.CreateCompatibleBitmap, [wintypes.HDC, ctypes.c_int, ctypes.c_int], wintypes.HBITMAP),
+                             (gdi.SelectObject, [wintypes.HDC, wintypes.HGDIOBJ], wintypes.HGDIOBJ),
+                             (gdi.DeleteObject, [wintypes.HGDIOBJ], wintypes.BOOL),
+                             (gdi.DeleteDC, [wintypes.HDC], wintypes.BOOL),
+                             (gdi.GetDIBits, [wintypes.HDC, wintypes.HBITMAP, wintypes.UINT, wintypes.UINT,
+                                              ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT], ctypes.c_int)):
+        f.argtypes, f.restype = kinds, result
+    dc = user32.GetWindowDC(window.hwnd)
+    memory = gdi.CreateCompatibleDC(dc)
+    bitmap = gdi.CreateCompatibleBitmap(dc, w, h)
+    try:
+        old = gdi.SelectObject(memory, bitmap)
+        ok = user32.PrintWindow(window.hwnd, memory, 2)
+        gdi.SelectObject(memory, old)
+        head = (ctypes.c_uint32 * 10)(40, w, ctypes.c_uint32(-h).value, 1 | 32 << 16)
+        data = ctypes.create_string_buffer(w * h * 4)
+        if not ok or not gdi.GetDIBits(memory, bitmap, 0, h, data, head, 0):
+            return None
+    finally:
+        gdi.DeleteObject(bitmap)
+        gdi.DeleteDC(memory)
+        user32.ReleaseDC(window.hwnd, dc)
+    shot = Image.frombuffer("RGB", (w, h), data, "raw", "BGRX", 0, 1).copy()
+    drawn = _drawn_size(window.hwnd)
+    if drawn < 1:
+        shot = shot.crop((0, 0, round(w * drawn), round(h * drawn))).resize((w, h), Image.BICUBIC)
+    paint = ImageDraw.Draw(shot)
+    for e in items:
+        if e.password:
+            paint.rectangle([e.rect[0] - r.left, e.rect[1] - r.top, e.rect[2] - r.left, e.rect[3] - r.top], fill="black")
+    # Leave out the invisible border Windows puts around a window
+    shot = shot.crop((window.rect[0] - r.left, window.rect[1] - r.top, window.rect[2] - r.left, window.rect[3] - r.top))
+    if shot.getbbox() is None:              # all black: this program doesn't let itself be drawn
+        return None
+    scale = min(1.0, limit / max(shot.size))
+    if scale < 1:
+        shot = shot.resize((round(shot.width * scale), round(shot.height * scale)), Image.LANCZOS)
+    out = io.BytesIO()
+    shot.save(out, "JPEG", quality=82)
+    return View(out.getvalue(), shot.size, window.rect[:2], scale)
+
+
 _KIND_WORDS = {"button": "button", "link": "link", "tab": "tab", "checkbox": "checkbox", "box": "text box",
                "field": "text box", "input": "text box", "bar": "text box", "menu": "menu item",
                "icon": "", "option": "option"}
@@ -311,6 +410,29 @@ def click(button="left", double=False):
         time.sleep(0.05)
 
 
+def drag(points, check=lambda: None):
+    """Hold the left button along a path. The button is always let go again, and she stops when the user grabs the mouse."""
+    user32.SetCursorPos(*points[0])
+    at = points[0]
+    time.sleep(0.05)
+    _send(_mouse(2))
+    try:
+        time.sleep(0.06)
+        for (x0, y0), (x1, y1) in zip(points, points[1:]):
+            n = max(2, int(max(abs(x1 - x0), abs(y1 - y0)) / 14))
+            for i in range(1, n + 1):
+                check()
+                x, y = cursor()
+                if abs(x - at[0]) + abs(y - at[1]) > 24:
+                    raise Stopped()
+                at = round(x0 + (x1 - x0) * i / n), round(y0 + (y1 - y0) * i / n)
+                user32.SetCursorPos(*at)
+                time.sleep(0.008)
+        time.sleep(0.06)
+    finally:
+        _send(_mouse(4))
+
+
 def scroll(direction: str, amount: int):
     sideways = direction in ("left", "right")
     step = 120 if direction in ("up", "right") else -120
@@ -419,14 +541,32 @@ def parse(message: str):
 
 
 # ── Command lines from the AI (the format comes from Freefall) ──
-def parse_line(line: str, items: list):
-    """'press #3' or 'type #2 "hello"' -> (step, element, problem). items is the list the AI was shown."""
+def parse_line(line: str, items: list, view=None):
+    """'press #3' or 'type #2 "hello"' -> (step, element, problem). items is the list the AI was shown.
+    With a picture (view) also: click X Y "what it is", double X Y "...", drag X1 Y1 X2 Y2 ..."""
     line = re.sub(r"^[\s>*`-]+|[\s`]+$", "", line)
-    m = re.match(r"(press|double|type|scroll|open|google|say|done|point|wait|focus|click)\b\s*(.*)$", line, re.I | re.S)
+    m = re.match(r"(press|double|type|scroll|open|google|say|done|point|wait|focus|click|drag|switch)\b\s*(.*)$", line, re.I | re.S)
     if not m:
         return None, None, "not a command"
     verb, rest = m.group(1).lower(), m.group(2).strip()
     element = None
+    if verb == "drag" or verb in ("click", "press", "double") and re.match(r"\(?-?\d+(?:\.\d+)?[ ,]+-?\d", rest):
+        spot = re.match(r"[\d\s,.()>-]*", rest)
+        n = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", spot.group(0))]
+        label = rest[spot.end():].strip().strip("\"'“”")[:60]
+        points = list(zip(n[::2], n[1::2]))
+        if not view:
+            return None, None, "there is no picture this time: use the numbers from the list"
+        if len(n) % 2 or not (2 <= len(points) <= 60 if verb == "drag" else len(points) == 1):
+            return None, None, "write it as: drag X1 Y1 X2 Y2" if verb == "drag" else 'write it as: click X Y "what it is"'
+        if not all(view.holds(*p) for p in points):
+            return None, None, f"that is outside the picture, which is {view.size[0]} by {view.size[1]}"
+        points = [view.to_screen(*p) for p in points]
+        if verb == "drag":
+            return {"do": "drag", "points": points, "what": label}, None, ""
+        if not label:
+            return None, None, 'say what it is: click X Y "what it is"'
+        return {"do": "click_at", "at": points[0], "what": label, "double": verb == "double"}, None, ""
     n = re.match(r"\[?#\s*(\d+)\]?\s*", rest)
     if not n and verb in ("press", "click", "double", "point") and re.match(r"\d{1,3}\b", rest):
         n = re.match(r"(\d+)\s*", rest)       # small models forget the #
@@ -452,6 +592,8 @@ def parse_line(line: str, items: list):
         return {"do": "goto" if web else "open", "what": text}, None, ""
     if verb == "google" and text:
         return {"do": "google", "what": text}, None, ""
+    if verb == "switch" and text:
+        return {"do": "switch", "what": text}, None, ""
     if verb == "point" and element:
         return {"do": "point", "label": text[:40]}, element, ""
     if verb in ("say", "done"):
@@ -477,6 +619,14 @@ def risk(step: dict, target=None, window_title="", asked="") -> str:
     if step["do"] == "click" and target:
         if _RISKY.search(target.name) and _plain(target.name) not in _plain(asked):
             return f"press \"{target.name}\""
+    if step["do"] == "click_at":            # the AI's own words, and what Windows says is there
+        there = target.name if target else ""
+        if _RISKY.search(step["what"]) or _RISKY.search(there):
+            return f"press \"{there or step['what']}\""
+        if target is None and _TERMINAL.search(window_title):
+            return f"click in \"{window_title[:50]}\""
+    if step["do"] == "drag" and re.search(r"file explorer|recycle bin|outlook|gmail", window_title, re.I):
+        return f"drag something in \"{window_title[:50]}\""
     if step["do"] == "press":
         codes = tuple(parse_keys(step["keys"]) or ())
         if codes in _RISKY_KEYS and not asked:
@@ -598,6 +748,30 @@ class Hands:
             click(step.get("button", "left"), step.get("double", False))
             time.sleep(0.35)
             self.hwnd, self.box = w.hwnd, element if element.role == "text box" else None
+            return ""
+        if kind in ("click_at", "drag"):
+            points = step["points"] if kind == "drag" else [step["at"]]
+            if self.hwnd and w.hwnd != self.hwnd:
+                return "Another window came to the front, Daddy, so I stopped there."
+            seen = name_at(*points[0]) if kind == "click_at" else None
+            why = risk(step, Element(seen[0], seen[1], (0, 0, 0, 0), seen[2]) if seen else None, w.title, asked)
+            if why and not self.confirm(why):
+                return "Okay, I didn't do it, Daddy."
+            if not focus(w.hwnd):
+                return "Another window is in the way, Daddy."
+            left, top, right, bottom = next((o.rect for o in windows(self.own_pids()) if o.hwnd == w.hwnd), w.rect)
+            if (left, top, right, bottom) != tuple(w.rect) or not all(left <= x < right and top <= y < bottom for x, y in points):
+                return "The window moved, so I need to look again."
+            self.glide(*points[0])
+            self.check()
+            if kind == "drag":
+                drag(points, self.check)
+                time.sleep(0.6)             # let the program draw it before the next picture
+            else:
+                click("left", step.get("double", False))
+                time.sleep(0.35)
+            self.hwnd = w.hwnd
+            self.box = Element(seen[0], seen[1], (0, 0, 0, 0), True) if seen and seen[2] else None
             return ""
         if kind == "scroll":
             focus(w.hwnd)

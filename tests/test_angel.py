@@ -1,11 +1,16 @@
 """Run: .venv\\Scripts\\python -m pytest tests"""
 import os
 import sys
+import types
 
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.environ["LUNA"] = os.environ["LUNA_EYES"] = "off"      # tests never ask the real Luna
 import angel  # noqa: E402
+import apps  # noqa: E402
+import hands  # noqa: E402
+import luna  # noqa: E402
 
 
 @pytest.mark.parametrize("message", [
@@ -408,3 +413,124 @@ def test_comes_back_after_a_crash_but_not_after_closing():
     assert not angel.come_back(0, crashes, 0) and not crashes
     assert [angel.come_back(1, crashes, t) for t in (0, 10, 20, 30)] == [True, True, True, False]
     assert angel.come_back(1, crashes, 1000)          # long ago is forgotten
+
+
+class TwoBrains:
+    """A pretend Luna that can break, and a pretend local AI."""
+    def __init__(self, engine):
+        self.model, self.error, self.asked, self.answers = "luna", None, 0, []
+        reply = lambda **k: types.SimpleNamespace(choices=[types.SimpleNamespace(message=types.SimpleNamespace(content="local"))])  # noqa: E731
+        engine._client = types.SimpleNamespace(chat=types.SimpleNamespace(completions=types.SimpleNamespace(create=reply)))
+        engine._openai_mode, engine._luna = True, self
+
+    def ask(self, system, prompt, **more):
+        self.asked += 1
+        self.prompt = prompt
+        if self.error:
+            raise self.error
+        return self.answers.pop(0) if self.answers else "luna"
+
+
+def test_switches_to_the_local_ai_and_back(engine, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(angel.time, "time", lambda: now[0])
+    brain = TwoBrains(engine)
+    assert engine._ask("s", "q") == "luna" and "Luna right now" in engine.which_brain()
+    brain.error = luna.LunaError("gone")
+    assert engine._ask("s", "q") == "local" and "resting" in engine.which_brain()
+    assert engine._ask("s", "q") == "local" and brain.asked == 2         # not asked again while resting
+    brain.error = None
+    now[0] += 61
+    assert engine._ask("s", "q") == "luna"
+    brain.error = luna.LunaError("usage limit", limit=True)
+    engine._ask("s", "q")
+    now[0] += 600
+    assert not engine._luna_ready()
+    now[0] += 301
+    assert engine._luna_ready()
+    assert [d["text"] for k, d in engine.sent if k == "notice"][:2] == ["Luna is resting, so I'm using my little brain", "Luna is back"]
+    assert engine._ask("s", "q", quick=True) == "local"
+
+
+@pytest.mark.parametrize("message, makes", [
+    ("make a calculator", True), ("can you make me a pink to-do list", True), ("code a snake game", True),
+    ("Angel, build me a simple website", True), ("create a timer app", True),
+    ("make me happy", False), ("make the window bigger", False), ("open the calculator", False),
+    ("set a timer for 5 minutes", False), ("write a poem about rain", False), ("what is a calculator", False),
+])
+def test_when_to_make_an_app(message, makes):
+    assert bool(angel.MAKE_RE.match(message)) is makes
+
+
+def test_apps_are_checked_closed_off_and_never_overwritten(tmp_path, monkeypatch):
+    good = "Sure!\n```html\n<!DOCTYPE html><html><head><title>My: Calc?</title></head><body>hi</body></html>\n```"
+    page = apps.clean(good)
+    assert page.startswith("<!DOCTYPE") and page.endswith("</html>") and page.count("default-src 'none'") == 1
+    assert apps.clean(page) == page and apps.clean("<!DOCTYPE html><html><head>cut off") == ""
+    monkeypatch.setattr(apps, "FOLDER", str(tmp_path))
+    names = [os.path.basename(apps.save(page)) for _ in range(2)]
+    assert names == ["My Calc.html", "My Calc 2.html"]
+
+
+def test_app_with_a_mistake_gets_one_repair_then_is_dropped(engine, monkeypatch):
+    brain, opened = TwoBrains(engine), []
+    page = "<!DOCTYPE html><html><head><title>A</title></head><body>%s</body></html>"
+    monkeypatch.setattr(apps, "test", lambda p: "x is not defined" if "bad" in p else "")
+    monkeypatch.setattr(apps, "save", lambda p, path=None: opened.append("bad" in p) or __file__)
+    monkeypatch.setattr(apps, "show", lambda p: None)
+    monkeypatch.setattr(engine, "_speak", lambda t: None)
+    monkeypatch.setattr(engine, "_reply_aside", lambda t: None)
+    brain.answers = [page % "bad", page % "fine"]
+    engine._make("make a calculator")
+    assert opened == [False] and "x is not defined" in brain.prompt
+    brain.answers = [page % "bad", page % "bad"]
+    engine._make("make a calculator")
+    assert opened == [False]
+
+
+def test_luna_gets_no_keys_and_no_tools(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "secret")
+    monkeypatch.setenv("OPENAI_API_KEY", "secret")
+    assert "secret" not in luna._env().values()
+    assert "commandExecution" not in luna.ALLOWED and "shell_tool" in luna.OFF
+    assert luna.LunaError and luna.Luna._problem({"message": "You've hit your usage limit"}).limit
+
+
+def test_using_what_is_only_in_the_picture():
+    view = hands.View(b"", (800, 600), (100, 50), 0.5)
+    read = lambda line, v=view: hands.parse_line(line, [], v)  # noqa: E731
+    assert read('click 40 20 "Green"')[0] == {"do": "click_at", "at": (180, 90), "what": "Green", "double": False}
+    assert read("drag 0 0 10 10 20 0")[0]["points"] == [(100, 50), (120, 70), (140, 50)]
+    assert "what it is" in read("click 40 20")[2] and "outside" in read('click 900 20 "x"')[2]
+    assert "drag X1" in read("drag 1 2 3")[2] and "no picture" in read('click 40 20 "Green"', None)[2]
+    assert hands.risk({"do": "click_at", "what": "Delete all"}) and hands.risk({"do": "drag"}, None, "Photos - File Explorer")
+    trick = hands.Element("Pay now", "button", (0, 0, 9, 9))
+    assert hands.risk({"do": "click_at", "what": "the blue picture"}, trick)       # Windows knows better than the AI
+    assert not hands.risk({"do": "click_at", "what": "brush"}) and not hands.risk({"do": "drag"}, None, "Paint")
+    assert hands.picture(hands.Window(1, "My vault - Bitwarden", 1, (0, 0, 500, 500))) is None
+
+
+def test_drag_lets_go_when_the_user_takes_the_mouse(monkeypatch):
+    sent, at = [], [0, 0]
+    monkeypatch.setattr(hands, "_send", lambda *i: sent.append(i[0].mi.flags))
+    monkeypatch.setattr(hands, "user32", types.SimpleNamespace(SetCursorPos=lambda x, y: at.__setitem__(slice(None), [x, y])))
+    monkeypatch.setattr(hands, "cursor", lambda: tuple(at))
+    hands.drag([(0, 0), (60, 0)])
+    assert sent == [2, 4] and at == [60, 0]
+    monkeypatch.setattr(hands, "cursor", lambda: (500, 500))
+    with pytest.raises(hands.Stopped):
+        hands.drag([(0, 0), (60, 0)])
+    assert sent == [2, 4, 2, 4]
+
+
+def test_pictures_only_leave_with_permission(engine, monkeypatch):
+    brain = TwoBrains(engine)
+    monkeypatch.setattr(hands, "picture", lambda w, i: "view")
+    engine._hands = types.SimpleNamespace(target=lambda: None)
+    monkeypatch.setattr(angel, "LUNA_EYES", False)
+    assert engine._see([]) is None
+    monkeypatch.setattr(angel, "LUNA_EYES", True)
+    assert engine._see([]) == "view"
+    brain.error = luna.LunaError("gone")
+    engine._ask("s", "q")
+    assert engine._see([]) is None                  # resting: nothing is even photographed

@@ -1,7 +1,7 @@
 /* A.N.G.E.L on the desktop: skydives in, walks on the taskbar, sits on windows, plays with the
    mouse, and flies to buttons to press them with her own hand.
    Everything here is in screen (CSS) pixels; avatar.js turns poses into bones. */
-import { drive, look, pose } from './avatar.js?v=17';
+import { drive, look, pose } from './avatar.js?v=18';
 
 const api = window.angelOverlay || {           // lets the page also open in a normal browser, for tests
   setIgnoreMouse() {}, setWorking() {}, focus() {}, blur() {}, close() {},
@@ -404,6 +404,10 @@ function closeComposer() {
   composer.classList.remove('open');
   input.blur(); api.blur();
 }
+$('composerX').onclick = closeComposer;
+$('bubbleX').onclick = () => bubble.classList.remove('open');
+// Clicking anywhere else closes the empty box too
+addEventListener('blur', () => { if (!input.value.trim()) closeComposer(); });
 function answer(yes) { send({ type: 'answer', yes }); }
 $('mateYes').onclick = () => answer(true);
 $('mateNo').onclick = () => answer(false);
@@ -468,6 +472,7 @@ window.mateEvent = msg => {
     id, x0: l / place.scale - place.x, y: t / place.scale - place.y, x1: r / place.scale - place.x, y1: b / place.scale - place.y }));
   if (msg.type === 'config') { send({ type: 'mate' }); send({ type: 'chatty', on: chatty }); }
   if (msg.type === 'ear') { hearing = msg.on; $('mateEar').classList.toggle('open', hearing); }
+  if (msg.type === 'notice') { $('mateHeard').textContent = msg.text; $('mateHeard').classList.add('open'); heardUntil = clock + 5; }
   if (msg.type === 'heard') { $('mateHeard').textContent = msg.text; $('mateHeard').classList.add('open'); heardUntil = clock + 4; calmUntil = clock + 4; }
   if (msg.type === 'confirm') { asking = true; bubble.classList.add('open', 'asking'); api.setWorking(false); }
   if (msg.type === 'confirm_done') { asking = false; bubble.classList.remove('asking'); hideAt = 0; if (job) api.setWorking(true); }
