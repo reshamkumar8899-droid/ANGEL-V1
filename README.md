@@ -55,7 +55,7 @@ With both, she uses Luna and **switches to Gemma by herself** when Luna can't an
 
 - Say it in one go: **"Angel, open YouTube"**. No shouting and no waiting. If you only say "Angel?", she answers and then listens.
 - After she replies you can keep talking for a few seconds without saying her name.
-- Or hold **Ctrl+Space** in any program, talk, and let go.
+- Or hold **Ctrl+Space** in any program, talk, and let go. (off while a game is in front, because Minecraft uses the same keys: say her name there)
 - Green bars next to her head mean she hears a voice. Below her you see what she understood.
 
 ### In your language

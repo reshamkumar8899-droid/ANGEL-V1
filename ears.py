@@ -75,8 +75,32 @@ def called(text: str):
 
 # What Whisper writes when there was only noise
 _NOTHING = re.compile(r"(?:thanks?(?: you)?(?: (?:so|very) much)?(?: for watching)?|bye(?:[- ]bye)?|you|so|oh|uh|um|hmm+|mm+|the|i|"
-                      r"ご視聴ありがとうございました|продолжение следует|подписывайтесь.*|شكرا للمشاهدة|.*amara\.org.*|untertitel.*|sous-titr.*|字幕.*|感谢观看|"
-                      r"please subscribe|subtitles? by .*|\W*|\[.*\]|\(.*\))[\s.!?]*", re.I)
+                      r"(?:ご視聴)?ありがとうございました|またね|vielen dank(?: für.*)?|продолжение следует|подписывайтесь.*|شكرا للمشاهدة|.*amara\.org.*|untertitel.*|sous-titr.*|字幕.*|感谢观看|"
+                      r"موسیقی|संगीत|музыка|音楽|음악|please subscribe|subtitles? by .*|\W*|\[.*\]|\(.*\))[\s.!?]*", re.I)
+
+
+# The languages people speak where this computer is. In very short sentences Whisper guesses wrongly:
+# "Hello?" sounds German to it, "Okay" Indonesian. These languages and English are believed first.
+_AT_HOME = {"PK": "ur hi", "IN": "hi", "BD": "bn", "NP": "ne hi", "LK": "si ta", "DE": "de", "AT": "de", "CH": "de fr it", "FR": "fr", "BE": "nl fr",
+            "NL": "nl", "ES": "es", "MX": "es", "AR": "es", "CO": "es", "CL": "es", "PE": "es", "BR": "pt", "PT": "pt", "IT": "it", "RU": "ru",
+            "UA": "uk ru", "PL": "pl", "TR": "tr", "ID": "id", "MY": "ms", "JP": "ja", "KR": "ko", "CN": "zh", "TW": "zh", "HK": "zh", "SA": "ar",
+            "AE": "ar", "EG": "ar", "IQ": "ar", "MA": "ar fr", "IR": "fa", "VN": "vi", "TH": "th", "GR": "el", "SE": "sv", "IL": "he"}
+_SOUTH_ASIA = {"hi", "ur", "bn", "ta", "te", "mr", "gu", "pa", "ml", "kn", "ne", "si", "sd"}     # easily mixed up with each other
+
+
+def home_languages() -> list:
+    """English, the languages of this country and the one Windows is set to."""
+    home = ["en"]
+    if os.name == "nt":
+        import ctypes
+        place, words = ctypes.create_unicode_buffer(16), ctypes.create_unicode_buffer(85)
+        try:
+            ctypes.windll.kernel32.GetUserDefaultGeoName(place, 16)
+            ctypes.windll.kernel32.GetUserDefaultLocaleName(words, 85)
+        except (AttributeError, OSError):
+            pass
+        home += _AT_HOME.get(place.value.upper(), "").split() + [w for w in [words.value.split("-")[0].lower()] if len(w) == 2]
+    return list(dict.fromkeys(home))
 
 
 class Voice:
@@ -141,9 +165,12 @@ class Sentences:
 
 class Writer:
     """Whisper: sound in, words out, in any language."""
+    _listened, _short = None, False
     TURBO = "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
 
     def __init__(self):
+        self.home = home_languages()
+        self.clear, self.score = True, 0.0  # was the last sentence easy to understand?
         self.listen_in(os.getenv("SPEECH_LANGUAGE", "auto"))
         wish, model = os.getenv("WHISPER_DEVICE", "auto"), os.getenv("WHISPER_MODEL")
         self.lock = threading.Lock()
@@ -157,7 +184,7 @@ class Writer:
         for name, device, kind in tries:
             try:
                 self.model = None           # give back the memory of the last try
-                self.model = self._load(name, device, kind)
+                self.model = self._listen_once(self._load(name, device, kind))
                 self.device = device
                 self(np.random.default_rng(0).normal(0, 0.01, RATE).astype(np.float32))     # the first run is slow
                 print(f"[Angel] Ears ready ({name}, {'graphics card' if device == 'cuda' else 'processor'}).")
@@ -191,6 +218,17 @@ class Writer:
         """'auto', 'en', or the languages to choose from: 'ta,en'."""
         self.languages = [w for w in re.split(r"[\s,]+", wish.lower()) if w and w != "auto"]
 
+    def _listen_once(self, model):
+        """Listening is the slow part, writing is quick. Trying other languages for the same sentence doesn't listen again."""
+        listen = model.encode
+
+        def encode(features):
+            if self._listened is None or not self._short:
+                self._listened = listen(features)
+            return self._listened
+        model.encode = encode
+        return model
+
     @staticmethod
     def _load(name, device, kind):
         from faster_whisper import WhisperModel
@@ -211,13 +249,45 @@ class Writer:
                 raise
             print("[Angel] The graphics card is full. Listening with the processor for now.")
             self.model = None
-            self.model, self.device = self._load("small", "cpu", "int8"), "cpu"
+            self._listened = None
+            self.model, self.device = self._listen_once(self._load("small", "cpu", "int8")), "cpu"
             return self._words_once(sound, language)
 
     def _words_once(self, sound, language):
         parts, info = self.model.transcribe(sound, language=language, beam_size=2, temperature=0.0,
                                             condition_on_previous_text=False, without_timestamps=True)
-        return " ".join(p.text.strip() for p in parts if p.no_speech_prob < 0.85 and p.avg_logprob > -1.4), info
+        parts = [p for p in parts if p.no_speech_prob < 0.85 and p.avg_logprob > -1.2]
+        self.score = min((p.avg_logprob for p in parts), default=-9.0)      # 0 is perfect
+        return " ".join(p.text.strip() for p in parts), info
+
+    def _believable(self, info) -> bool:
+        """Is Whisper's guess of the language good enough? Measured: wrong guesses for short words stay at 0.80 or less."""
+        code, sure = info.language, info.language_probability
+        if code in self.home:
+            return sure >= 0.6
+        if code in _SOUTH_ASIA and _SOUTH_ASIA & set(self.home):
+            return True
+        return sure >= (0.97 if code in ("ar", "fa") and "ur" in self.home else 0.87)       # Urdu is often taken for Arabic
+
+    @staticmethod
+    def _anyone(sound) -> bool:
+        """Is somebody speaking at all? Whisper would write "music" for the wind."""
+        voice = Voice()
+        return sum(voice(sound[i:i + CHUNK]) > 0.45 for i in range(0, len(sound) - CHUNK, CHUNK)) >= START
+
+    def _best_at_home(self, sound, words, info):
+        """Write it down in every language of this home and keep the one that fits best."""
+        if not self._anyone(sound):
+            self.score = -9.0
+            return "", info
+        best = None
+        for code in self.home[:2 if getattr(self, "device", "") == "cpu" else 4]:
+            words, info = self._words(sound, code)
+            fits = self.score + (0 if code == "en" else 0.05)
+            if best is None or fits > best[0]:
+                best = (fits, self.score, words, info)
+        self.score = best[1]
+        return best[2:]
 
     def __call__(self, sound) -> str:
         if len(sound) < RATE * 0.25:
@@ -226,6 +296,7 @@ class Writer:
         sound = np.clip(sound * min(0.7 / peak, 80.0), -1, 1).astype(np.float32)
         sound = np.concatenate([sound, np.zeros(RATE // 4, np.float32)])
         with self.lock:
+            self._listened, self._short = None, len(sound) < RATE * 28      # Whisper listens to 30 seconds at a time
             only = self.languages[0] if len(self.languages) == 1 else None
             words, info = self._words(sound, only)
             if len(self.languages) > 1 and info.language_probability < (0.9 if info.language in self.languages else 0.95):
@@ -234,13 +305,16 @@ class Writer:
                 best = max((code for code in self.languages if code != "en"), key=lambda code: chances.get(code, 0))
                 if best != info.language:
                     words, info = self._words(sound, best)
+            elif not self.languages and not self._believable(info):
+                words, info = self._best_at_home(sound, words, info)
+            self.clear = self.score > -0.75
         words = re.sub(r"\s+", " ", words).strip()
         return "" if _NOTHING.fullmatch(words) else words
 
 
 class Ears:
     """Runs for as long as Angel does. heard(text, held, began) gets every finished sentence:
-    held is True for the talk key, began is when it started. sign(on) says when she hears a voice."""
+    held is True for the talk key, began is when it started, clear is False for mumbling and noise. sign(on) says when she hears a voice."""
 
     def __init__(self, heard, sign=lambda on: None, trouble=lambda text: None):
         self.heard, self._sign, self.trouble = heard, sign, trouble
@@ -335,10 +409,10 @@ class Ears:
         while True:
             sound, early, finished, held, began = self._jobs.get()
             try:
-                text = early[0] if finished and early else self.write(sound)
+                text, clear = early[0] if finished and early else (self.write(sound), self.write.clear)
                 if not finished:
-                    early.append(text)
+                    early.append((text, clear))
                 elif text or held:
-                    self.heard(text, held, began)
+                    self.heard(text, held, began, clear)
             except Exception as e:
                 print(f"[Angel] Hearing: {type(e).__name__}: {str(e)[:120]}")

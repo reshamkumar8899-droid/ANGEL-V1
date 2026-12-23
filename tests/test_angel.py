@@ -770,10 +770,14 @@ def test_ears_move_to_the_processor_when_the_graphics_card_is_full(monkeypatch):
     loaded = []
 
     class Full:
+        encode = None
+
         def transcribe(self, *a, **k):
             raise RuntimeError("CUDA failed with error out of memory")
 
     class Fine:
+        encode = None
+
         def transcribe(self, *a, **k):
             return [], "info"
     w.model = Full()
@@ -865,3 +869,120 @@ def test_reminder_at_a_clock_time(engine):
 def test_who_is_being_called(said, yes):
     from ears import called
     assert called(said)[0] is yes
+
+
+# ── Not every sound is for her ────────────────────────────
+def writer(home, answers):
+    """A Writer whose Whisper guesses answers[None] first, and writes answers[code] when the language is given."""
+    import ears
+    w = ears.Writer.__new__(ears.Writer)
+    w.home, w.languages, w.lock, w.clear = home, [], angel.threading.Lock(), True
+
+    def words(sound, language):
+        text, code, sure, w.score = answers[language]
+        return text, types.SimpleNamespace(language=code, language_probability=sure, all_language_probs=[(code, sure)])
+    w._words, w._anyone = words, lambda sound: True
+    return w
+
+
+HELLO = {"en": ("Hello?", "en", 1, -0.39), "ur": ("ہلو", "ur", 1, -0.48), "hi": ("हलो", "hi", 1, -0.77), "de": ("Hallo?", "de", 1, -0.1)}
+ACHA = {"en": ("A-cha!", "en", 1, -0.82), "ur": ("اچھا", "ur", 1, -0.10), "hi": ("अच्चा", "hi", 1, -0.31)}
+
+
+@pytest.mark.parametrize("guess, home, rest, want", [                       # numbers from real clips
+    (("Hallo?", "de", 0.75, -0.1), ["en", "ur", "hi"], HELLO, "Hello?"),    # a short English word that sounded German
+    (("Hallo?", "de", 0.75, -0.1), ["en", "de"], HELLO, "Hallo?"),          # but not on a German computer
+    (("アチャ", "ko", 0.69, -0.5), ["en", "ur", "hi"], ACHA, "اچھا"),
+    (("A chock.", "en", 0.33, -0.8), ["en", "ur", "hi"], ACHA, "اچھا"),
+    (("Wie geht es dir", "de", 0.99, -0.1), ["en", "ur", "hi"], {}, "Wie geht es dir"),
+    (("தமிழ்", "ta", 0.4, -0.3), ["en", "hi"], {}, "தமிழ்"),
+    (("okay", "en", 0.9, -0.1), ["en"], {}, "okay")])
+def test_the_language_that_fits_best(guess, home, rest, want):
+    import numpy as np
+    w = writer(home, {None: guess, **rest})
+    assert w(np.ones(16000, np.float32)) == want and w.clear
+
+
+def test_noise_does_not_keep_a_talk_going(engine, monkeypatch):
+    got = []
+    monkeypatch.setattr(engine, "send_message", got.append)
+    engine._locked = lambda: False
+    now = angel.time.time
+
+    def says(text, **more):
+        engine._awake_until = now() + 8
+        engine.heard(text, False, now(), **more)
+    says("mumble mumble", clear=False)
+    assert got == []
+    for i in range(9):
+        says(f"and sentence {i}")
+    assert len(got) == 5                                    # a TV can't talk with her forever
+    engine.heard("Angel, are you there?", False, now())
+    says("nice to hear")
+    assert len(got) == 7
+    with engine._busy:
+        says("somebody else in the room")
+    assert len(got) == 7
+
+
+def test_new_words_replace_the_old_request(engine, monkeypatch):
+    done = []
+    monkeypatch.setattr(engine, "_process", done.append)
+    engine._busy.acquire()                                  # she is thinking
+    threads = []
+    for text in ("first", "second", "third"):
+        threads.append(angel.threading.Thread(target=engine._send_thread, args=(text,)))
+        threads[-1].start()
+        angel.time.sleep(0.05)
+    angel.time.sleep(0.7)
+    engine._busy.release()
+    for t in threads:
+        t.join(5)
+    assert done == ["third"] and not engine._interrupt.is_set()
+
+
+def test_listens_only_once_to_a_sentence():
+    import ears
+    w, count = ears.Writer.__new__(ears.Writer), []
+    model = w._listen_once(types.SimpleNamespace(encode=lambda f: count.append(f) or f"heard {f}"))
+    w._listened, w._short = None, True
+    assert model.encode("a") == "heard a" and model.encode("a again") == "heard a" and count == ["a"]
+    w._listened, w._short = None, False                     # a very long one comes in parts
+    assert model.encode("part 1") == "heard part 1" and model.encode("part 2") == "heard part 2"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows only")
+def test_sprint_and_jump_is_not_the_talk_key(engine, monkeypatch):
+    import ctypes
+    keys, playing = {"down": True}, {"now": True}
+
+    class Done(Exception):
+        pass
+    steps = iter(range(12))
+
+    def sleep(_):
+        i = next(steps, None)
+        if i is None:
+            raise Done
+        if i == 4:                                          # keys released, and the game is closed
+            keys["down"], playing["now"] = False, False
+        if i == 6:
+            assert not engine._ears.holding
+            keys["down"] = True
+    engine._ears = types.SimpleNamespace(holding=False)
+    monkeypatch.setattr(engine, "_in_game", lambda: playing["now"])
+    monkeypatch.setattr(ctypes, "windll", types.SimpleNamespace(user32=types.SimpleNamespace(GetAsyncKeyState=lambda k: 0x8000 if keys["down"] else 0)))
+    monkeypatch.setattr(angel.time, "sleep", sleep)
+    with pytest.raises(Done):
+        engine._talk_key()
+    assert engine._ears.holding                             # outside the game it works
+
+
+def test_noise_is_not_a_sentence_in_any_language():
+    import ears
+    import numpy as np
+    noise = np.random.default_rng(3).normal(0, 0.1, ears.RATE * 2).astype(np.float32)
+    assert not ears.Writer._anyone(noise) and not ears.Writer._anyone(np.zeros(ears.RATE, np.float32))
+    w = writer(["en", "ur", "hi"], {None: ("Yeah.", "en", 0.4, -1.1), "ur": ("موسیقی", "ur", 1, -0.1)})
+    w._anyone = lambda sound: False
+    assert w(noise) == "" and not w.clear

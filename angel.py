@@ -579,6 +579,8 @@ class AngelEngine:
         self._mood        = soul.Mood()
         self._awake_until = 0.0                 # until then she listens without hearing her name first
         self._by_voice    = False               # the current request was spoken
+        self._without_name = 0                  # sentences in a row that didn't have her name
+        self._newest      = 0                   # number of the latest request: it replaces the ones that wait
         self._saying      = ""                  # so she does not answer her own voice
         self._last_scroll = None
         self._last_seen   = time.time()         # when the user last did something with her
@@ -960,15 +962,45 @@ class AngelEngine:
         """Hold Ctrl+Space to talk, from any program. No name needed."""
         import ctypes
         down = ctypes.windll.user32.GetAsyncKeyState
+        playing = False
         while True:
             time.sleep(0.03)
             both = bool(down(0x11) & 0x8000 and down(0x20) & 0x8000)
-            if both and not self._ears.holding:
+            if not both:
+                playing = False
+            elif not self._ears.holding and not playing:
+                playing = self._in_game()       # Ctrl+Space is "sprint and jump" in Minecraft
+            if both and not playing and not self._ears.holding:
                 self.hush()
                 self._ears.holding = True
             elif self._ears.holding and not down(0x20) & 0x8000:
                 time.sleep(0.12)                # the end of the last word
                 self._ears.holding = False
+
+    def _in_game(self) -> bool:
+        """Is a game in front? Then its keys are not for her. Her name still works."""
+        import ctypes
+        from ctypes import wintypes
+        import psutil
+        user32 = ctypes.WinDLL("user32")
+
+        class Pointer(ctypes.Structure):
+            _fields_ = [("size", wintypes.DWORD), ("shown", wintypes.DWORD), ("handle", wintypes.HANDLE), ("at", wintypes.POINT)]
+        try:
+            if self._full_screen():
+                return True
+            user32.GetForegroundWindow.restype = wintypes.HWND
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(wintypes.HWND(user32.GetForegroundWindow()), ctypes.byref(pid))
+            if psutil.Process(pid.value).name().lower() in ("javaw.exe", "java.exe", "minecraft.windows.exe", "robloxplayerbeta.exe"):
+                return True
+            pointer, area = Pointer(), wintypes.RECT()      # games hide the pointer and lock it inside their window
+            pointer.size = ctypes.sizeof(pointer)
+            user32.GetCursorInfo(ctypes.byref(pointer))
+            user32.GetClipCursor(ctypes.byref(area))
+            return not pointer.shown and (area.right - area.left < user32.GetSystemMetrics(78) or area.bottom - area.top < user32.GetSystemMetrics(79))
+        except (OSError, psutil.Error):
+            return False
 
     def hush(self):
         """Stop talking right now."""
@@ -986,7 +1018,7 @@ class AngelEngine:
         words = re.sub(r"[.,!?;:।۔؟،、。！？…¡¿]", " ", text.lower()).split()
         return bool(words) and sum(w in mine for w in words) / len(words) >= 0.7
 
-    def heard(self, text: str, held=False, began=None):
+    def heard(self, text: str, held=False, began=None, clear=True):
         """A finished sentence from the microphone. Anything that isn't meant for her is dropped, never stored."""
         from ears import called
         if self._locked():                      # nobody else in the room gets to use the computer
@@ -1011,8 +1043,12 @@ class AngelEngine:
             self.send_message("stop")
             return
         awake = began < self._awake_until and (self._just_called or not over_her)
-        if not (held or button or name or awake):
-            return
+        if held or button or name:
+            self._without_name = 0
+        else:                                   # only going on with the talk: not for noise, a TV or while she thinks
+            if not awake or not clear or self._without_name >= 5 or self._busy.locked():
+                return
+            self._without_name += 1
         self._last_seen = time.time()
         self._awake_until, self._just_called = 0, False
         self._emit("heard", {"text": text})
@@ -1675,9 +1711,17 @@ class AngelEngine:
             self._speak(clean_text)
 
     def _send_thread(self, message: str):
-        self._interrupt.set()
-        # If she is only talking, she stops within a moment. If she is still thinking, say so.
-        if not self._busy.acquire(timeout=10 if self._speaking.is_set() else 0.3):
+        self._newest += 1
+        mine, waited = self._newest, time.time() + (0.3 if self._working else 12)
+        # If she is talking or thinking, the new words count and the old answer isn't spoken. Work on the screen goes on.
+        while True:
+            self._interrupt.set()
+            if self._busy.acquire(timeout=0.3):
+                break
+            if mine != self._newest:            # something even newer was said
+                return
+            if time.time() < waited:
+                continue
             self._interrupt.clear()
             self._emit("message", {"role": "assistant",
                 "content": "One moment, Daddy — I'm still working on your last request."})
