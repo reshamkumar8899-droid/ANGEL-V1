@@ -154,7 +154,6 @@ def test_new_message_interrupts_her_voice(engine):
 
 
 # ── Hands ─────────────────────────────────────────────────
-hands = pytest.importorskip("hands") if os.name == "nt" else None
 @pytest.fixture(autouse=True)
 def speakers(monkeypatch):
     """The computer that runs the tests may have none."""
@@ -1065,7 +1064,7 @@ def test_what_to_open_and_how(said, want):
 
 def test_installed_app_before_website(engine, monkeypatch):
     monkeypatch.setattr(angel, "find_start_menu_app", lambda name: "")
-    app, web = "shell:AppsFolder\\WhatsAppDesktop!App", "https://web.whatsapp.com"
+    app, web = angel.app_place("WhatsAppDesktop!App"), "https://web.whatsapp.com"
     for said, want in (("whatsapp", app), ("the downloaded app", app), ("whatsapp in the browser", web), ("the installed app", app)):
         assert "Opening whatsapp" in engine._open_app("open", said) and engine.opened[-1] == want, said
     assert "Opening instagram" in engine._open_app("open", "instagram") and engine.opened[-1] == "https://www.instagram.com"
@@ -1080,7 +1079,7 @@ def test_no_the_app(engine, monkeypatch):
     for said in ("no, the app", "open the downloaded app", "i said the installed one", "open the app"):
         engine.opened.clear()
         engine._process(said)
-        assert engine.opened == ["shell:AppsFolder\\WhatsAppDesktop!App"], said
+        assert engine.opened == [angel.app_place("WhatsAppDesktop!App")], said
     for said in ("open the app store", "what is an app", "the app is nice", "no"):
         assert not angel.APP_AGAIN_RE.fullmatch(said)
 
@@ -1134,7 +1133,7 @@ def test_a_real_c_program(engine, monkeypatch, tmp_path):
     engine._process("make it pink")
     assert engine._last_app[0] == path and "pink" in open(path).read() and GOOD_C in asked[-1][1]
     if apps.tool("gcc"):
-        assert "compiler says" in asked[1][1] and os.path.isfile(path[:-1] + "exe")
+        assert "compiler says" in asked[1][1] and os.path.isfile(apps.finished(path))
         answers[:] = ["int main(void) { return x; }"] * 3
         engine._process("make it blue")
         assert "pink" in open(path).read()                  # the version that worked is still there
@@ -1986,6 +1985,8 @@ def made(engine, monkeypatch, tmp_path):
     ("add square root", ("C", True)), ("also add a square root button", ("C", True)), ("fix the bug", ("C", True)), ("no, in c++", ("C++", True)), ("convert it to python", ("Python", True)),
     ("make it a website", ("page", True)), ("add milk to my shopping list", "talk"), ("add me to the group", "talk"), ("add this to cart", "talk"), ("add bread to the basket", "talk"), ("add a button in the corner to clear it", ("C", True)), ("add square root to it", ("C", True)), ("open calculator", "calc.exe")])
 def test_words_after_making_a_program(made, said, want):
+    if want == "calc.exe" and os.name != "nt":
+        pytest.skip("Windows only")
     assert made(said) == want
 
 
@@ -2040,6 +2041,7 @@ def test_more_powerful_programs(tmp_path):
         assert apps.powerful(str(tmp_path / name)) is want, name
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows only")
 def test_start_line_of_a_program(tmp_path, monkeypatch):
     started = []
     monkeypatch.setattr(apps.subprocess, "Popen", lambda line, **more: started.append(line))
@@ -2064,7 +2066,7 @@ def test_program_edited_by_hand_is_built_again(engine, monkeypatch, tmp_path):
         os.utime(path, (angel.time.time() + 5, angel.time.time() + 5))
         engine._process("run it")
         assert bool(ran) is started
-        assert not started or b"edited" in (tmp_path / "a.exe").read_bytes()
+        assert not started or b"edited" in open(apps.finished(str(path)), "rb").read()
     assert "mistake" in str(engine.sent)
 
 
@@ -2090,7 +2092,7 @@ MENU = {n: n for n in ("whatsapp", "visual studio code", "opencode", "powerpoint
     ("the game", ""), ("windows", ""), ("office", ""), ("system", ""), ("this", ""), ("more", ""), ("winrar", ""), ("notepad plus plus", ""), ("over", ""), ("a bank account", ""), ("world", "")])
 def test_spoken_names(engine, monkeypatch, said, want):
     monkeypatch.setitem(angel._installed, "apps", MENU)
-    assert angel.find_installed(angel.app_wish(said)[0]) == (want and "shell:AppsFolder\\" + want)
+    assert angel.find_installed(angel.app_wish(said)[0]) == (want and angel.app_place(want))
 
 
 def test_vs_code_misheard():
@@ -2497,7 +2499,7 @@ def test_volume_and_music_in_other_words(did):
 
 @pytestmark_hands
 def test_the_app_not_the_browser(did):
-    app, web = "open shell:AppsFolder\\WhatsAppDesktop!App", "open https://web.whatsapp.com"
+    app, web = "open " + angel.app_place("WhatsAppDesktop!App"), "open https://web.whatsapp.com"
     for said in ("no, not the browser, the app", "not in the browser", "open the one i downloaded", "you opened the browser i want the app", "open the app not the website", "open it in the app"):
         assert did(said, opened="whatsapp") == app, said
     for said in ("open the website", "open it in the browser", "not the app the website"):
@@ -2539,6 +2541,7 @@ const electron = { app, BrowserWindow, screen, shell: {}, ipcMain: Object.assign
   session: { defaultSession: { setPermissionRequestHandler: fn => { permissions.ask = fn; }, setPermissionCheckHandler: fn => { permissions.check = fn; } } },
   globalShortcut: { register: k => out.push('takes ' + k), unregister: k => out.push('leaves ' + k) } };
 const load = Module._load;
+Object.defineProperty(process, 'platform', { value: 'win32' });       // the same answers on every computer
 Module._load = (name, ...rest) => name === 'electron' ? electron : load(name, ...rest);
 require(path.resolve(process.argv[2]));
 const press = () => { let stays = false; win.emit('close', { preventDefault() { stays = true; } }); return stays; };
@@ -3108,7 +3111,7 @@ def test_minecraft_starts_from_its_launcher(engine, monkeypatch):
     monkeypatch.setattr(engine, "_launch", opened.append)
     monkeypatch.setattr(angel, "installed_apps", lambda fresh=False: {"modrinth app": "Modrinth.App", "epic games launcher": "Epic"})
     monkeypatch.setattr(angel, "find_start_menu_app", lambda name: "")
-    assert "Modrinth App" in engine._open_app("open", "minecraft") and opened == ["shell:AppsFolder\\Modrinth.App"]
+    assert "Modrinth App" in engine._open_app("open", "minecraft") and opened == [angel.app_place("Modrinth.App")]
     monkeypatch.setattr(angel, "installed_apps", lambda fresh=False: {"epic games launcher": "Epic"})
     assert engine._open_app("open", "minecraft") == "" and len(opened) == 1
 
@@ -3153,3 +3156,20 @@ def test_without_speakers_she_never_gets_stuck(talker, monkeypatch):
     talker._speak_pyttsx3 = lambda text: pytest.fail("this voice would wait forever")
     talker._speak("Hello")
     assert talker.said == [] and not talker._speaking.is_set()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="about a Mac and Linux")
+@pytest.mark.parametrize("said, honest", [("click on save", True), ("type hello", True), ("what is on my screen", True), ("add milk to my shopping list", False), ("tell me a joke", False)])
+def test_says_what_she_cannot_do_yet(engine, monkeypatch, said, honest):
+    monkeypatch.setattr(engine, "_speak", lambda text: None)
+    engine._client = None
+    engine._process(said)
+    assert ("can't use the mouse" in str(engine.sent)) is honest
+
+
+@pytest.mark.skipif(os.name == "nt", reason="about a Mac and Linux")
+def test_stop_and_questions_work_without_hands(engine):
+    engine.stop_hands()
+    engine._answer = "waiting"
+    engine.answer(False)
+    assert engine._answer == "no" and engine.hands().stopping

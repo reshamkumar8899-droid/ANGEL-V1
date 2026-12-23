@@ -2845,7 +2845,7 @@ class AngelEngine:
             self._reply_local(message, result)
             return
 
-        if os.name != "nt" and (ORDER_RE.match(message) or LOOK_RE.match(message) or TASK_RE.match(message)):
+        if os.name != "nt" and (ORDER_RE.match(message) or LOOK_RE.match(message) or TASK_RE.match(message) and SCREEN_RE.search(message)):
             self._reply_local(message, f"[gesture:sad] I can't use the mouse or see the screen on a {desk.NAME} yet, Daddy. I can open apps and websites, play with your music, "
                                        "set reminders and write programs for you.")
             return

@@ -122,9 +122,12 @@ def launch(target: str):
     if not opener or not shutil.which(opener[0]):
         raise OSError("this computer has nothing to open it with")
     if MAC:                                     # "open" says at once whether it worked
-        r = subprocess.run(opener, capture_output=True, text=True, timeout=20)
-        if r.returncode:
-            raise OSError("it didn't open")
+        p = subprocess.Popen(opener, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            if p.wait(3):
+                raise OSError("it didn't open")
+        except subprocess.TimeoutExpired:       # a slow start: it is on its way
+            pass
     else:
         _start(opener)
 

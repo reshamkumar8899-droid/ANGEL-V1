@@ -59,6 +59,14 @@ jobs:
         pkill -f "alculator" || true
         exit $code
 
+    - name: Look at her in her own window
+      if: ${{ !cancelled() }}
+      timeout-minutes: 3
+      run: |
+        cd "$HOME/.angel"
+        exec > >(tee -a log.txt) 2>&1
+        .venv/bin/python tests/look_at_her.py
+
     - name: Pick her up with the mouse (Linux)
       if: ${{ !cancelled() && startsWith(matrix.os, 'ubuntu') }}
       timeout-minutes: 3
