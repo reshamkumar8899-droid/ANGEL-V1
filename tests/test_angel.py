@@ -534,6 +534,7 @@ def test_using_what_is_only_in_the_picture():
     assert hands.picture(hands.Window(1, "My vault - Bitwarden", 1, (0, 0, 500, 500))) is None
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows only")
 def test_drag_lets_go_when_the_user_takes_the_mouse(monkeypatch):
     sent, at = [], [0, 0]
     monkeypatch.setattr(hands, "_send", lambda *i: sent.append(i[0].mi.flags))
@@ -547,6 +548,7 @@ def test_drag_lets_go_when_the_user_takes_the_mouse(monkeypatch):
     assert sent == [2, 4, 2, 4]
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows only")
 def test_pictures_only_leave_with_permission(engine, monkeypatch):
     brain = TwoBrains(engine)
     monkeypatch.setattr(hands, "picture", lambda w, i: "view")
@@ -1985,7 +1987,7 @@ def made(engine, monkeypatch, tmp_path):
     ("add square root", ("C", True)), ("also add a square root button", ("C", True)), ("fix the bug", ("C", True)), ("no, in c++", ("C++", True)), ("convert it to python", ("Python", True)),
     ("make it a website", ("page", True)), ("add milk to my shopping list", "talk"), ("add me to the group", "talk"), ("add this to cart", "talk"), ("add bread to the basket", "talk"), ("add a button in the corner to clear it", ("C", True)), ("add square root to it", ("C", True)), ("open calculator", "calc.exe")])
 def test_words_after_making_a_program(made, said, want):
-    if want == "calc.exe" and os.name != "nt":
+    if want in ("calc.exe", "talk") and os.name != "nt":
         pytest.skip("Windows only")
     assert made(said) == want
 
@@ -2616,6 +2618,7 @@ def test_the_page_loads_one_version_of_every_file():
     assert len(set(re.findall(r"\?v=(\d+)", " ".join(pages)))) == 1
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows only")
 def test_the_window_knows_when_a_game_is_in_front(engine, monkeypatch):
     games = [False, False, True, True, False]
     engine._mate = client = object()

@@ -2,7 +2,7 @@
 
 # A.N.G.E.L — Variant I
 
-**A 3D companion who lives on your Windows desktop, talks out loud, and uses the mouse for you.**
+**A 3D companion who lives on your desktop, talks out loud, and on Windows even uses the mouse for you.**
 
 <img src="docs/desktop.png" alt="Angel sitting on a window on the desktop" width="760"/>
 
@@ -11,6 +11,8 @@
 She skydives in when you start her, walks along the taskbar, sits on your windows and enjoys head pats. Ask her to do something and she flies to the button and presses it with her own hand.
 
 ## Install
+
+### Windows
 
 Open **PowerShell** (press Start, type `powershell`, press Enter), paste this and press Enter:
 
@@ -22,8 +24,31 @@ irm https://raw.githubusercontent.com/reshamkumar8899-droid/ANGEL-V1/master/inst
 
 Both do the same: they install Python and Node.js if you don't have them, put Angel in one folder (`%LOCALAPPDATA%\Programs\Angel`), add an **Angel** shortcut to your desktop and start her. You need Windows 10 or 11. The first time takes a few minutes. Run it again to update her; your settings and chats stay.
 
+### Mac and Linux
+
+Open **Terminal**, paste this and press Enter:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/reshamkumar8899-droid/ANGEL-V1/master/install.sh | sh
+```
+
+It brings its own Python, puts Angel in one folder (`~/.angel`) and starts her. Next time, open **Angel** on your Mac's desktop or in the app menu of Linux. Run it again to update her. Linux may ask for your password once or twice, for the microphone package and the safe window she runs in.
+
+| | Windows | Mac and Linux |
+|---|---|---|
+| Lives on your desktop, sits on windows, moods | ✅ | ✅ |
+| Hears you, talks, every language | ✅ | ✅ |
+| Opens apps and websites, volume, music, screenshots | ✅ | ✅ |
+| Reminders, chatting, writing programs | ✅ | ✅ |
+| Uses the mouse and keyboard for you, sees the screen | ✅ | Not yet. She tells you so |
+| Hold to talk | Ctrl+Space | Control+Option on a Mac, Ctrl+Space on Linux with X11 |
+
+- **Mac:** allow the microphone when your Mac asks. Keep the small Terminal window open: she lives in there. For screenshots, allow Terminal under Privacy & Security, Screen Recording.
+- **Linux with Wayland** (most new versions): she can't see where most of your windows are, so she sits on fewer of them, and there is no hold-to-talk key. Say her name instead.
+- **To remove her:** close Angel, then delete `~/.angel` and the shortcut.
+
 <details>
-<summary>Install by hand</summary>
+<summary>Install by hand (Windows)</summary>
 
 1. Install [Python 3.12](https://www.python.org/downloads/) (tick **Add Python to PATH**) and [Node.js](https://nodejs.org/).
 2. [Download Angel](https://github.com/reshamkumar8899-droid/ANGEL-V1/archive/refs/heads/master.zip) and unzip it.
@@ -31,7 +56,7 @@ Both do the same: they install Python and Node.js if you don't have them, put An
 
 </details>
 
-**To remove her:** close Angel, then delete that folder and the shortcut.
+**To remove her from Windows:** close Angel, then delete that folder and the shortcut.
 
 ## Her brain
 

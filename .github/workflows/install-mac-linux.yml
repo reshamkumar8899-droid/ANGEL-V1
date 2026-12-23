@@ -23,6 +23,7 @@ jobs:
       ANGEL_BRAIN: "no"
       ANGEL_NO_START: "1"
       ANGEL_REF: ${{ github.sha }}
+      XDG_SESSION_TYPE: ${{ matrix.os == 'ubuntu-24.04' && 'wayland' || startsWith(matrix.os, 'ubuntu') && 'x11' || '' }}      # one Linux acts like the newer kind of desktop
       DISPLAY: ${{ startsWith(matrix.os, 'ubuntu') && ':99' || '' }}
     steps:
     - name: A Linux desktop
@@ -49,9 +50,14 @@ jobs:
       run: |
         cd "$HOME/.angel"
         exec > >(tee -a log.txt) 2>&1
-        nohup sh ANGEL.sh > run.txt 2>&1 &
+        PYTHONUNBUFFERED=1 nohup sh ANGEL.sh > run.txt 2>&1 &
         code=0
         .venv/bin/python tests/talk_to_her.py "open calculator=>Opening calculator" "click on the search button=>can't use the mouse" || code=$?
+        if [ $code != 0 ]; then
+          her=$(pgrep -f "angel\.py" | tail -1); echo "stuck? process $her"
+          .uv/uv pip install -q --python .venv/bin/python py-spy && sudo .venv/bin/py-spy dump --pid $her | cut -c1-200 || true
+          [ "$(uname)" = Darwin ] && sudo sample $her 2 -mayDie 2>/dev/null | sed -n '/Call graph/,/Total number/p' | cut -c1-200 | head -400
+        fi
         .venv/bin/python -c "import desk; print('apps', len(desk.installed()), sorted(desk.installed())[:60]); print('windows', desk.windows()); print('idle', desk.idle(), 'locked', desk.locked(), 'game', desk.in_game(), 'talk key', desk.talk_held(), 'home', desk.home(), 'voice', desk.has_voice())"
         .venv/bin/python -c "import desk; desk.screenshot('new-computer.png')" || true
         ps ax -o command | grep -i "[e]lectron\|[C]alculator" | cut -c1-130 | head

@@ -45,9 +45,15 @@ time.sleep(1)
 name = do("getactivewindow", "getwindowname")
 check("a click goes through to the window behind", "a window" in name, name)
 if at and window:
+    for _ in range(12):                         # she may be out for a walk: wait until she stands still
+        first = her()[1]
+        time.sleep(0.7)
+        at = her()[1]
+        if first and at and abs(first[0] - at[0]) < 4:
+            break
     x, y = at[0], at[1] + 90
     do("mousemove", x, y)
-    time.sleep(0.6)
+    time.sleep(0.25)
     do("mousedown", 1)
     to = (window.rect[0] + 260, window.rect[1] + 20)
     for i in range(1, 31):
