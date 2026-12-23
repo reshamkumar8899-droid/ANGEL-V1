@@ -23,6 +23,7 @@ __pycache__/
 venv/
 env/
 .venv/
+.uv/
 
 # XTTS / TTS model cache (auto-downloaded, huge)
 tts_models/

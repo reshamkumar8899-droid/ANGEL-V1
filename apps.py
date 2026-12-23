@@ -36,6 +36,11 @@ def clean(text):
 
 
 def browser():
+    if sys.platform == "darwin":
+        places = (os.path.join(base, f"{n}.app", "Contents", "MacOS", n) for base in ("/Applications", os.path.expanduser("~/Applications")) for n in ("Google Chrome", "Microsoft Edge", "Chromium"))
+        return next((p for p in places if os.path.isfile(p)), None)
+    if os.name != "nt":
+        return next(filter(None, map(shutil.which, ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge"))), None)
     for base in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
         for exe in (r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe"):
             path = os.path.join(os.getenv(base, ""), exe)
@@ -56,7 +61,7 @@ def test(page):
         try:
             r = subprocess.run([exe, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions",
                                 f"--user-data-dir={os.path.join(folder, 'profile')}", "--virtual-time-budget=4000",
-                                "--dump-dom", "file:///" + path.replace("\\", "/")],
+                                "--dump-dom", "file:///" + path.replace("\\", "/").lstrip("/")],
                                capture_output=True, timeout=30, creationflags=NO_WINDOW)
         except (OSError, subprocess.SubprocessError):
             return "it never finished opening"
@@ -84,7 +89,10 @@ def show(path):
     """Open it in its own window."""
     exe = browser()
     if exe:
-        subprocess.Popen([exe, "--app=file:///" + path.replace("\\", "/").replace(" ", "%20"), "--window-size=460,720"])
+        subprocess.Popen([exe, "--app=file:///" + path.replace("\\", "/").lstrip("/").replace(" ", "%20"), "--window-size=460,720"])
+    elif os.name != "nt":
+        import desk
+        desk.launch(path)
     else:
         os.startfile(path)
 
@@ -170,6 +178,11 @@ def tool(name):
     return shutil.which(name) or next((p for p in places if os.path.isfile(p)), None)
 
 
+def finished(path):
+    """Where the finished program of a C or C++ file lands: calculator.exe, or calculator on a Mac and on Linux"""
+    return os.path.splitext(path)[0] + (".exe" if os.name == "nt" else "")
+
+
 def build(name, path):
     """Compile or check a source file. Returns (mistake, was it tested?). The finished program of C and C++ lands next to the file."""
     folder, plain = os.path.split(path)
@@ -186,9 +199,9 @@ def build(name, path):
         for old in os.listdir(folder):
             if old.endswith(".class"):
                 os.remove(os.path.join(folder, old))
-    how = {"C": [exe, plain, "-o", os.path.splitext(plain)[0] + ".exe", "-Wall", "-lm"], "C++": [exe, plain, "-o", os.path.splitext(plain)[0] + ".exe", "-Wall", "-static"],
+    how = {"C": [exe, plain, "-o", finished(plain), "-Wall", "-lm"], "C++": [exe, plain, "-o", finished(plain), "-Wall", *(["-static"] if os.name == "nt" else [])],
            "JavaScript": [exe, "--check", plain], "Java": [exe, "-encoding", "UTF-8", plain]}[name]      # -static: it runs without the DLLs of the compiler
-    done = os.path.splitext(path)[0] + ".exe"
+    done = finished(path)
     if name in ("C", "C++") and os.path.exists(done):       # still running: it can't be replaced, but it can be moved
         for spare in (f"{done}.old{i}" for i in range(20)):
             try:
@@ -231,6 +244,9 @@ def title_of(request):
 
 
 def vs_code():
+    if os.name != "nt":
+        places = [shutil.which("code"), "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"]
+        return next((p for p in places if p and os.path.isfile(p)), None)
     found = shutil.which("code")
     places = [os.path.join(os.path.dirname(os.path.dirname(found)), "Code.exe")] if found else []
     places += [os.path.join(os.getenv(base, ""), *rest, "Microsoft VS Code", "Code.exe") for base, rest in (("LOCALAPPDATA", ["Programs"]), ("ProgramFiles", []))]
@@ -241,6 +257,9 @@ def edit(path):
     """Show a file in VS Code, or in Notepad when that isn't installed. Returns the name of the editor."""
     code = vs_code()
     env = {k: v for k, v in os.environ.items() if not k.startswith(("ELECTRON_", "VSCODE_"))}
+    if not code and os.name != "nt":
+        subprocess.Popen(["open", "-t", path] if sys.platform == "darwin" else ["xdg-open", path], env=env)
+        return "your text editor"
     subprocess.Popen([code, "--new-window", path] if code else ["notepad.exe", path], env=env)
     return "VS Code" if code else "Notepad"
 
@@ -251,13 +270,34 @@ def powerful(path):
 
 def changed(path):
     """Was the source edited after the program was built?"""
-    done = os.path.join(os.path.dirname(path), "Main.class") if path.endswith(".java") else os.path.splitext(path)[0] + ".exe"
+    done = os.path.join(os.path.dirname(path), "Main.class") if path.endswith(".java") else finished(path)
     return language_of(path) in ("C", "C++", "Java") and (not os.path.isfile(done) or os.path.getmtime(path) > os.path.getmtime(done) + 1)
+
+
+def _run_here(name, exe, path):
+    """The same on a Mac and on Linux."""
+    import shlex
+
+    import desk
+    with_ = "" if name in ("C", "C++") else sys.executable if name == "Python" else tool({"JavaScript": "node", "Java": "java"}.get(name, "-"))
+    if with_ is None or not with_ and not os.path.isfile(exe):
+        return False
+    what = [exe] if not with_ else [with_, "Main" if name == "Java" else path]
+    start = os.path.join(os.path.dirname(path), "start.command")
+    with open(start, "w", encoding="utf-8") as f:
+        f.write(f'#!/bin/sh\ncd {shlex.quote(os.path.dirname(path))}\n{shlex.join(what)}\necho\nprintf "Press Enter to close. "\nread -r _\n')
+    os.chmod(start, 0o755)
+    command = ["open", start] if desk.MAC else desk.terminal([start])
+    if command:
+        subprocess.Popen(command, start_new_session=True)
+    return bool(command)
 
 
 def run(path):
     """Start a program in its own console window, which stays open. Returns False when this computer can't."""
-    name, exe = language_of(path), os.path.splitext(path)[0] + ".exe"
+    name, exe = language_of(path), finished(path)
+    if os.name != "nt":
+        return _run_here(name, exe, path)
     if name in ("C", "C++"):
         if not os.path.isfile(exe):
             return False

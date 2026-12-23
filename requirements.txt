@@ -14,7 +14,7 @@ numpy>=1.24
 anyascii>=0.3.2
 
 # Voice output fallback (if no voice sample)
-pyttsx3>=2.90
+pyttsx3>=2.90; sys_platform == "win32"
 
 # Voice cloning (XTTS v2) — optional but recommended
 # Requires: pip install coqui-tts torch torchvision torchaudio
@@ -33,8 +33,11 @@ websockets>=12.0
 
 # PC Control (open apps, screenshots, volume, seeing and pressing buttons)
 comtypes>=1.4; sys_platform == "win32"
-pyautogui>=0.9.54
+pyautogui>=0.9.54; sys_platform == "win32"
 Pillow>=10.0
+# The same on a Mac and on Linux: where windows are, and whether the user is there
+pyobjc-framework-Quartz>=10.0; sys_platform == "darwin"
+python-xlib>=0.33; sys_platform == "linux"
 
 # Battery & system monitoring
 psutil>=5.9

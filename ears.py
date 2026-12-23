@@ -106,6 +106,10 @@ def home_languages() -> list:
         except (AttributeError, OSError):
             pass
         home += _AT_HOME.get(place.value.upper(), "").split() + [w for w in [words.value.split("-")[0].lower()] if len(w) == 2]
+    else:
+        import desk
+        country, tongue = desk.home()
+        home += _AT_HOME.get(country, "").split() + [w for w in [tongue] if len(w) == 2]
     return list(dict.fromkeys(home))
 
 
@@ -381,7 +385,7 @@ class Ears:
                 self.ready.clear()
                 if failed >= 3 and not told:                            # a short sleep or a new headset is no problem
                     told = True
-                    self.trouble("I can't find a microphone, Daddy. Is one plugged in and allowed in Windows settings?")
+                    self.trouble(f"I can't find a microphone, Daddy. Is one plugged in and allowed in {'Windows' if os.name == 'nt' else 'your'} settings?")
             time.sleep(2)
             try:                            # notice a headset that was plugged in or out
                 sd._terminate()

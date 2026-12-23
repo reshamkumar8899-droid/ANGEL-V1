@@ -10,5 +10,6 @@ contextBridge.exposeInMainWorld('angelOverlay', {
   place: () => ipcRenderer.invoke('place'),
   onHint: fn => ipcRenderer.on('hint', () => fn()),
   onPlace: fn => ipcRenderer.on('place', (_e, p) => fn(p)),
-  onCursor: fn => ipcRenderer.on('cursor', (_e, x, y) => fn(x, y)),
+  shape: process.env.ANGEL_SHAPE === '1' && (parts => ipcRenderer.send('shape', parts)),
+  onCursor: fn => process.env.ANGEL_SHAPE === '1' ? addEventListener('mousemove', e => fn(e.clientX, e.clientY)) : ipcRenderer.on('cursor', (_e, x, y) => fn(x, y)),
 });

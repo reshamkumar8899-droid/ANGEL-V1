@@ -30,6 +30,8 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ENV_PATH = os.path.join(BASE_DIR, ".env")
 load_dotenv(ENV_PATH)
 
+if os.name != "nt":
+    import desk      # what Windows does there, on a Mac and on Linux
 import languages
 import soul      # her character; after .env is loaded
 
@@ -202,6 +204,8 @@ LOOK_RE = re.compile(r"^(?:(?:can|could) you )?(?:(?:read|describe|explain|summa
                      r"|(?:can you )?see (?:my|this|the) (?:screen|window|page).*)$", re.I)
 CHAT_RE = re.compile(r"^(?:what|who|why|when|how (?:are|is|was|much|many|old|long|far|come)|tell|do you|are you|did you|is|i|i'm|im|my|you|you're|we|"
                      r"he|she|they|it|it's|let's|sing|write|give me|thanks?|good|nice|ok(?:ay)?|lol|haha|no|yes|yeah)\b", re.I)
+# On a Mac and on Linux she says that she can't, instead of only talking about it
+ORDER_RE = re.compile(r"^(?:(?:please|(?:can|could|will) you) )*(?:(?:double |right )?click|press|scroll|drag|type|minimi[sz]e|maximi[sz]e|close|quit) \S", re.I)
 SCREEN_RE = re.compile(r"\b(?:screen|window|page|tab|button|icon|menu|settings?|here|click|press|box|form|popup|file|folder|browser|app)\b", re.I)
 AGAIN_RE = re.compile(r"(?:again|once more|one more time|keep going|keep scrolling|(?:scroll )?more|(a (?:little|bit) more))(?: please)?[ .!]*", re.I)
 SHOW_RE = re.compile(r"^(?:show me (?:where|how)|point (?:at|to) |teach me how to |guide me |which button |where(?:'s| is| are) (?:the|my) .+"
@@ -285,6 +289,8 @@ APP_MAP = {
     "chatgpt":         "https://chat.openai.com",
     "chat gpt":        "https://chat.openai.com",
 }
+if os.name != "nt":
+    APP_MAP = desk.app_map(APP_MAP)
 
 # ── Avatar reaction triggers ────────────────────────────────
 # Quick replies that work without the AI: (pattern, avatar_state, reply_text).
@@ -471,7 +477,10 @@ def installed_apps(fresh=False) -> dict:
     """Everything in the Start menu, Store apps such as WhatsApp too: {'whatsapp': its id}."""
     with _installed_lock:
         age = time.time() - _installed["at"]
-        if os.name != "nt" or not (fresh and age > 60 or not _installed["apps"] and age > 15):
+        if not (fresh and age > 60 or not _installed["apps"] and age > 15):
+            return _installed["apps"]
+        if os.name != "nt":
+            _installed["apps"], _installed["at"] = desk.installed(), time.time()
             return _installed["apps"]
         try:
             out = subprocess.run(["powershell.exe", "-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | ForEach-Object { $_.Name + \"`t\" + $_.AppID }"],
@@ -502,16 +511,21 @@ def same_app(name: str, titles) -> str:
     return close[0] if close else ""
 
 
+def app_place(app_id: str) -> str:
+    return "shell:AppsFolder\\" + app_id if os.name == "nt" else app_id
+
+
 def find_installed(name: str, again=True) -> str:
     """What to start for an installed app, or ''."""
-    name = NICKNAMES.get(name, name)
+    asked, name = name, NICKNAMES.get(name, name)
     if len(name) < 2:
         return ""
     for fresh in (False, True)[:1 + again]:     # maybe it was installed a minute ago
         apps = {n: i for n, i in installed_apps(fresh).items() if "uninstall" not in n and not i.startswith("http")}
-        hit = same_app(name, apps)
+        others = desk.ALSO.get(asked, ()) if os.name != "nt" else ()
+        hit = next(filter(None, (same_app(n, apps) for n in (name, *others))), "")
         if hit:
-            return "shell:AppsFolder\\" + apps[hit]
+            return app_place(apps[hit])
     return ""
 
 
@@ -945,7 +959,7 @@ class AngelMemory:
 def has_speaker() -> bool:
     """Is there anything to play sound on? Without it the voices of Windows wait forever."""
     if os.name != "nt":
-        return True
+        return desk.has_speaker()
     import ctypes
     return ctypes.windll.winmm.waveOutGetNumDevs() > 0
 
@@ -1122,6 +1136,8 @@ class AngelEngine:
                 return s.connect_ex(("127.0.0.1", 11434)) == 0
 
         exe = os.path.join(os.getenv("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama.exe")
+        if os.name != "nt":
+            exe = shutil.which("ollama") or "/Applications/Ollama.app/Contents/Resources/ollama"
         if not running() and os.path.exists(exe):
             print("[Angel] Starting Ollama...")
             subprocess.Popen([exe, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -1439,8 +1455,9 @@ class AngelEngine:
         """Find every voice that works. _speak() uses the best one and falls back to the next."""
         # Offline Windows voice (robotic, but needs no internet)
         try:
-            self._make_pyttsx3()
-            self._tts_ok = True
+            if os.name == "nt":
+                self._make_pyttsx3()
+            self._tts_ok = os.name == "nt" or desk.has_voice()
         except Exception as e:
             print(f"[Angel] Windows voice unavailable: {e}")
 
@@ -1484,12 +1501,13 @@ class AngelEngine:
             self._ears.spoke = lambda: self._last_spoke
             self._ears.hint = self._hinted
             self._ears.start()
-            print('[Angel] Listening. Say "Angel, ..." or hold Ctrl+Space and talk.')
+            key = "Ctrl+Space" if os.name == "nt" else desk.TALK_KEY
+            print('[Angel] Listening. Say "Angel, ..."' + (f" or hold {key} and talk." if key else ""))
         except Exception as e:
             self._ears = None
             print(f"[Angel] No ears: {type(e).__name__}: {str(e)[:120]}")
             return
-        if os.name == "nt" and os.getenv("TALK_KEY", "on").lower() != "off":
+        if key and os.getenv("TALK_KEY", "on").lower() != "off":
             threading.Thread(target=self._talk_key, daemon=True).start()
 
     def _trouble(self, text: str):
@@ -1498,12 +1516,16 @@ class AngelEngine:
 
     def _talk_key(self):
         """Hold Ctrl+Space to talk, from any program. No name needed."""
-        import ctypes
-        down = ctypes.windll.user32.GetAsyncKeyState
-        playing = False
+        if os.name == "nt":
+            import ctypes
+            down = ctypes.windll.user32.GetAsyncKeyState
+            keys, talking = (lambda: bool(down(0x11) & 0x8000 and down(0x20) & 0x8000)), (lambda: down(0x20) & 0x8000)
+        else:
+            keys = talking = desk.talk_held
+        playing, wait = False, 0.03 if os.name == "nt" else 0.06
         while True:
-            time.sleep(0.03)
-            both = bool(down(0x11) & 0x8000 and down(0x20) & 0x8000)
+            time.sleep(wait)
+            both = keys()
             if not both:
                 playing = False
             elif not self._ears.holding and not playing:
@@ -1511,12 +1533,14 @@ class AngelEngine:
             if both and not playing and not self._ears.holding:
                 self.hush()
                 self._ears.holding = True
-            elif self._ears.holding and not down(0x20) & 0x8000:
+            elif self._ears.holding and not talking():
                 time.sleep(0.12)                # the end of the last word
                 self._ears.holding = False
 
     def _in_game(self) -> bool:
         """Is a game in front? Then its keys are not for her. Her name still works."""
+        if os.name != "nt":
+            return desk.in_game(self._own_pids)
         import ctypes
         from ctypes import wintypes
         import psutil
@@ -1657,6 +1681,8 @@ class AngelEngine:
 
     @staticmethod
     def _user_idle() -> float:
+        if os.name != "nt":
+            return desk.idle()
         import ctypes
 
         class Last(ctypes.Structure):
@@ -1669,7 +1695,7 @@ class AngelEngine:
     def _locked() -> bool:
         """Is Windows locked?"""
         if os.name != "nt":
-            return False
+            return desk.locked()
         import ctypes
         import psutil
         user32, pid = ctypes.WinDLL("user32"), ctypes.c_uint()
@@ -1690,6 +1716,8 @@ class AngelEngine:
 
     def _full_screen(self) -> bool:
         """A game or film is running: don't disturb."""
+        if os.name != "nt":
+            return desk.in_game(self._own_pids)
         import ctypes
         state = ctypes.c_int()
         ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state))
@@ -1733,11 +1761,13 @@ class AngelEngine:
     # ── PC Control ────────────────────────────────────────
     def _launch(self, target: str):
         """Open an app/URI WITHOUT a shell, so text can never be run as a command."""
-        if not hasattr(os, "startfile"):
-            raise OSError("Opening apps is only supported on Windows.")
+        if os.name != "nt":
+            return desk.launch(target)
         os.startfile(target)
 
     def _press(self, key: str, times: int = 1):
+        if os.name != "nt":
+            return desk.press(key, times)
         try:
             import pyautogui
         except ImportError:
@@ -1799,7 +1829,7 @@ class AngelEngine:
             url = "https://www.youtube.com"
             reply = "Opening YouTube for you, Daddy~"
         try:
-            os.startfile(url)
+            self._launch(url)
             print(f"[Angel] YouTube: {url}")
         except Exception as e:
             return f"Couldn't open YouTube, Daddy: {e}"
@@ -1847,7 +1877,7 @@ class AngelEngine:
             places.append(find_installed(name))
         home = "" if how == "web" or any(places) else next((n for n in LAUNCHERS.get(name, ()) if n in installed_apps()), "")
         if home:                                    # nothing here is called Minecraft, but this starts it
-            self._launch("shell:AppsFolder\\" + installed_apps()[home])
+            self._launch(app_place(installed_apps()[home]))
             self._last_open = name
             return f"Opening {home.title()} for you, Daddy. Your {name.title()} is in there~"
         problem = None
@@ -1881,13 +1911,16 @@ class AngelEngine:
 
     def _take_screenshot(self) -> str:
         try:
-            import pyautogui
             folder = os.path.join(os.path.expanduser("~"), "Desktop")
             if not os.path.isdir(folder):          # e.g. OneDrive-redirected Desktop
                 folder = os.path.expanduser("~")
             ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
             path = os.path.join(folder, f"angel_screenshot_{ts}.png")
-            pyautogui.screenshot(path)
+            if os.name == "nt":
+                import pyautogui
+                pyautogui.screenshot(path)
+            else:
+                desk.screenshot(path)
             print(f"[Angel] Screenshot saved: {path}")
             return f"Screenshot saved as angel_screenshot_{ts}.png in {os.path.basename(folder)}, Daddy."
         except Exception as e:
@@ -1982,6 +2015,8 @@ class AngelEngine:
 
     # ── Using the PC with her hands ───────────────────────
     def hands(self):
+        if self._hands is None and os.name != "nt":
+            self._hands = desk.NoHands()
         if self._hands is None:
             from hands import Hands
             self._hands = Hands(self._glide, self._confirm, lambda name: self._open_app("open", name),
@@ -2080,9 +2115,9 @@ class AngelEngine:
 
     def hand_at(self, x: int, y: int):
         """The desktop window reports where her hand is; the mouse goes there too."""
-        from hands import cursor, user32
         if not self._working or self._glide_done.is_set():
             return
+        from hands import cursor, user32
         if self._last_cursor:
             cx, cy = cursor()
             self._pushed += abs(cx - self._last_cursor[0]) + abs(cy - self._last_cursor[1])     # a calm hand moves a little each time
@@ -2497,7 +2532,10 @@ class AngelEngine:
 
     def watch_windows(self, client):
         """Tell the desktop window where other windows are, so she can sit on them."""
-        from hands import windows
+        if os.name == "nt":
+            from hands import windows
+        else:
+            windows = desk.windows
         last = game = None
         while self._mate is client:
             try:
@@ -2511,7 +2549,7 @@ class AngelEngine:
                     self._emit("windows", {"list": now})
             except Exception as e:
                 print(f"[Angel] Window watch: {e}")
-            time.sleep(0.12)
+            time.sleep(0.12 if os.name == "nt" else 0.25)
 
     def clear_memory(self):
         self._memory.clear()
@@ -2805,6 +2843,11 @@ class AngelEngine:
         result = self._handle_pc_command(message)
         if result:
             self._reply_local(message, result)
+            return
+
+        if os.name != "nt" and (ORDER_RE.match(message) or LOOK_RE.match(message) or TASK_RE.match(message)):
+            self._reply_local(message, f"[gesture:sad] I can't use the mouse or see the screen on a {desk.NAME} yet, Daddy. I can open apps and websites, play with your music, "
+                                       "set reminders and write programs for you.")
             return
 
         # 3. Something on the screen: do it, or show how. The AI writes the steps.
@@ -3101,6 +3144,10 @@ class AngelEngine:
                 time.sleep(0.03)
             pygame.mixer.music.unload()             # release the file before it is deleted
         except ImportError:
+            if os.name != "nt":
+                self._emit("status", {"state": "SPEAKING"})
+                desk.play(path, self._interrupt.is_set)
+                return
             safe = path.replace("'", "''")
             self._emit("status", {"state": "SPEAKING"})
             subprocess.run(
@@ -3189,6 +3236,9 @@ class AngelEngine:
         return True
 
     def _speak_pyttsx3(self, text: str) -> bool:
+        if os.name != "nt":
+            self._emit("status", {"state": "SPEAKING"})
+            return desk.say(text, self._interrupt.is_set)
         # A fresh engine per phrase: pyttsx3 hangs or goes silent on Windows when one
         # engine is reused from different threads (reply thread, reminder timer, battery).
         try:
@@ -3378,10 +3428,11 @@ def come_back(code, crashes, now):
 def open_browser():
     """Put Angel on the desktop, or open her in a Chrome window ("window", or without Electron)."""
     electron = os.path.join(BASE_DIR, "overlay", "node_modules", "electron", "dist", "electron.exe")
-    if "window" not in sys.argv and os.path.exists(electron):
+    command, env = ([electron, os.path.join(BASE_DIR, "overlay")] if os.path.exists(electron) else None, None) if os.name == "nt" else desk.overlay()
+    if "window" not in sys.argv and command:
         crashes = []
         while True:
-            shell = subprocess.Popen([electron, os.path.join(BASE_DIR, "overlay")])
+            shell = subprocess.Popen(command, env=env)
             engine._own_pids.add(shell.pid)
             code = shell.wait()
             engine._own_pids.discard(shell.pid)
@@ -3394,12 +3445,8 @@ def open_browser():
         os._exit(0)             # closing her on the desktop closes everything
     # Add a timestamp query param so Chrome never serves a cached page.
     url = f"http://127.0.0.1:{HTTP_PORT}/?_={int(time.time())}"
-    chrome_paths = [
-        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-        os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
-    ]
-    for chrome in chrome_paths:
+    import apps
+    for chrome in filter(None, [apps.browser()]):
         if os.path.exists(chrome):
             subprocess.Popen([
                 chrome,

@@ -14,6 +14,7 @@ import json
 import os
 import queue
 import re
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -26,7 +27,7 @@ OFF = ("shell_tool", "unified_exec", "apps", "plugins", "browser_use", "browser_
        "skill_mcp_dependency_install", "request_permissions_tool")
 ALLOWED = {"userMessage", "agentMessage", "reasoning", "plan", "contextCompaction"}
 KEEP = {"SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "USERNAME",
-        "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "TEMP", "TMP", "CODEX_HOME", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"}
+        "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "TEMP", "TMP", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "SSL_CERT_FILE", "CODEX_HOME", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"}
 STUCK = 15              # seconds to wait for a Codex that doesn't read what we send
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -40,6 +41,11 @@ class LunaError(Exception):
 
 def find():
     """The Codex program installed by the ChatGPT app, newest first."""
+    if os.name != "nt":
+        home = os.path.expanduser("~")
+        places = ["/Applications/ChatGPT.app/Contents/Resources/codex", "/Applications/Codex.app/Contents/Resources/codex", shutil.which("codex"),
+                  "/opt/homebrew/bin/codex", "/usr/local/bin/codex", os.path.join(home, ".local", "bin", "codex")]
+        return next((p for p in places if p and os.path.isfile(p)), None)
     here = os.path.join(os.getenv("LOCALAPPDATA", ""), "OpenAI", "Codex", "bin", "*", "codex.exe")
     found = sorted(glob.glob(here), key=os.path.getmtime, reverse=True)
     return found[0] if found else None
@@ -47,6 +53,9 @@ def find():
 
 def _env():
     env = {k: v for k, v in os.environ.items() if k.upper() in KEEP}      # no keys or tokens
+    if os.name != "nt":                         # Codex from npm needs Node.js, which is next to it
+        env["PATH"] = os.pathsep.join(dict.fromkeys([os.path.dirname(p) for p in (find(), shutil.which("node")) if p] + ["/usr/bin", "/bin"]))
+        return env
     root = env.get("SystemRoot") or env.get("SYSTEMROOT") or r"C:\Windows"
     env["PATH"] = os.pathsep.join([os.path.join(root, "System32"), root])
     return env

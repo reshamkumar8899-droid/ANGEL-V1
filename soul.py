@@ -2,6 +2,7 @@
 
 import datetime
 import random
+import os
 import re
 import time
 
@@ -100,7 +101,9 @@ class Mood:
 def prompt(mood: Mood) -> str:
     now = datetime.datetime.now()
     sleepy = " You are getting sleepy." if part_of_day(now.hour) == "night" else ""
-    return f"{CHARACTER}\n\nRight now it is {now:%A, %d %B %Y, %I:%M %p}. You feel {mood.words()}.{sleepy}"
+    here = "" if os.name == "nt" else (" You live on a Mac or Linux computer here: you can open apps and websites, control music and volume, set reminders and write programs, "
+                                       "but you can't click, type for Daddy or see the screen yet. If asked, say so honestly.")
+    return f"{CHARACTER}{here}\n\nRight now it is {now:%A, %d %B %Y, %I:%M %p}. You feel {mood.words()}.{sleepy}"
 
 
 _STAGE = re.compile(r"\*+\s*(?:(?:soft|sweet|shy|playful|gentle|quiet|happi|excited)l?y\s+)?(?:giggles?|smiles?|blush\w*|laughs?|winks?|hugs?|sighs?|nods?|waves?|"

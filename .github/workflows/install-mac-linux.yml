@@ -1,0 +1,79 @@
+# Installs Angel on clean Mac and Linux computers with the command from the README, starts her and talks to her.
+name: "Install on a Mac and on Linux"
+
+on:
+  push:
+    branches: [ "master", "mac-linux" ]
+    paths: [ "install.sh", "ANGEL.sh", "desk.py", "angel.py", "requirements.txt", "overlay/**", "tests/talk_to_her.py", ".github/workflows/install-mac-linux.yml" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  new-computer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ macos-15, macos-15-intel, ubuntu-24.04, ubuntu-22.04 ]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      ANGEL_BRAIN: "no"
+      ANGEL_NO_START: "1"
+      ANGEL_REF: ${{ github.sha }}
+      DISPLAY: ${{ startsWith(matrix.os, 'ubuntu') && ':99' || '' }}
+    steps:
+    - name: A Linux desktop
+      if: startsWith(matrix.os, 'ubuntu')
+      run: |
+        sudo apt-get update -q >/dev/null
+        sudo apt-get install -y -q xvfb openbox picom xdotool x11-apps x11-utils gnome-calculator scrot libgtk-3-0* libnss3 libgbm1 >/dev/null
+        (Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &) ; sleep 2
+        (openbox >/dev/null 2>&1 &) ; (picom --backend xrender >/dev/null 2>&1 &) ; sleep 1
+        xsetroot -solid "#4a7a9c" || true
+
+    - name: The command from the README
+      timeout-minutes: 12
+      run: |
+        curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install.sh" | sh
+        a="$HOME/.angel"
+        for f in "$a/.venv/installed.txt" "$a/.env" "$a/overlay/node_modules/electron/dist/version"; do [ -e "$f" ] && echo "ok       $f" || { echo "MISSING  $f"; exit 1; }; done
+        ls -la "$HOME/Desktop/Angel.command" 2>/dev/null || ls -la "$HOME/.local/share/applications/angel.desktop"
+
+    - name: Open her and talk to her
+      timeout-minutes: 6
+      run: |
+        cd "$HOME/.angel"
+        nohup sh ANGEL.sh > run.txt 2>&1 &
+        code=0
+        .venv/bin/python tests/talk_to_her.py "open calculator=>Opening calculator" "click on the search button=>can't use the mouse" || code=$?
+        .venv/bin/python -c "import desk; print('windows', desk.windows()); print('idle', desk.idle(), 'locked', desk.locked(), 'game', desk.in_game(), 'talk key', desk.talk_held(), 'home', desk.home(), 'voice', desk.has_voice())"
+        .venv/bin/python -c "import desk; desk.screenshot('new-computer.png')" || true
+        ps ax -o command | grep -i "[e]lectron\|[C]alculator" | cut -c1-130 | head
+        cat run.txt; cat angel.log 2>/dev/null | tail -20
+        exit $code
+
+    - name: Pick her up with the mouse (Linux)
+      if: startsWith(matrix.os, 'ubuntu')
+      timeout-minutes: 3
+      run: |
+        cd "$HOME/.angel"
+        xwininfo -name Angel | head -12; xprop -name Angel _NET_WM_STATE || true
+
+    - name: Run all her tests there
+      if: always()
+      timeout-minutes: 6
+      run: |
+        cd "$HOME/.angel"
+        .uv/uv pip install -q --python .venv/bin/python pytest
+        .venv/bin/python -m pytest -q tests -o faulthandler_timeout=60
+
+    - name: Keep the picture
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: new-${{ matrix.os }}
+        path: ~/.angel/new-computer.png
+        include-hidden-files: true
+        if-no-files-found: ignore

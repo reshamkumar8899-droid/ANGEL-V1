@@ -1,0 +1,488 @@
+"""Angel on a Mac and on Linux: opening apps, sound, volume keys, and where the windows are.
+On Windows angel.py and hands.py do this themselves, and nothing here is used."""
+import collections
+import configparser
+import glob
+import hashlib
+import os
+import platform
+import re
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+import zipfile
+
+MAC = sys.platform == "darwin"
+NAME = "Mac" if MAC else "Linux computer"
+HOME = os.path.expanduser("~")
+WAYLAND = not MAC and os.getenv("XDG_SESSION_TYPE", "").lower() == "wayland"
+OVERLAY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "overlay")
+Window = collections.namedtuple("Window", "hwnd rect program")
+
+# What people call it -> what it is called here
+ALSO = {
+    "notepad": ("textedit",), "calc": ("calculator",), "file explorer": ("finder",), "explorer": ("finder",), "files": ("finder",),
+    "my files": ("finder",), "task manager": ("activity monitor",), "cmd": ("terminal",), "command prompt": ("terminal",),
+    "settings": ("system settings", "system preferences"), "word": ("microsoft word",), "ms word": ("microsoft word",), "excel": ("microsoft excel",),
+} if MAC else {
+    "notepad": ("text editor", "gedit", "kate", "mousepad", "xed"), "calculator": ("gnome calculator", "kcalc", "galculator"),
+    "calc": ("calculator", "gnome calculator", "kcalc", "galculator"), "file explorer": ("files", "nautilus", "dolphin", "thunar", "nemo"),
+    "explorer": ("files", "nautilus", "dolphin", "thunar", "nemo"), "my files": ("files", "nautilus", "dolphin", "thunar", "nemo"),
+    "files": ("nautilus", "dolphin", "thunar", "thunar file manager", "nemo"), "task manager": ("system monitor", "ksysguard", "plasma system monitor"),
+    "terminal": ("gnome terminal", "console", "ptyxis", "konsole", "xfce terminal", "xterm"), "cmd": ("terminal", "console", "ptyxis", "konsole", "xterm"),
+    "command prompt": ("terminal", "console", "ptyxis", "konsole", "xterm"), "settings": ("system settings", "settings manager"),
+    "word": ("libreoffice writer",), "excel": ("libreoffice calc",), "paint": ("drawing", "kolourpaint", "pinta"),
+    "chrome": ("google chrome", "chromium", "chromium web browser"),
+}
+PLACES = {"downloads": os.path.join(HOME, "Downloads"), "documents": os.path.join(HOME, "Documents"), "pictures": os.path.join(HOME, "Pictures"),
+          "recycle bin": os.path.join(HOME, ".Trash") if MAC else "trash:///", "trash": os.path.join(HOME, ".Trash") if MAC else "trash:///"}
+
+
+def _run(*args, timeout=5, **more) -> str:
+    """What a small system program says, or '' when it isn't there or doesn't work."""
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=timeout, **more)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _start(args, **more):
+    subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, **more)
+
+
+# ── Apps ──────────────────────────────────────────────────
+def app_map(windows: dict) -> dict:
+    """Websites are the same everywhere. Programs are looked up among the installed ones."""
+    return {**{n: t for n, t in windows.items() if t.startswith("http")}, **PLACES}
+
+
+def _desktop_file(path: str) -> dict:
+    entry = configparser.RawConfigParser(strict=False, delimiters=("=",))
+    entry.optionxform = str
+    try:
+        entry.read(path, encoding="utf-8")
+        return dict(entry["Desktop Entry"])
+    except (configparser.Error, KeyError, OSError, UnicodeDecodeError):
+        return {}
+
+
+def installed(folders=None) -> dict:
+    """{'text editor': what to start}"""
+    found = {}
+    if MAC:
+        for folder in folders or ("/System/Applications", "/System/Applications/Utilities", "/System/Library/CoreServices/Finder.app", "/Applications",
+                                  "/Applications/Utilities", os.path.join(HOME, "Applications")):
+            for path in [folder] if folder.endswith(".app") else sorted(glob.glob(os.path.join(folder, "*.app")) + glob.glob(os.path.join(folder, "*", "*.app"))):
+                found[os.path.basename(path)[:-4].lower()] = path
+        return found
+    if folders is None:
+        data = os.getenv("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+        folders = [os.path.join(d, "applications") for d in (*data.split(":"), "/var/lib/flatpak/exports/share", "/var/lib/snapd/desktop",
+                                                            os.path.join(HOME, ".local/share/flatpak/exports/share"), os.path.join(HOME, ".local/share")) if d]
+    for folder in folders:
+        for path in sorted(glob.glob(os.path.join(folder, "**", "*.desktop"), recursive=True)):
+            entry = _desktop_file(path)
+            if entry.get("Type", "Application") != "Application" or not entry.get("Exec") or "true" in (entry.get("NoDisplay", "").lower(), entry.get("Hidden", "").lower()):
+                continue
+            found[entry.get("Name", "").strip().lower()] = path
+            other = re.sub(r"[-_]", " ", os.path.basename(path)[:-8].split(".")[-1]).lower()        # org.gnome.gedit.desktop -> gedit
+            found.setdefault(other, path)
+    found.pop("", None)
+    return found
+
+
+def terminal(command: list) -> list:
+    """How to start a program in a new terminal window on Linux, or []."""
+    for name, flag in (("x-terminal-emulator", "-e"), ("gnome-terminal", "--"), ("ptyxis", "--"), ("kgx", "--"), ("konsole", "-e"), ("xfce4-terminal", "-x"), ("kitty", ""), ("alacritty", "-e"), ("xterm", "-e")):
+        exe = shutil.which(name)
+        if exe:
+            return [exe, *([flag] if flag else []), *command]
+    return []
+
+
+def launch(target: str):
+    """Open an app, folder or web address, WITHOUT a shell: text can never be run as a command."""
+    if re.match(r"(?:https?|spotify|discord|trash):", target):
+        opener = ["open", target] if MAC else ["xdg-open", target]
+    elif target.endswith(".desktop"):
+        entry = _desktop_file(target)
+        opener = [re.sub("%%", "%", a) for a in shlex.split(entry.get("Exec", "")) if not re.fullmatch(r"%[a-zA-Z]", a)]
+        if entry.get("Terminal", "").lower() == "true":
+            opener = terminal(opener)
+    elif os.path.isabs(target) and os.path.exists(target):
+        opener = ["open", target] if MAC else ["xdg-open", target]
+    else:
+        raise OSError("it isn't on this computer")
+    if not opener or not shutil.which(opener[0]):
+        raise OSError("this computer has nothing to open it with")
+    if MAC:                                     # "open" says at once whether it worked
+        r = subprocess.run(opener, capture_output=True, text=True, timeout=20)
+        if r.returncode:
+            raise OSError("it didn't open")
+    else:
+        _start(opener)
+
+
+# ── Volume, music, pictures of the screen ─────────────────
+def _tell_players(what: str) -> bool:
+    if MAC:
+        verb = {"playpause": "playpause", "nexttrack": "next track", "prevtrack": "previous track", "stop": "pause"}[what]
+        for app in ("Spotify", "Music"):
+            if _run("pgrep", "-x", app):
+                _run("osascript", "-e", f'tell application "{app}" to {verb}', timeout=20)     # the Mac asks once if she may
+                return True
+        return False
+    verb = {"playpause": "PlayPause", "nexttrack": "Next", "prevtrack": "Previous", "stop": "Stop"}[what]
+    names = re.findall(r"org\.mpris\.MediaPlayer2\.[\w.-]+", _run("gdbus", "call", "--session", "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus",
+                                                             "--method", "org.freedesktop.DBus.ListNames"))
+    for name in names[:1]:
+        _run("gdbus", "call", "--session", "--dest", name, "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.mpris.MediaPlayer2.Player." + verb)
+    return bool(names)
+
+
+def press(key: str, times=1):
+    """The volume and music keys of a keyboard."""
+    if not key.startswith("volume"):
+        if not _tell_players(key):
+            raise OSError("no music player is open")
+        return
+    if MAC:
+        how = ("set volume output muted (not (output muted of (get volume settings)))" if key == "volumemute" else
+               f"set volume output volume ((output volume of (get volume settings)) {'+' if key == 'volumeup' else '-'} {2 * times})")
+        done = subprocess.run(["osascript", "-e", how], capture_output=True, timeout=10).returncode == 0
+    else:
+        by, sign = f"{2 * times}%", "+" if key == "volumeup" else "-"
+        ways = ((["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"], ["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"], ["amixer", "-q", "set", "Master", "toggle"])
+                if key == "volumemute" else
+                (["wpctl", "set-volume", "-l", "1", "@DEFAULT_AUDIO_SINK@", by + sign], ["pactl", "set-sink-volume", "@DEFAULT_SINK@", sign + by], ["amixer", "-q", "set", "Master", by + sign]))
+        done = any(shutil.which(w[0]) and subprocess.run(w, capture_output=True, timeout=10).returncode == 0 for w in ways)
+    if not done:
+        raise OSError("I can't reach the volume of this computer")
+
+
+def screenshot(path: str):
+    ways = [["screencapture", "-x", path]] if MAC else [["gnome-screenshot", "-f", path], ["spectacle", "-b", "-n", "-o", path], ["grim", path], ["scrot", path], ["import", "-window", "root", path]]
+    for way in ways:
+        if shutil.which(way[0]):
+            _run(*way, timeout=20)
+            if os.path.isfile(path):
+                return
+    if not MAC and not WAYLAND:
+        from PIL import ImageGrab
+        ImageGrab.grab(xdisplay=os.getenv("DISPLAY")).save(path)
+        return
+    raise OSError("this computer didn't let me take one")
+
+
+# ── Her voice ─────────────────────────────────────────────
+def has_speaker() -> bool:
+    if MAC or os.getenv("PULSE_SERVER"):
+        return True
+    try:
+        with open("/proc/asound/cards", encoding="utf-8") as f:
+            return "no soundcards" not in f.read()
+    except OSError:
+        return False
+
+
+def _until(args, stop, text=None) -> bool:
+    """Run a program that makes sound, and end it as soon as stop() says so."""
+    p = subprocess.Popen(args, stdin=subprocess.PIPE if text is not None else subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if text is not None:
+        try:
+            p.stdin.write(text.encode())
+            p.stdin.close()
+        except OSError:
+            pass
+    until = time.time() + 180
+    while p.poll() is None:
+        if stop() or time.time() > until:
+            p.kill()
+            p.wait()
+            return True
+        time.sleep(0.03)
+    return p.returncode == 0
+
+
+def _voice() -> list:
+    if MAC:
+        return ["say", "-f", "-"]
+    exe = shutil.which("espeak-ng") or shutil.which("espeak")
+    return [exe, "-v", "en+f3", "-s", "165", "--stdin"] if exe else []
+
+
+def has_voice() -> bool:
+    return bool(_voice())
+
+
+def say(text: str, stop) -> bool:
+    """The voice of the computer itself: works without internet."""
+    return _until(_voice(), stop, text)
+
+
+def play(path: str, stop):
+    for way in (["afplay"], ["mpg123", "-q"], ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet"], ["mpv", "--no-video", "--really-quiet"], ["gst-play-1.0", "-q"]):
+        if shutil.which(way[0]):
+            if _until([*way, path], stop):
+                return
+    raise OSError("nothing here can play sound")
+
+
+# ── The user and the windows ──────────────────────────────
+_x_lock, _x = threading.RLock(), {"display": None, "failed": 0.0}
+
+
+def _display():
+    """The connection to the Linux screen (X11, which is also there under Wayland for older programs)."""
+    if _x["display"] is None:
+        if time.time() - _x["failed"] < 30:
+            raise OSError("no screen")
+        try:
+            from Xlib import display
+            _x["display"] = display.Display()
+        except Exception as e:
+            _x["failed"] = time.time()
+            raise OSError("no screen") from e
+    return _x["display"]
+
+
+def _ask_x(ask, otherwise):
+    with _x_lock:
+        try:
+            return ask(_display())
+        except Exception:
+            return otherwise
+
+
+def _value(d, window, name):
+    from Xlib import X
+    got = window.get_full_property(d.intern_atom(name), X.AnyPropertyType)
+    return list(got.value) if got else []
+
+
+def _x_windows(d) -> list:
+    from Xlib import error
+    root, found = d.screen().root, []
+    now = (_value(d, root, "_NET_CURRENT_DESKTOP") or [None])[0]
+    order = _value(d, root, "_NET_CLIENT_LIST_STACKING") or _value(d, root, "_NET_CLIENT_LIST")
+    skip = {d.intern_atom("_NET_WM_WINDOW_TYPE_" + t) for t in ("DOCK", "DESKTOP", "SPLASH", "NOTIFICATION", "TOOLTIP")}
+    hidden, full = d.intern_atom("_NET_WM_STATE_HIDDEN"), d.intern_atom("_NET_WM_STATE_FULLSCREEN")
+    front = (_value(d, root, "_NET_ACTIVE_WINDOW") or [0])[0]
+    for number in reversed(order):              # the front one first
+        try:
+            w = d.create_resource_object("window", number)
+            state, on = _value(d, w, "_NET_WM_STATE"), (_value(d, w, "_NET_WM_DESKTOP") or [None])[0]
+            if hidden in state or skip & set(_value(d, w, "_NET_WM_WINDOW_TYPE")) or None not in (on, now) and on not in (now, 0xFFFFFFFF):
+                continue
+            size, at = w.get_geometry(), root.translate_coords(w, 0, 0)
+            x, y = at.x, at.y
+            left, right, top, bottom = (_value(d, w, "_NET_FRAME_EXTENTS") + [0] * 4)[:4]
+            sl, sr, st, sb = (_value(d, w, "_GTK_FRAME_EXTENTS") + [0] * 4)[:4]        # the shadow that GTK draws itself
+            rect = (x - left + sl, y - top + st, x + size.width + right - sr, y + size.height + bottom - sb)
+            found.append((Window(number, rect, ""), (_value(d, w, "_NET_WM_PID") or [0])[0], full in state, number == front))
+        except (error.XError, AttributeError):
+            continue
+    return found
+
+
+def _mac_windows() -> list:
+    import Quartz
+    listed = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements, Quartz.kCGNullWindowID) or []
+    found = []
+    screens = [Quartz.CGDisplayBounds(i) for i in (Quartz.CGGetActiveDisplayList(8, None, None)[1] or ())]
+    for w in listed:
+        if w.get("kCGWindowLayer", 1) != 0 or w.get("kCGWindowAlpha", 1) == 0:
+            continue
+        b = w["kCGWindowBounds"]
+        x, y, wide, high = (int(b[k]) for k in ("X", "Y", "Width", "Height"))
+        full = any(x <= s.origin.x and y <= s.origin.y and wide >= s.size.width and high >= s.size.height for s in screens)
+        found.append((Window(int(w["kCGWindowNumber"]), (x, y, x + wide, y + high), str(w.get("kCGWindowOwnerName", "")).lower()), int(w.get("kCGWindowOwnerPID", 0)), full, not found))
+    return found
+
+
+def _all_windows() -> list:
+    if not MAC:
+        return _ask_x(_x_windows, [])
+    try:
+        return _mac_windows()
+    except Exception:
+        return []
+
+
+def windows(skip=()) -> list:
+    """The windows that can be seen, the front one first."""
+    return [w for w, pid, *_ in _all_windows() if pid not in skip and w.rect[2] - w.rect[0] > 120 and w.rect[3] - w.rect[1] > 80]
+
+
+def in_game(skip=()) -> bool:
+    """Is a game or something in full screen in front?"""
+    for w, pid, full, front in _all_windows():
+        if pid in skip or not front:
+            continue
+        name = w.program
+        if not name and pid:
+            try:
+                import psutil
+                name = psutil.Process(pid).name().lower()
+            except Exception:
+                name = ""
+        return full or bool(re.match(r"java\b|minecraft|roblox", name))
+    return False
+
+
+def idle() -> float:
+    """Seconds since the user touched the mouse or keyboard. 0 when this computer doesn't tell."""
+    if MAC:
+        try:
+            import Quartz
+            return float(Quartz.CGEventSourceSecondsSinceLastEventType(Quartz.kCGEventSourceStateCombinedSessionState, 0xFFFFFFFF))
+        except Exception:
+            return 0.0
+    if WAYLAND:
+        m = re.search(r"(\d+),?\)", _run("gdbus", "call", "--session", "--dest", "org.gnome.Mutter.IdleMonitor", "--object-path", "/org/gnome/Mutter/IdleMonitor/Core",
+                                     "--method", "org.gnome.Mutter.IdleMonitor.GetIdletime"))
+        return int(m[1]) / 1000 if m else 0.0
+
+    def ask(d):
+        from Xlib.ext import screensaver  # noqa: F401
+        return d.screen().root.screensaver_query_info().idle / 1000
+    return _ask_x(ask, 0.0)
+
+
+def locked() -> bool:
+    if MAC:
+        try:
+            import Quartz
+            return bool((Quartz.CGSessionCopyCurrentDictionary() or {}).get("CGSSessionScreenIsLocked"))
+        except Exception:
+            return False
+    return bool(os.getenv("XDG_SESSION_ID")) and _run("loginctl", "show-session", os.environ["XDG_SESSION_ID"], "-p", "LockedHint", "--value") == "yes"
+
+
+TALK_KEY = "Control+Option" if MAC else "" if WAYLAND else "Ctrl+Space"
+
+
+def talk_held() -> bool:
+    """Is the talk key down? (Ctrl+Space changes the language on a Mac, so there it is Control+Option.)"""
+    if MAC:
+        import Quartz
+        keys = Quartz.CGEventSourceFlagsState(Quartz.kCGEventSourceStateCombinedSessionState)
+        both = Quartz.kCGEventFlagMaskControl | Quartz.kCGEventFlagMaskAlternate
+        return keys & (both | Quartz.kCGEventFlagMaskCommand | Quartz.kCGEventFlagMaskShift) == both
+
+    def ask(d):
+        from Xlib import XK
+        keys = d.query_keymap()
+        down = lambda name: (lambda code: bool(keys[code // 8] & 1 << code % 8))(d.keysym_to_keycode(XK.string_to_keysym(name)))  # noqa: E731
+        return down("space") and (down("Control_L") or down("Control_R"))
+    return _ask_x(ask, False)
+
+
+def home() -> tuple:
+    """(country, language) of this computer: ('PK', 'en')"""
+    m = re.match(r"([a-z]{2})[_-](?:\w{4}[_-])?([A-Z]{2})", _run("defaults", "read", "-g", "AppleLocale") if MAC else os.getenv("LC_ALL") or os.getenv("LANG") or "")
+    return (m[2], m[1]) if m else ("", "")
+
+
+class NoHands:
+    """She can't use the mouse and keyboard here yet. This keeps "stop" and the questions working."""
+    stopping = changed = moved = False
+    early = None
+    note = ""
+
+    def check(self): pass
+
+    def playing(self): return False
+
+
+# ── Her desktop window ────────────────────────────────────
+def electron() -> str:
+    return os.path.join(OVERLAY, "node_modules", "electron", "dist", *(("Electron.app", "Contents", "MacOS", "Electron") if MAC else ("electron",)))
+
+
+def get_electron(say=print):
+    """Download the program that shows her on the desktop, checked against the list its makers publish."""
+    import json
+    with open(os.path.join(OVERLAY, "package-lock.json"), encoding="utf-8") as f:
+        version = json.load(f)["packages"]["node_modules/electron"]["version"]
+    dist = os.path.join(OVERLAY, "node_modules", "electron", "dist")
+    try:
+        with open(os.path.join(dist, "version"), encoding="utf-8") as f:
+            if f.read().strip().lstrip("v") == version and os.path.exists(electron()):
+                return
+    except OSError:
+        pass
+    chip = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
+    name, place = f"electron-v{version}-{'darwin' if MAC else 'linux'}-{chip}.zip", f"https://github.com/electron/electron/releases/download/v{version}/"
+    say("Putting Angel on your desktop. This happens only once.")
+    with urllib.request.urlopen(place + "SHASUMS256.txt", timeout=60) as r:
+        want = next(line.split()[0] for line in r.read().decode().splitlines() if line.endswith("*" + name))
+    new, file = dist + ".new", dist + ".zip"
+    shutil.rmtree(new, ignore_errors=True)
+    os.makedirs(new)
+    try:
+        have = hashlib.sha256()
+        with urllib.request.urlopen(place + name, timeout=60) as r, open(file, "wb") as f:
+            while block := r.read(1 << 20):
+                have.update(block)
+                f.write(block)
+        if have.hexdigest() != want:
+            raise OSError("the download is damaged")
+        with zipfile.ZipFile(file) as z:        # links and "may be run" marks too, which extractall forgets
+            for item in z.infolist():
+                path, mode = z.extract(item, new), item.external_attr >> 16
+                if stat.S_ISLNK(mode):
+                    with open(path, encoding="utf-8") as f:
+                        to = f.read()
+                    os.remove(path)
+                    os.symlink(to, path)
+                elif mode and not item.is_dir():
+                    os.chmod(path, mode & 0o755)
+        shutil.rmtree(dist, ignore_errors=True)
+        os.replace(new, dist)
+    finally:
+        shutil.rmtree(new, ignore_errors=True)
+        if os.path.exists(file):
+            os.remove(file)
+
+
+def boxed() -> bool:
+    """Can her window run locked in, the way browsers do? Some Linux versions need a permission for that first."""
+    if MAC:
+        return True
+    try:
+        s = os.stat(os.path.join(os.path.dirname(electron()), "chrome-sandbox"))
+        if s.st_uid == 0 and s.st_mode & stat.S_ISUID:
+            return True
+    except OSError:
+        pass
+    try:
+        return subprocess.run(["unshare", "--user", "--map-root-user", "--net", "true"], capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def overlay() -> tuple:
+    """(command, environment) for her window, or (None, None)."""
+    if not os.path.exists(electron()):
+        return None, None
+    if not boxed():
+        print("[Angel] Your Linux doesn't let my desktop window start yet. Run the installer again and allow it. For now I open in your browser.")
+        return None, None
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("ELECTRON_", "VSCODE_"))}
+    if WAYLAND:
+        env["ANGEL_SHAPE"] = "1"
+    return [electron(), *([] if MAC else ["--ozone-platform=x11", "--enable-transparent-visuals"]), OVERLAY], env
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["electron"]:
+        get_electron()
+    elif sys.argv[1:] == ["boxed"]:
+        sys.exit(not boxed())

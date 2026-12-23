@@ -9,18 +9,23 @@ const note = text => {
   try { fs.appendFileSync(path.join(__dirname, '..', 'angel.log'), `${new Date().toLocaleString('sv')} ${text}\n`); } catch {}
 };
 
+const MAC = process.platform === 'darwin';
+// Linux with Wayland never says where the mouse is. There her window only covers the places where something is to see.
+const SHAPED = process.env.ANGEL_SHAPE === '1';
+if (process.platform === 'linux') app.commandLine.appendSwitch('enable-unsafe-swiftshader');      // computers without a graphics driver; only her own page runs here
+
 let win = null, ignoring = null, working = false, leaving = false;
 const giveBack = () => { if (win?.isFocused()) win.blur(); };       // the keyboard goes back to the program behind
 
 function setIgnore(ignore) {
-  if (!win || ignore === ignoring) return;
+  if (!win || ignore === ignoring || (SHAPED && !working && ignore)) return;
   ignoring = ignore;
   win.setIgnoreMouseEvents(ignore);
 }
 const place = () => {
   const d = screen.getPrimaryDisplay();
   if (win) win.setBounds(d.workArea);
-  return { x: d.workArea.x, y: d.workArea.y, scale: d.scaleFactor };
+  return { x: d.workArea.x, y: d.workArea.y, scale: MAC ? 1 : d.scaleFactor };       // a Mac counts windows in points, not pixels
 };
 
 function createWindow() {
@@ -29,11 +34,18 @@ function createWindow() {
     transparent: true, frame: false, alwaysOnTop: true, hasShadow: false,
     resizable: false, fullscreenable: false, show: false, title: 'Angel',
     backgroundColor: '#00000000',
+    ...(MAC && { type: 'panel', acceptFirstMouse: true, enableLargerThanScreen: true }),       // a panel takes the keyboard without pushing the other app aside
+    ...(process.platform === 'linux' && { skipTaskbar: true }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
     },
   });
+  if (MAC) {
+    win.setAlwaysOnTop(true, 'floating');
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+  }
+  if (SHAPED) win.setShape([{ x: 0, y: 0, width: 1, height: 1 }]);
   setIgnore(true);
   win.setMenu(null);
   win.loadURL('http://127.0.0.1:7771/?overlay=true');
@@ -65,7 +77,7 @@ function createWindow() {
   });
 
   const timer = setInterval(() => {
-    if (!win) return;
+    if (!win || SHAPED) return;
     const p = screen.getCursorScreenPoint(), b = win.getBounds();
     win.webContents.send('cursor', p.x - b.x, p.y - b.y);
   }, 16);
@@ -80,12 +92,13 @@ ipcMain.on('blur-overlay', giveBack);
 ipcMain.on('close-overlay', () => { leaving = true; app.quit(); });
 app.on('before-quit', () => { leaving = true; });
 ipcMain.handle('place', place);
+ipcMain.on('shape', (_e, parts) => { if (SHAPED && win && Array.isArray(parts) && parts.length) win.setShape(parts); });
 
 // Hold to talk: angel.py watches the keys, this only keeps them from reaching other programs.
 // Not from games: there Ctrl+Space is "sprint and jump".
 let taken = false;
 function talkKey(on) {
-  if (on === taken || (process.env.TALK_KEY || 'on').toLowerCase() === 'off') return;
+  if (MAC || on === taken || (process.env.TALK_KEY || 'on').toLowerCase() === 'off') return;
   taken = on;
   if (on) globalShortcut.register('Control+Space', () => {}); else globalShortcut.unregister('Control+Space');
 }
@@ -97,7 +110,9 @@ setInterval(() => {
   try { process.kill(brain, 0); } catch (e) { if (e.code === 'ESRCH') { note('angel.py is gone'); app.exit(0); } }
 }, 3000);
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  if (MAC) app.dock?.hide();
+  if (process.platform === 'linux') await new Promise(r => setTimeout(r, 400));      // see-through windows need a moment there
   // Her page needs no camera, microphone, location or notifications
   session.defaultSession.setPermissionRequestHandler((_w, _what, answer) => answer(false));
   session.defaultSession.setPermissionCheckHandler(() => false);

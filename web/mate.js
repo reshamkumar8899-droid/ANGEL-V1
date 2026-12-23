@@ -1,8 +1,8 @@
 /* A.N.G.E.L on the desktop: skydives in, walks on the taskbar, sits on windows, plays with the
    mouse, and flies to buttons to press them with her own hand.
    Everything here is in screen (CSS) pixels; avatar.js turns poses into bones. */
-import { drive, look, pose } from './avatar.js?v=23';
-import { board, boardClose, boardEvent, boardFrame, boardSide } from './board.js?v=23';
+import { drive, look, pose } from './avatar.js?v=24';
+import { board, boardClose, boardEvent, boardFrame, boardSide } from './board.js?v=24';
 
 const api = window.angelOverlay || {           // lets the page also open in a normal browser, for tests
   setIgnoreMouse() {}, setWorking() {}, setGame() {}, focus() {}, blur() {}, close() {}, onHint() {},
@@ -462,6 +462,20 @@ function onHer(px, py) {
 const ui = '.composer.open, .mate-board.open.code, .mate-bubble.open, .mate-menu.open, .chat-overlay.open';
 const overUi = (px, py) => document.elementFromPoint(px, py)?.closest(ui);
 let part = false, heardUntil = 0, tick = 0;
+/** Linux with Wayland: the places where her window exists. Around her there is room for her hair and the signs next to her head. */
+function showParts() {
+  const box = (x0, y0, x1, y1) => {
+    [x0, y0, x1, y1] = [max(0, Math.floor(x0)), max(0, Math.floor(y0)), min(innerWidth, Math.ceil(x1)), min(innerHeight, Math.ceil(y1))];
+    return x1 > x0 && y1 > y0 ? [{ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }] : [];
+  };
+  const parts = box(x - H * 0.42, headY() - H * 0.32, x + H * 0.42, y + H * 0.62);
+  for (const el of document.querySelectorAll('.composer.open, .mate-board.open, .mate-bubble.open, .mate-menu.open, .chat-overlay.open, .mate-seat.open, #mateHeard.open, #mateDoing.open')) {
+    const r = el.getBoundingClientRect();
+    parts.push(...box(r.left - 12, r.top - 12, r.right + 12, r.bottom + 12));
+  }
+  if (parts.length) api.shape(parts);
+}
+if (api.shape) setInterval(showParts, 50);
 function hover() {
   part = onHer(mouse.x, mouse.y);
   api.setIgnoreMouse(!(grab || part || overUi(mouse.x, mouse.y)));
