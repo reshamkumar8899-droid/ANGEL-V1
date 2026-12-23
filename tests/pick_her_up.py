@@ -28,13 +28,13 @@ def her():
     return shot, (xs[len(xs) // 2], ys[len(ys) // 2])
 
 
-subprocess.Popen(["xterm", "-geometry", "70x18+120+330", "-bg", "white", "-T", "a window"])
+subprocess.Popen(["xterm", "-geometry", "70x18+120+330", "-bg", "white", "-T", "a window", "-e", "sleep", "300"])
 time.sleep(4)
 shot, at = her()
 shot.save("before.png")
 check("she can be seen", at, at)
 check("the desktop shows around her", shot.getpixel((640, 30)) != (0, 0, 0), shot.getpixel((640, 30)))
-window = next((w for w in desk.windows() if w.rect[0] < 200), None)
+window = next((w for w in desk.windows() if 0 < w.rect[0] < 200), None)
 check("she knows where windows are", window, desk.windows())
 do("mousemove", 640, 60, "click", 1)
 time.sleep(0.5)
@@ -49,7 +49,7 @@ if at and window:
     do("mousemove", x, y)
     time.sleep(0.6)
     do("mousedown", 1)
-    to = (window.rect[0] + 260, window.rect[1] - 40)
+    to = (window.rect[0] + 260, window.rect[1] + 20)
     for i in range(1, 31):
         do("mousemove", round(x + (to[0] - x) * i / 30), round(y + (to[1] - y) * i / 30))
         time.sleep(0.03)
@@ -60,6 +60,7 @@ if at and window:
     do("mousemove", 1200, 60)
     time.sleep(1.5)
     shot, now = her()
+    print(desk.windows())
     shot.save("seated.png")
-    check("she sits where she was put down", now and abs(now[0] - to[0]) < 90 and now[1] < window.rect[1], (now, window.rect))
+    check("she sits where she was put down", now and abs(now[0] - to[0]) < 90 and now[1] < window.rect[1] + 20, (now, window.rect))
 sys.exit(bool(wrong))

@@ -29,14 +29,16 @@ jobs:
       if: startsWith(matrix.os, 'ubuntu')
       run: |
         sudo apt-get update -q >/dev/null
-        sudo apt-get install -y -q xvfb openbox picom xdotool x11-apps x11-utils gnome-calculator scrot xterm hsetroot libgtk-3-0* libnss3 libgbm1 >/dev/null
+        sudo apt-get install -y -q xvfb openbox picom xdotool x11-apps x11-utils gnome-calculator scrot xterm hsetroot dbus-x11 libgtk-3-0* libnss3 libgbm1 >/dev/null
         (Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &) ; sleep 2
         (openbox >/dev/null 2>&1 &) ; (picom --backend xrender >/dev/null 2>&1 &) ; sleep 1
         hsetroot -solid "#4a7a9c"
+        dbus-launch --sh-syntax | grep -oE "^DBUS_SESSION_BUS_ADDRESS='[^']+" | tr -d "'" >> "$GITHUB_ENV"
 
     - name: The command from the README
       timeout-minutes: 12
       run: |
+        exec > >(tee -a ~/install.txt) 2>&1
         curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install.sh" | sh
         a="$HOME/.angel"
         for f in "$a/.venv/installed.txt" "$a/.env" "$a/overlay/node_modules/electron/dist/version"; do [ -e "$f" ] && echo "ok       $f" || { echo "MISSING  $f"; exit 1; }; done
@@ -50,10 +52,10 @@ jobs:
         nohup sh ANGEL.sh > run.txt 2>&1 &
         code=0
         .venv/bin/python tests/talk_to_her.py "open calculator=>Opening calculator" "click on the search button=>can't use the mouse" || code=$?
-        .venv/bin/python -c "import desk; print('windows', desk.windows()); print('idle', desk.idle(), 'locked', desk.locked(), 'game', desk.in_game(), 'talk key', desk.talk_held(), 'home', desk.home(), 'voice', desk.has_voice())"
+        .venv/bin/python -c "import desk; print('apps', len(desk.installed()), sorted(desk.installed())[:60]); print('windows', desk.windows()); print('idle', desk.idle(), 'locked', desk.locked(), 'game', desk.in_game(), 'talk key', desk.talk_held(), 'home', desk.home(), 'voice', desk.has_voice())"
         .venv/bin/python -c "import desk; desk.screenshot('new-computer.png')" || true
         ps ax -o command | grep -i "[e]lectron\|[C]alculator" | cut -c1-130 | head
-        cat run.txt; cat angel.log 2>/dev/null | tail -20
+        grep -v ERROR:dbus run.txt; tail -20 angel.log || true
         pkill -f "alculator" || true
         exit $code
 
@@ -81,5 +83,6 @@ jobs:
         path: |
           ~/.angel/*.png
           ~/.angel/log.txt
+          ~/install.txt
         include-hidden-files: true
         if-no-files-found: ignore
