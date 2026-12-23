@@ -1,0 +1,108 @@
+# Installs Angel on a clean Windows PC with the command from the README, starts her and talks to her.
+name: "Install on a new PC"
+
+on:
+  push:
+    branches: [ "master" ]
+    paths: [ "install.ps1", "ANGEL.bat", "requirements.txt", "overlay/package*.json", ".github/workflows/install.yml" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  new-pc:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      ANGEL_BRAIN: "no"
+      ANGEL_NO_START: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+    - name: Take Python and Node.js away, like on a new PC
+      shell: powershell
+      run: |
+        $gone = 'python|nodejs|\\npm|\\pipx'
+        foreach ($d in 'C:\hostedtoolcache\windows\Python', 'C:\hostedtoolcache\windows\PyPy', 'C:\hostedtoolcache\windows\node', 'C:\Program Files\nodejs', 'C:\npm') {
+          if (Test-Path $d) { cmd /c "rmdir /s /q `"$d`"" } }
+        Get-ChildItem C:\Windows\py.exe, C:\Windows\pyw.exe, "$env:LOCALAPPDATA\Programs\Python" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+        foreach ($key in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall') {
+          Get-ChildItem $key -ErrorAction SilentlyContinue | Where-Object { $_.GetValue('DisplayName') -match '^(Python|Node\.js)' } | Remove-Item -Recurse -Force }
+        Remove-Item HKLM:\SOFTWARE\Python, HKCU:\SOFTWARE\Python, HKLM:\SOFTWARE\Node.js -Recurse -Force -ErrorAction SilentlyContinue
+        foreach ($scope in 'Machine', 'User') {
+          $p = ([Environment]::GetEnvironmentVariable('Path', $scope) -split ';' | Where-Object { $_ -and $_ -notmatch $gone }) -join ';'
+          [Environment]::SetEnvironmentVariable('Path', $p, $scope) }
+        $p = ($env:Path -split ';' | Where-Object { $_ -and $_ -notmatch $gone }) -join ';'
+        "PATH=$p" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+    - name: Check that they are gone
+      shell: cmd
+      run: |
+        where py python node npm & py -3 -c "" && exit 1
+        node --version && exit 1
+        exit 0
+
+    - name: The command from the README
+      shell: powershell
+      run: |
+        irm https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install.ps1 | iex
+        $a = "$env:LOCALAPPDATA\Programs\Angel"
+        foreach ($f in "$a\.venv\installed.txt", "$a\.env", "$a\overlay\node_modules\electron\dist\electron.exe", "$([Environment]::GetFolderPath('Desktop'))\Angel.lnk") {
+          if (Test-Path $f) { "ok       $f" } else { "MISSING  $f"; $bad = $true } }
+        if ($bad) { exit 1 }
+
+    - name: Open her and talk to her
+      shell: powershell
+      run: |
+        $a = "$env:LOCALAPPDATA\Programs\Angel"; Set-Location $a
+        Start-Process "$a\ANGEL.bat" -WorkingDirectory $a -WindowStyle Minimized
+        @'
+        import asyncio, json, time, websockets
+        async def main():
+            for _ in range(90):
+                try:
+                    w = await websockets.connect("ws://127.0.0.1:7772", origin="http://127.0.0.1:7771", max_size=None)
+                    break
+                except OSError:
+                    await asyncio.sleep(1)
+            else:
+                raise SystemExit("she did not start")
+            await asyncio.sleep(12)
+            for say, want in (("remind me tomorrow at 5 pm to call mom", "tomorrow at 5 pm"), ("what reminders do i have", "call mom"), ("cancel my reminder", "cancelled"), ("what is 12 times 12", "144")):
+                await w.send(json.dumps({"type": "message", "content": say}))
+                end, heard = time.time() + 20, []
+                while time.time() < end and not any(want in h for h in heard):
+                    try:
+                        m = json.loads(await asyncio.wait_for(w.recv(), 1))
+                    except asyncio.TimeoutError:
+                        continue
+                    if m.get("type") == "message" and m.get("role") != "user":
+                        heard.append(m["content"])
+                print(say, "->", heard, flush=True)
+                if not any(want in h for h in heard):
+                    raise SystemExit("wrong answer")
+                await asyncio.sleep(3)
+            import pyautogui
+            pyautogui.screenshot("new-pc.png")
+        asyncio.run(main())
+        '@ | Out-File talk.py -Encoding utf8
+        & .venv\Scripts\python.exe talk.py; $code = $LASTEXITCODE
+        Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($a) } | Group-Object Name | ForEach-Object { "$($_.Count) x $($_.Name)" }
+        if (Test-Path angel.log) { Get-Content angel.log -Tail 20 }
+        exit $code
+
+    - name: Run all her tests there
+      shell: powershell
+      run: |
+        Set-Location "$env:LOCALAPPDATA\Programs\Angel"
+        & .venv\Scripts\python.exe -m pip install -q --disable-pip-version-check pytest
+        & .venv\Scripts\python.exe -m pytest -q tests -o faulthandler_timeout=60
+        exit $LASTEXITCODE
+
+    - name: Keep the picture
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: new-pc
+        path: ~\AppData\Local\Programs\Angel\new-pc.png
+        if-no-files-found: ignore
