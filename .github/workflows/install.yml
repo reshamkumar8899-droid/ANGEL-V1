@@ -94,6 +94,8 @@ jobs:
         exit $code
 
     - name: Run all her tests there
+      if: always()
+      timeout-minutes: 6
       shell: powershell
       run: |
         Set-Location "$env:LOCALAPPDATA\Programs\Angel"

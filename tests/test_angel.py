@@ -155,6 +155,12 @@ def test_new_message_interrupts_her_voice(engine):
 
 # ── Hands ─────────────────────────────────────────────────
 hands = pytest.importorskip("hands") if os.name == "nt" else None
+@pytest.fixture(autouse=True)
+def speakers(monkeypatch):
+    """The computer that runs the tests may have none."""
+    monkeypatch.setattr(angel, "has_speaker", lambda: True)
+
+
 pytestmark_hands = pytest.mark.skipif(os.name != "nt", reason="Windows only")
 
 
@@ -3140,3 +3146,10 @@ def test_she_complains_when_lifted_but_not_every_time(engine, monkeypatch):
     engine._working = False
     engine.picked()
     assert len(said) == 3
+
+
+def test_without_speakers_she_never_gets_stuck(talker, monkeypatch):
+    monkeypatch.setattr(angel, "has_speaker", lambda: False)
+    talker._speak_pyttsx3 = lambda text: pytest.fail("this voice would wait forever")
+    talker._speak("Hello")
+    assert talker.said == [] and not talker._speaking.is_set()

@@ -942,6 +942,14 @@ class AngelMemory:
 
 
 # ── AI + Voice engine ─────────────────────────────────────
+def has_speaker() -> bool:
+    """Is there anything to play sound on? Without it the voices of Windows wait forever."""
+    if os.name != "nt":
+        return True
+    import ctypes
+    return ctypes.windll.winmm.waveOutGetNumDevs() > 0
+
+
 def to_box(keys: str) -> bool:
     """Shortcuts that put the keyboard in a text box: rename, new folder, address, search."""
     return keys.lower().replace(" ", "") in ("f2", "ctrl+shift+n", "ctrl+l", "alt+d", "ctrl+f", "ctrl+e", "ctrl+k")
@@ -2934,7 +2942,7 @@ class AngelEngine:
         with self._speak_lock:
             self._speaking.set()
             self._saying = text
-            kept_quiet = self._interrupt.is_set()
+            kept_quiet, silent = self._interrupt.is_set(), not has_speaker()        # then her words are only in the bubble
             try:
                 for ready, speak in (
                     (self._xtts,        self._speak_xtts),
@@ -2942,7 +2950,7 @@ class AngelEngine:
                     (self._edge_tts_ok, self._speak_edge),
                     (self._tts_ok,      self._speak_pyttsx3),
                 ):
-                    if self._interrupt.is_set() or (ready and speak(text)):
+                    if silent or self._interrupt.is_set() or (ready and speak(text)):
                         break
             finally:
                 self._last_spoke = time.time()
