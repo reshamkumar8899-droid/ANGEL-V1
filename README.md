@@ -58,7 +58,15 @@ With both, she uses Luna and **switches to Gemma by herself** when Luna can't an
 - Or hold **Ctrl+Space** in any program, talk, and let go.
 - Green bars next to her head mean she hears a voice. Below her you see what she understood.
 
-Her hearing runs on your computer: no sound is saved or sent anywhere, and talk that isn't for her is dropped. She ignores everyone while Windows is locked. The first start downloads her ears (150 to 460 MB).
+### In your language
+
+Talk or type in your own language, and she does it and answers in that language: "एंजल, यूट्यूब खोलो", "Angel, abre YouTube", "エンジェル、元気？". You can switch at any time.
+
+- This needs Luna to work well. Gemma only manages simple requests.
+- It works best with an NVIDIA graphics card with 6 GB. Without one she uses a smaller model, which is much weaker outside English.
+- If she keeps mishearing your language, say "listen in Marathi" (or your language). "Listen in every language" goes back. Tamil, Telugu and Bengali are still hard for her.
+
+Her hearing runs on your computer: no sound is saved or sent anywhere, and talk that isn't for her is dropped. She ignores everyone while Windows is locked. The first start downloads her ears (150 MB, or 1.6 GB with a good graphics card).
 
 ## Playing with her
 
@@ -96,7 +104,7 @@ Every answer is spoken as well as shown.
 
 ### How she stays careful
 
-She asks before pressing things like Send, Delete, Buy or Install, unless you named that button yourself. She never types into password boxes. Say or type **stop**, press **Esc**, or just move the mouse to take over.
+She asks before pressing things like Send, Delete, Buy or Install, unless you named that button yourself. She closes one window per request, and always asks before closing a terminal or code editor. She never types into password boxes. Say or type **stop**, press **Esc**, or just move the mouse to take over.
 
 She isn't perfect: long jobs with many steps can go wrong, and she doesn't work in most games. Watch her when it matters.
 
@@ -125,7 +133,7 @@ She remembers your chats between sessions, in a file on your computer. With Luna
 
 ## For developers
 
-`angel.py` is the backend (AI, voice, memory), `hands.py` finds buttons and uses the mouse and keyboard, `ears.py` hears, `soul.py` is her character, `luna.py` talks to Luna and `apps.py` makes small apps. `web/avatar.js` draws her and `web/mate.js` is her life on the desktop. `overlay/` is the see-through window.
+`angel.py` is the backend (AI, voice, memory), `hands.py` finds buttons and uses the mouse and keyboard, `ears.py` hears, `languages.py` handles other languages, `soul.py` is her character, `luna.py` talks to Luna and `apps.py` makes small apps. `web/avatar.js` draws her and `web/mate.js` is her life on the desktop. `overlay/` is the see-through window.
 
 ```
 .venv\Scripts\python -m pip install pytest

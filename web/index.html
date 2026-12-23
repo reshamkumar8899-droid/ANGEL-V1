@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@100;300;400;600;700&family=Rajdhani:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
-  <link rel="stylesheet" href="style.css?v=18"/>
+  <link rel="stylesheet" href="style.css?v=19"/>
 </head>
 <body>
 
@@ -94,7 +94,7 @@
     <!-- Discord-style bottom bar -->
     <div class="composer" role="form">
       <button class="chat-toggle-btn" id="chatToggleBtn" title="Toggle chat" onclick="toggleChat()">💬</button>
-      <input type="text" class="cmd-input" id="cmdInput"
+      <input type="text" class="cmd-input" id="cmdInput" dir="auto"
              placeholder="Message Angel..."
              autocomplete="off" spellcheck="false"/>
       <button class="mic-btn" id="micBtn" onclick="toggleMic()" title="Talk to Angel" aria-label="Talk to Angel">
@@ -112,16 +112,16 @@
   </div>
 
   <!-- Only on the desktop: speech bubble and menu -->
-  <div class="mate-bubble" id="mateBubble" role="status"><p id="mateText"></p>
+  <div class="mate-bubble" id="mateBubble" role="status"><p id="mateText" dir="auto"></p>
     <button class="mate-x" id="bubbleX" title="Close" aria-label="Close what Angel said"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <div class="mate-yesno" id="mateYesNo"><button id="mateYes">Yes, do it</button><button id="mateNo">No</button></div>
   </div>
   <div class="mate-menu" id="mateMenu" role="menu"></div>
-  <div class="mate-heard" id="mateHeard"></div>
+  <div class="mate-heard" id="mateHeard" dir="auto"></div>
   <div class="mate-ear" id="mateEar" aria-hidden="true"><i></i><i></i><i></i></div>
   <div id="mateFx"></div>
 
-  <script src="app.js?v=18"></script>
+  <script src="app.js?v=19"></script>
 
   <script type="importmap">
   {
@@ -134,7 +134,7 @@
   </script>
 
   <script type="module">
-    if (location.search.includes("overlay")) import("./mate.js?v=18"); else import("./avatar.js?v=18");
+    if (location.search.includes("overlay")) import("./mate.js?v=19"); else import("./avatar.js?v=19");
   </script>
 </body>
 </html>

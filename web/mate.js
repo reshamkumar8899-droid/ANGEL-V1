@@ -1,7 +1,7 @@
 /* A.N.G.E.L on the desktop: skydives in, walks on the taskbar, sits on windows, plays with the
    mouse, and flies to buttons to press them with her own hand.
    Everything here is in screen (CSS) pixels; avatar.js turns poses into bones. */
-import { drive, look, pose } from './avatar.js?v=18';
+import { drive, look, pose } from './avatar.js?v=19';
 
 const api = window.angelOverlay || {           // lets the page also open in a normal browser, for tests
   setIgnoreMouse() {}, setWorking() {}, focus() {}, blur() {}, close() {},
@@ -221,6 +221,7 @@ function hopTo(to) {
 
 // ── Working: her hand is the mouse ────────────────────────
 function startJob(msg) {
+  grab = null;                                            // work goes first, even when she is being held
   const to = { x: msg.x / place.scale - place.x, y: msg.y / place.scale - place.y };
   api.setWorking(!msg.point);
   closeMenu(); closeComposer();
@@ -377,7 +378,7 @@ addEventListener('mousedown', e => {
 addEventListener('mouseup', () => {
   if (!grab) return;
   grab = null;
-  if (mode === 'drag') { if (innerHeight - y > H * 1.6) send({ type: 'dropped' }); startFall(); vx = clamp(vx, -900, 900); }
+  if (mode === 'drag') { if (innerHeight - y > H * 1.6) send({ type: 'dropped' }); startFall(); vx = clamp(vx, -900, 900); api.blur(); }
   else if (composer.classList.contains('open')) closeComposer(); else openComposer();
 });
 addEventListener('contextmenu', e => {
@@ -405,10 +406,10 @@ function closeComposer() {
   input.blur(); api.blur();
 }
 $('composerX').onclick = closeComposer;
-$('bubbleX').onclick = () => bubble.classList.remove('open');
+$('bubbleX').onclick = () => { bubble.classList.remove('open'); api.blur(); };    // give the keyboard back
 // Clicking anywhere else closes the empty box too
 addEventListener('blur', () => { if (!input.value.trim()) closeComposer(); });
-function answer(yes) { send({ type: 'answer', yes }); }
+function answer(yes) { send({ type: 'answer', yes }); api.blur(); }
 $('mateYes').onclick = () => answer(true);
 $('mateNo').onclick = () => answer(false);
 addEventListener('keydown', e => { if (e.key === 'Escape') { closeComposer(); closeMenu(); } });
@@ -495,7 +496,7 @@ drive({
     inner.position.y = -(r.hips + r.floor);
     inner.add(r.vrm.scene); pivot.add(inner); r.scene.add(pivot);
     resize();
-    api.place().then(p => { setPlace(p); send({ type: 'mate' }); });
+    api.place().then(p => { setPlace(p); send({ type: 'mate' }); send({ type: 'chatty', on: chatty }); });
     y = -H * 0.6; fellFrom = y - 1000;
     pivot.updateMatrixWorld(true);
     r.vrm.springBoneManager?.reset();

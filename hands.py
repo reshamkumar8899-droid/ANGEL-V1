@@ -39,6 +39,50 @@ class Window:
     pid: int
     rect: tuple        # left, top, right, bottom
 
+    @property
+    def program(self) -> str:
+        """'chrome' for chrome.exe"""
+        import psutil
+        try:
+            return psutil.Process(self.pid).name().lower().removesuffix(".exe")
+        except Exception:
+            return ""
+
+    @property
+    def label(self) -> str:
+        return self.title if not self.terminal or _TERMINAL.search(self.title) else f"Terminal: {self.title}"
+
+    @property
+    def terminal(self) -> bool:
+        return self.program in _TERMINALS or bool(_TERMINAL.search(self.title))
+
+
+_TERMINALS = {"windowsterminal", "openconsole", "conhost", "cmd", "powershell", "pwsh", "wezterm-gui", "alacritty", "mintty", "putty"}
+_PRECIOUS = _TERMINALS | {"claude", "code", "cursor", "windsurf", "devenv", "pycharm64", "idea64", "studio64"}     # work may be running in there
+_BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera", "opera_gx", "vivaldi", "arc", "zen", "chromium"}
+_PROGRAMS = {"edge": "msedge", "microsoft edge": "msedge", "google chrome": "chrome", "word": "winword", "powerpoint": "powerpnt", "vs code": "code",
+             "vscode": "code", "visual studio code": "code", "file explorer": "explorer", "files": "explorer", "opera": "opera", "terminal": "windowsterminal",
+             "command prompt": "cmd", "task manager": "taskmgr", "paint": "mspaint", "obs": "obs64", "vlc": "vlc"}
+
+
+def called_so(what: str, found: list) -> list:
+    """The open windows the user could mean by "browser", "chrome", "notepad" or "youtube", front to back.
+    Only the program or the end of the title counts: a page about Chrome is not Chrome."""
+    low = what.lower().strip()
+    if low in ("browser", "web browser", "internet", "internet browser"):
+        return [w for w in found if w.program in _BROWSERS]
+    exact = [w for w in found if w.program in (_PROGRAMS.get(low, low), low.replace(" ", ""))]
+    if exact:
+        return exact
+    named = []
+    for w in found:
+        parts = [p.strip().lower() for p in re.split(r"\s[-–—|·]\s", w.title)]
+        if w.program in _BROWSERS:              # the page that is open in it: "YouTube - Google Chrome"
+            parts = parts[:-1]
+        if any(re.fullmatch(rf"(?:\(\d+\) )?{re.escape(low)}(?: \w+)?", p) for p in (parts if w.program in _BROWSERS else parts[-1:])):
+            named.append(w)
+    return sorted(named, key=lambda w: w.program in _BROWSERS)      # the app before a page with the same name
+
 
 _SHELL = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow",
           "XamlExplorerHostIslandWindow", "TopLevelWindowForOverflowXamlIsland"}
@@ -140,6 +184,17 @@ def _state(e, role) -> str:
 
 
 def elements(hwnd, limit=400) -> list:
+    """What is in a window. Empty when it closed or didn't answer."""
+    try:
+        return _elements(hwnd)
+    except Stopped:
+        raise
+    except Exception as e:
+        print(f"[Angel] Reading the window: {type(e).__name__}")
+        return []
+
+
+def _elements(hwnd, limit=400) -> list:
     """Things that can be clicked or typed into in a window, top to bottom."""
     auto = _automation()
     root = auto.ElementFromHandle(hwnd)
@@ -364,7 +419,7 @@ _EXTENDED = {33, 34, 35, 36, 37, 38, 39, 40, 45, 46, 91}
 def parse_keys(text: str):
     """'ctrl+shift+t' or 'control t' → key codes, or None."""
     text = text.lower().strip().replace(" plus ", "+")
-    text = re.sub(r"\b(arrow|key|keys)\b", "", text).strip()
+    text = re.sub(r"^the\b|\b(arrow|key|keys)\b", "", text).strip()
     parts = [p.strip() for p in (text.split("+") if "+" in text else [text]) if p.strip()]
     if len(parts) == 1 and parts[0] not in KEYS:
         parts = text.split()
@@ -455,6 +510,16 @@ _NUMBER = {"a": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
 _AMOUNT = {"a little": 2, "a bit": 2, "a lot": 15, "to the top": 60, "to the bottom": 60}
 
 
+_PIECE = (r"(?:poem|essay|story|letter|e-?mail|message|paragraphs?|sentences?|lines|words|song|script|summary|report|speech|review|"
+          r"tweet|caption|joke|note|code|article|notes)\b")
+_COMPOSE = {        # a request to make something up, not the text itself
+    "write": re.compile(r"(?:me|an?|some|the|about|my|something|anything|everything|your name)\b|(?:it|this|that)(?: (?:down|again|out|better)\b|$)"
+                        r"|down |(?:back )?to (?:my|him|her|them)\b|what (?:i|you|he|she)\b|like |(?:one )?more$|again$|better$"
+                        r"|(?:(?:one|two|three|four|five|\d+|short|long|funny|nice|little|love|birthday|happy birthday|python|html) )*" + _PIECE, re.I),
+    "type": re.compile(r"(?:out )?an? (?:[\w-]+ ){0,2}?" + _PIECE + r" (?:about|to|for|on|of|saying)\b", re.I),
+    "enter": re.compile(r"(?:the|my|your|it|an?|password)\b", re.I)}
+
+
 def _parse_step(text: str):
     t = re.sub(r"^(?:please|now|then|and|also|just)\s+", "", text.strip(" .,!?"), flags=re.I)
     t = re.sub(r"\s+(?:please|for me)$", "", t, flags=re.I)
@@ -467,6 +532,8 @@ def _parse_step(text: str):
             keys = parse_keys(what)
             if keys:
                 return {"do": "press", "keys": what.lower()}
+        if verb in ("select", "choose", "hit", "tap") and re.match(r"(?:me|us|for|between|an?|one|the (?:best|gym|road|bed|sack)|dance|wisely)\b", what, re.I):
+            return None                     # "choose a name for my cat"
         if what.lower() in ("here", "it", "this", "that"):
             what = ""
         if what or "click" in verb:
@@ -483,7 +550,7 @@ def _parse_step(text: str):
             return [{"do": "click", "what": into.group(2), "button": "left", "double": False},
                     {"do": "type", "text": into.group(1).strip("\"'")}]
         # "write a poem about cats" is a request for the AI, not text to type
-        if low.startswith("write") and re.match(r"(?:me|a|an|some|the|about|my)\b", text, re.I):
+        if text[:1] not in "\"'“" and _COMPOSE[low.split()[0]].match(text):
             return None
         return {"do": "type", "text": text.strip("\"'") if text[:1] in "\"'" else text}
     m = re.fullmatch(r"scroll(?:\s+(up|down|left|right))?(?:\s+(a little|a bit|a lot|to the top|to the bottom))?", low)
@@ -499,11 +566,17 @@ def _parse_step(text: str):
     if m:
         return [{"do": "press", "keys": "ctrl+f"}, {"do": "type", "text": m.group(1).strip("\"'")}]
     m = re.fullmatch(r"(?:switch|go back|change) to (?:the )?(.+?)(?: window| app)?", t, re.I)
-    if m and not re.search(r"\b(?:mode|theme|tab|settings?|page|language)\b|^(?:sleep|bed|work|what|the)\b", m.group(1), re.I):
+    if m and not re.search(r"\b(?:mode|theme|tab|settings?|page|language|song|track|topic|account|screen)\b"
+                             r"|^(?:sleep|bed|work|school|home|what|where|when|the|a|an|my|your|me|you|being|normal|something|someone|plan|headphones|speakers?|"
+                             r"english|hindi|spanish|french|german|tamil|telugu|urdu|punjabi|bengali|marathi|gujarati|luna|gemma)\b", m.group(1), re.I):
         return {"do": "switch", "what": m.group(1)}
-    m = re.fullmatch(r"(minimi[sz]e|maximi[sz]e|restore|close)(?: (?:the|this|that))?(?: window)?", low)
+    m = re.fullmatch(r"(minimi[sz]e|maximi[sz]e|restore|close)(?: (?:the|this|that|it))?(?: (?:window|one))?", low)
     if m and (low != "close"):
         return {"do": "window", "op": m.group(1)[:3]}
+    m = re.fullmatch(r"(?:close|quit|exit)(?: out of)? (?:the |my |this |that )?((?:[\w.+-]+ ?){1,4}?)(?: (?:window|app|application|program))?(?: now)?", low)
+    if m and not re.search(r"\b(?:pop-?ups?|dialogu?e?s?|menus?|tabs?|notifications?|messages?|banners?|ads?|box|panels?|sidebar|full ?screen|files?(?! explorer)|door|window|"
+                           r"eyes|mouth|your|to|enough|by|call|it|playing|job|deal|account)\b", m.group(1)):
+        return {"do": "close", "what": m.group(1).strip()}
     m = re.fullmatch(r"(?:go to|visit|open)\s+((?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/\S*)?)", low)
     if m:
         return {"do": "goto", "what": m.group(1)}
@@ -524,11 +597,15 @@ def parse(message: str):
     text = message.strip()
     text = re.sub(r"^(?:hey\s+)?angel[\s,]+", "", text, flags=re.I)
     text = re.sub(r"^(?:can|could|will|would) you\s+|^please\s+", "", text, flags=re.I)
-    pieces = re.split(r"(\s*,?\s+(?:and then|then|and)\s+|\s*,\s+(?=\w))", text)
+    pieces = re.split(r"(\s*[,.!?]?\s+(?:and then|then|and)\s+|\s*,\s+(?=\w))", text, flags=re.I)
     steps, i = [], 0
     while i < len(pieces):
         step = _parse_step(pieces[i])
+        if steps and steps[-1]["do"] == "type" and pieces[i - 1].strip() == ",":     # "type dear team, save this"
+            step = None
         if step is None:
+            if steps and steps[-1]["do"] == "type" and re.fullmatch(r"send(?: (?:it|this|that|the message))?[ .!]*", pieces[i], re.I):
+                return None                                # the AI finds the send button, and asks first
             if steps and steps[-1]["do"] == "type":        # "type salt and pepper"
                 steps[-1]["text"] += pieces[i - 1] + pieces[i]
                 i += 2
@@ -590,6 +667,8 @@ def parse_line(line: str, items: list, view=None):
     if verb == "open" and text:
         web = re.fullmatch(r"(?:https?://)?(?:[\w-]+\.)+[a-z]{2,}(?:/\S*)?", text, re.I)
         return {"do": "goto" if web else "open", "what": text}, None, ""
+    if verb == "close" and text:
+        return {"do": "close", "what": text}, None, ""
     if verb == "google" and text:
         return {"do": "google", "what": text}, None, ""
     if verb == "switch" and text:
@@ -609,6 +688,21 @@ _RISKY = re.compile(
     r"|buy|pay|purchase|order|checkout|check out|subscribe|donate|transfer|withdraw|bid|place order"
     r"|confirm|agree|accept|allow|authori[sz]e|grant|sign out|log ?out|deactivate|unsubscribe|block|report"
     r"|install|run anyway|shut ?down|restart|sign up|create account)\b", re.I)
+_RISKY_MORE = re.compile(
+    r"\bdon.?t save\b|\b(overwrite|replace|empty|clear (?:all|history|browsing|data)|log ?off|sign-out|log-out|end task|payment|proceed|book now|"
+    r"complete booking|unfriend|recycle bin|merge|upload|turn off|yes)\b"
+    r"|löschen|senden|bezahlen|supprimer|envoyer|payer|eliminar|borrar|enviar|pagar|comprar|удалить|отправить|купить|हटा|भेज|भुगतान|मिटा|खरीद|削除|送信|购买|删除|发送|حذف|إرسال", re.I)
+
+
+def closing_keys(codes) -> bool:
+    """ctrl+w, ctrl+f4, alt+f4, ctrl+shift+w, ctrl+q: they close a page or a window"""
+    return frozenset(codes) in {frozenset(k) for k in ((17, 87), (17, 115), (18, 115), (17, 16, 87), (17, 81), (17, 16, 81))}
+
+
+def risky(text: str) -> bool:
+    return bool(_RISKY.search(text) or _RISKY_MORE.search(text))
+
+
 _RISKY_KEYS = {(18, 115), (17, 46), (16, 46), (46,), (91, 82), (91, 88), (17, 13), (91, 76)}
 _TERMINAL = re.compile(r"powershell|command prompt|terminal|cmd\.exe|registry editor|^run$|administrator:", re.I)
 
@@ -617,11 +711,11 @@ def risk(step: dict, target=None, window_title="", asked="") -> str:
     """Why a step needs the user's yes first, or ''. `asked` is what the user said, or '' when the AI chose
     the step: text on a web page could trick the AI, so there the user always decides."""
     if step["do"] == "click" and target:
-        if _RISKY.search(target.name) and _plain(target.name) not in _plain(asked):
+        if risky(target.name) and not re.search(rf"(?<!\w){re.escape(_plain(target.name))}(?!\w)", _plain(asked)):
             return f"press \"{target.name}\""
     if step["do"] == "click_at":            # the AI's own words, and what Windows says is there
         there = target.name if target else ""
-        if _RISKY.search(step["what"]) or _RISKY.search(there):
+        if risky(step["what"]) or risky(there):
             return f"press \"{there or step['what']}\""
         if target is None and _TERMINAL.search(window_title):
             return f"click in \"{window_title[:50]}\""
@@ -629,6 +723,8 @@ def risk(step: dict, target=None, window_title="", asked="") -> str:
         return f"drag something in \"{window_title[:50]}\""
     if step["do"] == "press":
         codes = tuple(parse_keys(step["keys"]) or ())
+        if _TERMINAL.search(window_title) and set(codes) in ({17, 67}, {17, 86}, {17, 68}, {17, 90}):
+            return f"press {step['keys']} in \"{window_title[:50]}\""       # ctrl+c stops what runs there, ctrl+v can run commands
         if codes in _RISKY_KEYS and not asked:
             return f"press {step['keys']}"
         if codes == (13,) and not asked:
@@ -637,9 +733,17 @@ def risk(step: dict, target=None, window_title="", asked="") -> str:
         return f"type a command into \"{window_title[:50]}\""
     if step["do"] == "type" and "\n" in step["text"] and not asked:       # a new line can send a message
         return f"type that and press Enter in \"{window_title[:50]}\""
-    if step["do"] == "window" and step["op"] == "clo" and not asked:
-        return f"close \"{window_title[:50]}\""
     return ""
+
+
+_CLOSE = re.compile(r"(?:close|exit|quit)(?: window| app)?|schließen|fermer|cerrar|chiudi|fechar|закрыть|बंद करें|kapat|sluiten|zamknij|閉じる|닫기|关闭|關閉|إغلاق", re.I)
+
+
+def closes_window(name: str, at: tuple, rect: tuple) -> bool:
+    """Is this the X of the whole window? (A "Close" inside the page only closes a message.)"""
+    left, top, right, _ = rect
+    corner = right - 70 <= at[0] <= right + 8 and top - 8 <= at[1] <= top + 50
+    return corner and (not name.strip() or bool(_CLOSE.fullmatch(name.strip())) or "close" in name.lower())
 
 
 class Hands:
@@ -656,23 +760,80 @@ class Hands:
         self.point = point
         self.stopping = False
         self.hwnd = self.box = None      # the window and text box she is working in
+        self.seen, self.lost = None, ""
+        self.goal, self.closed, self.note = "", [], ""   # what the AI is working on, and the windows closed on the way
 
-    def begin(self):
+    def begin(self, goal=""):
         """Forget the last request."""
         self.stopping = False
+        user32.GetAsyncKeyState(0x1B)    # forget an Esc from before
+        self.hwnd = self.box = self.seen = None
+        self.lost = ""                   # an app or page that should have come to the front, but didn't
+        self.goal, self.closed, self.note = goal, [], ""
+
+    # ── Closing: one window per request, never the next one that comes to the front ──
+    def _may_close(self, w, asked="") -> bool:
+        """The user's own words are enough for one window. A second one, a terminal, or the AI's own idea needs a yes."""
+        if re.match(r"(?:(?:angel|please|can you)[, ]+)*(?:type|write|enter)\b", asked.strip(), re.I):
+            return self.confirm(f"close \"{w.title[:50]}\"")            # "close" may be part of the words to type
+        wished = asked or re.search(r"\b(?:close|quit|exit)\b", self.goal, re.I)
+        return bool(wished and not self.closed and not w.terminal and w.program not in _PRECIOUS) or self.confirm(f"close \"{w.title[:50]}\"")
+
+    def _is_open(self, hwnd) -> bool:
+        return any(o.hwnd == hwnd for o in windows())
+
+    def _notice_closed(self, w):
+        if not self._is_open(w.hwnd):
+            self.closed.append(w.title)
+            self.hwnd = self.box = None
+
+    def _close(self, w) -> str:
+        user32.PostMessageW(w.hwnd, 0x10, 0, 0)
+        self.closed.append(w.title)
         self.hwnd = self.box = None
+        for _ in range(25):
+            time.sleep(0.1)
+            if not self._is_open(w.hwnd):
+                return ""
+        return "It wants to know something before it closes, Daddy. Have a look."
+
+    def _close_named(self, what: str, asked="") -> str:
+        if re.match(r"(?:all|every|everything)\b", what.lower()):
+            return "I only close one window at a time, Daddy, so nothing gets lost. Which one?"
+        found = called_so(what, windows(self.own_pids()))
+        if not found:
+            return f"I don't see {what} open, Daddy, so I didn't close anything."
+        w = found[0]
+        if not self._may_close(w, asked):
+            return "Okay, I left it open, Daddy."
+        self.check()
+        low = what.lower()
+        if w.program in _BROWSERS and w.program not in (low, _PROGRAMS.get(low)) and "browser" not in low and "internet" not in low:
+            if not focus(w.hwnd):                       # only that page, not the whole browser
+                return "Another window is in the way, Daddy."
+            press(parse_keys("ctrl+w"))
+            self.closed.append(w.title)
+            return ""
+        problem = self._close(w)
+        if not problem and len(found) > 1:
+            self.note = f"I closed one, Daddy. There's another {what} window still open."
+        return problem
 
     def check(self):
-        if self.stopping or user32.GetAsyncKeyState(0x1B) & 0x8000:
+        if self.stopping or user32.GetAsyncKeyState(0x1B) & 0x8001:
             raise Stopped()
 
     def target(self):
-        found = windows(self.own_pids())
-        return found[0] if found else None
+        found, front = windows(self.own_pids()), user32.GetForegroundWindow()
+        return next((w for w in found if w.hwnd == front), None) or next(
+            (w for w in found if not user32.GetWindowLongW(w.hwnd, -20) & 8), found[0] if found else None)
 
     def look(self):
         """The window she would act on, and what is in it."""
         w = self.target()
+        if not w or w.hwnd != self.hwnd:
+            self.box = None
+        self.hwnd, self.seen, self.lost = (w.hwnd, (w.hwnd, tuple(w.rect)), "") if w else (None, None, "")
         return (w, elements(w.hwnd)) if w else (None, [])
 
     def do(self, step: dict, asked="", element=None) -> str:
@@ -680,19 +841,27 @@ class Hands:
         self.check()
         kind = step["do"]
         if kind in ("open", "goto", "google"):
-            self.hwnd = self.box = None
+            self.hwnd = self.box = self.seen = None
+            self.lost = ""
         if kind == "open":
             before = {w.hwnd for w in windows(self.own_pids())}
             front = self.target()
-            if not self.open_app(step["what"]):
-                return f"I couldn't find an app called {step['what']}, Daddy."
+            said = self.open_app(step["what"])
+            if not said or said.startswith("Couldn't"):
+                return said or f"I couldn't find an app called {step['what']}, Daddy."
             for _ in range(80):                     # wait for its window
                 self.check()
                 time.sleep(0.1)
                 now = self.target()
                 if now and (now.hwnd not in before or (front and now.hwnd != front.hwnd)):
                     time.sleep(0.6)
-                    break
+                    self.hwnd = now.hwnd
+                    return ""
+            now = self.target()
+            if now and called_so(step["what"], [now]):          # it was open and in front already
+                self.hwnd = now.hwnd
+            else:
+                self.lost = step["what"]                        # nothing may be typed or pressed now
             return ""
         if kind in ("goto", "google"):
             from urllib.parse import quote_plus
@@ -700,6 +869,14 @@ class Hands:
             self.open_url(f"https://www.google.com/search?q={quote_plus(what)}" if kind == "google"
                           else what if what.startswith("http") else f"https://{what}")
             time.sleep(2.0)
+            for _ in range(60):
+                self.check()
+                now = self.target()
+                if now and now.program in _BROWSERS:
+                    self.hwnd = now.hwnd
+                    return ""
+                time.sleep(0.1)
+            self.lost = "the browser"
             return ""
 
         if kind == "point":                 # only shows, never presses
@@ -710,23 +887,29 @@ class Hands:
             there = next((o for o in windows(self.own_pids()) if found and o.title == found.name), None)
             if not there:
                 return self.do({"do": "open", "what": step["what"]}, asked)
-            focus(there.hwnd)
+            if not focus(there.hwnd):
+                return "Windows didn't let me switch, Daddy, so I stopped there."
+            self.hwnd, self.box, self.seen, self.lost = there.hwnd, None, None, ""
             return ""
+
+        if kind == "close":
+            return self._close_named(step["what"], asked)
 
         w = self.target()
         if not w:
             return "There's no window open for me to use, Daddy."
+        if self.lost:
+            return f"{self.lost[:1].upper() + self.lost[1:]} didn't come to the front, Daddy, so I stopped there."
+        if self.seen and self.seen != (w.hwnd, tuple(w.rect)) and (element or kind in ("click_at", "drag")):
+            return "The window changed, so I need to look again."
         if self.hwnd and w.hwnd != self.hwnd and kind in ("type", "press"):
             # Another window came to the front since her last step: go back, or don't touch the keys
             w = next((o for o in windows(self.own_pids()) if o.hwnd == self.hwnd), None)
             if not w:
                 return "That window is gone, Daddy, so I stopped."
         if kind == "window":
-            why = risk(step, None, w.title, asked)
-            if why and not self.confirm(why):
-                return "Okay, I left it alone, Daddy."
             if step["op"] == "clo":
-                user32.PostMessageW(w.hwnd, 0x10, 0, 0)
+                return self._close(w) if self._may_close(w, asked) else "Okay, I left it alone, Daddy."
             else:
                 user32.ShowWindow(w.hwnd, {"min": 6, "max": 3, "res": 9}[step["op"]])
             return ""
@@ -739,24 +922,37 @@ class Hands:
             element = element or find(step["what"], elements(w.hwnd))
             if not element:
                 return f"I can't see \"{step['what']}\" in this window, Daddy."
-            why = risk(step, element, w.title, asked)
+            why = risk(step, element, w.label, asked)
             if why and not self.confirm(why):
                 return "Okay, I didn't press it, Daddy."
-            focus(w.hwnd)
+            if closes_window(element.name, element.center, w.rect) and not self._may_close(w, asked):
+                return "Okay, I left it open, Daddy."
+            if not focus(w.hwnd):                       # something else came to the front meanwhile
+                return "Another window is in the way, Daddy, so I didn't press it."
+            same = [e for e in elements(w.hwnd) if (e.name, e.role) == (element.name, element.role)]
+            if not same:
+                return "The page changed, so I need to look again."
+            x, y = element.center
+            element = min(same, key=lambda e: abs(e.center[0] - x) + abs(e.center[1] - y))
             self.glide(*element.center)
             self.check()
             click(step.get("button", "left"), step.get("double", False))
             time.sleep(0.35)
-            self.hwnd, self.box = w.hwnd, element if element.role == "text box" else None
+            front = self.target()
+            self.hwnd = front.hwnd if front and front.pid == w.pid else w.hwnd
+            self.box = element if element.role == "text box" and self.hwnd == w.hwnd else None
+            self._notice_closed(w)
             return ""
         if kind in ("click_at", "drag"):
             points = step["points"] if kind == "drag" else [step["at"]]
             if self.hwnd and w.hwnd != self.hwnd:
                 return "Another window came to the front, Daddy, so I stopped there."
             seen = name_at(*points[0]) if kind == "click_at" else None
-            why = risk(step, Element(seen[0], seen[1], (0, 0, 0, 0), seen[2]) if seen else None, w.title, asked)
+            why = risk(step, Element(seen[0], seen[1], (0, 0, 0, 0), seen[2]) if seen else None, w.label, asked)
             if why and not self.confirm(why):
                 return "Okay, I didn't do it, Daddy."
+            if kind == "click_at" and closes_window(seen[0] if seen else step["what"], points[0], w.rect) and not self._may_close(w, asked):
+                return "Okay, I left it open, Daddy."
             if not focus(w.hwnd):
                 return "Another window is in the way, Daddy."
             left, top, right, bottom = next((o.rect for o in windows(self.own_pids()) if o.hwnd == w.hwnd), w.rect)
@@ -772,6 +968,7 @@ class Hands:
                 time.sleep(0.35)
             self.hwnd = w.hwnd
             self.box = Element(seen[0], seen[1], (0, 0, 0, 0), True) if seen and seen[2] else None
+            self._notice_closed(w)
             return ""
         if kind == "scroll":
             focus(w.hwnd)
@@ -782,7 +979,7 @@ class Hands:
             scroll(step["dir"], int(step.get("amount", 6)))
             return ""
         if kind in ("type", "press"):
-            why = risk(step, None, w.title, asked)
+            why = risk(step, None, w.label, asked)
             if why and not self.confirm(why):
                 return "Okay, I didn't do it, Daddy."
             if not focus(w.hwnd):
@@ -791,7 +988,18 @@ class Hands:
                 codes = parse_keys(step["keys"])
                 if not codes:
                     return f"I don't know the key {step['keys']}, Daddy."
+                if closing_keys(codes) and not self._may_close(w, asked):
+                    return "Okay, I left it open, Daddy."
+                if not focus(w.hwnd):
+                    return "Another window is in the way, Daddy, so I didn't press any keys."
                 press(codes)
+                if 27 in codes:
+                    user32.GetAsyncKeyState(0x1B)       # her own Esc is not a stop
+                if closing_keys(codes):
+                    self.closed.append(w.title)
+                else:
+                    time.sleep(0.2)
+                    self._notice_closed(w)
                 self.hwnd, self.box = None, None         # keys can open or switch things
             else:
                 now = focused()

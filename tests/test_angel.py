@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["LUNA"] = os.environ["LUNA_EYES"] = "off"      # tests never ask the real Luna
 import angel  # noqa: E402
 import apps  # noqa: E402
+import languages
 import hands  # noqa: E402
 import luna  # noqa: E402
 
@@ -206,6 +207,7 @@ def test_ai_task_uses_ids_and_respects_no(engine, monkeypatch):
     did, answers = [], ["press #1\npress #9", "press #2\ntype \"never\"", 'done "x"']
 
     class Fake:
+        closed, note = [], ""
         stopping = False
         check = staticmethod(lambda: None)
         look = staticmethod(lambda: (hands.Window(1, "Form", 1, (0, 0, 9, 9)), items))
@@ -391,6 +393,7 @@ def test_never_claims_what_was_not_done(engine, monkeypatch):
     did, asked = [], []
 
     class Fake:
+        closed, note = [], ""
         check = staticmethod(lambda: None)
         look = staticmethod(lambda: (hands.Window(1, "Form", 1, (0, 0, 9, 9)), items))
 
@@ -526,11 +529,339 @@ def test_drag_lets_go_when_the_user_takes_the_mouse(monkeypatch):
 def test_pictures_only_leave_with_permission(engine, monkeypatch):
     brain = TwoBrains(engine)
     monkeypatch.setattr(hands, "picture", lambda w, i: "view")
-    engine._hands = types.SimpleNamespace(target=lambda: None)
+    engine._hands = types.SimpleNamespace(target=lambda: types.SimpleNamespace(hwnd=1), seen=(1, (0, 0, 9, 9)))
     monkeypatch.setattr(angel, "LUNA_EYES", False)
     assert engine._see([]) is None
     monkeypatch.setattr(angel, "LUNA_EYES", True)
     assert engine._see([]) == "view"
+    engine._hands.seen = (2, (0, 0, 9, 9))          # another window than the one in the list
+    assert engine._see([]) is None
+    engine._hands.seen = (1, (0, 0, 9, 9))
     brain.error = luna.LunaError("gone")
     engine._ask("s", "q")
     assert engine._see([]) is None                  # resting: nothing is even photographed
+
+
+# ── Every language ────────────────────────────────────────
+@pytest.mark.parametrize("said, ask", [
+    ("एंजल, यूट्यूब खोलो!", "यूट्यूब खोलो!"), ("हे एंजल, तुम कैसी हो?", "तुम कैसी हो?"), ("एंजल", ""), ("एंग्जल, सुनो", "सुनो"), ("यूट्यूब खोलो एंजल", "यूट्यूब खोलो"),
+    ("أنجل افتحي يوتيوب", "افتحي يوتيوب"), ("ஏன்ஜல் எப்படி இருக்கிறாய்?", "எப்படி இருக்கிறாய்?"), ("Энджел, открой Ютуб.", "открой Ютуб."),
+    ("エンジェル youtube を開いて", "youtube を開いて"), ("엔젤 유튜브 열어줘", "유튜브 열어줘"), ("Angel 打开YouTube", "打开YouTube"),
+    ("Ángel, ¿cómo estás?", "¿cómo estás?"), ("Angèle, comment vas-tu?", "comment vas-tu?"), ("Hola Angel, abre YouTube", "abre YouTube")])
+def test_her_name_in_every_alphabet(said, ask):
+    from ears import called
+    yes, rest = called(said)
+    assert yes and rest.lstrip("¿ ") == ask.lstrip("¿ ")
+
+
+@pytest.mark.parametrize("said", ["अंग्रेजी बोलो", "इंजन खराब है", "अंगूर लाओ", "अंजलि मेरी बहन है", "англия большая страна", "انگلش بولو", "जंगल में",
+                                  "엔진 소리", "エンジンがかからない", "are angels real", "naranjas y manzanas"])
+def test_words_that_only_sound_like_her_name(said):
+    from ears import called
+    assert called(said)[0] is False
+
+
+def test_yes_no_stop_in_every_language():
+    from angel import is_stop, yes_or_no
+    assert all(yes_or_no(w) is True for w in ("हाँ", "Sí!", "oui", "да", "はい", "yes please", "haan"))
+    assert all(yes_or_no(w) is False for w in ("नहीं", "no", "nein", "нет", "いいえ", "don't", "nahi"))
+    assert all(yes_or_no(w) is None for w in ("हाँ पर अभी नहीं", "sí pero no", "maybe", "open youtube"))
+    assert not languages.YES & languages.NO
+    assert is_stop("रुको!") and is_stop("stop") and is_stop("para") and not is_stop("stop the music later")
+
+
+def test_knows_english_from_other_languages():
+    for text in ("open youtube", "how are you", "close all these popups", "youtube", "what's on my screen", "make me a calculator"):
+        assert languages.english(text), text
+    for text in ("यूट्यूब खोलो", "youtube kholo", "abre youtube", "wie geht es dir", "aaj main thak gaya hoon", "打开YouTube"):
+        assert not languages.english(text), text
+
+
+def test_reads_the_brains_two_lines():
+    assert languages.understood('LANGUAGE: Hindi\nDO: open notepad and type "नमस्ते"') == ("Hindi", 'open notepad and type "नमस्ते"', "")
+    assert languages.understood("LANGUAGE: Spanish\nSAY: ¡Muy bien!\n¿Y tú?") == ("Spanish", "", "¡Muy bien!\n¿Y tú?")
+    assert languages.understood("TALK") == ("", "", "")
+
+
+def test_choosing_languages():
+    assert languages.wanted("Listen in Tamil and English.") == ["ta", "en"]
+    assert languages.wanted("listen in every language") == []
+    assert languages.wanted("I speak Hindi") == ["hi"]
+    assert languages.wanted("listen to me") is None and languages.wanted("I speak loudly") is None
+
+
+class PretendLuna:
+    def __init__(self, answers):
+        self.answers = answers
+
+    def ask(self, system, text, timeout=25, image=None):
+        for key, answer in self.answers.items():
+            if key in system:
+                return answer
+        raise RuntimeError("not expected")
+
+
+def speaking(engine, monkeypatch, answers):
+    said = []
+    monkeypatch.setattr(engine, "_speak", said.append)
+    monkeypatch.setattr(engine, "_learn_lines", lambda tongue: None)
+    monkeypatch.setattr(engine, "_luna", PretendLuna(answers), raising=False)
+    monkeypatch.setattr(engine, "_luna_ready", lambda: True)
+    monkeypatch.setattr(engine, "_client", object())
+    monkeypatch.setattr(engine, "_openai_mode", True, raising=False)
+    monkeypatch.setattr(engine, "_known_lines", {})
+    return said
+
+
+def test_order_in_hindi_is_done_and_answered_in_hindi(engine, monkeypatch):
+    said = speaking(engine, monkeypatch, {"NOT IN ENGLISH": "LANGUAGE: Hindi\nDO: open YouTube", "Translate what Angel": "यूट्यूब खोल रही हूँ, Daddy"})
+    done = []
+    monkeypatch.setattr(engine, "_handle_pc_command", lambda text: done.append(text) or "Opening YouTube for you, Daddy~")
+    engine._process("यूट्यूब खोलो")
+    assert done == ["open YouTube"] and said == ["यूट्यूब खोल रही हूँ, Daddy"] and engine._tongue == "Hindi"
+
+
+def test_talk_in_hindi_is_answered_in_one_go(engine, monkeypatch):
+    said = speaking(engine, monkeypatch, {"NOT IN ENGLISH": "LANGUAGE: Hindi\nSAY: मैं अच्छी हूँ! [gesture:nod]"})
+    engine._process("तुम कैसी हो?")
+    assert said == ["मैं अच्छी हूँ!"] and engine._history[-1]["content"].startswith("मैं")
+    assert engine._local("On it!", wait=False) == ""          # not learned yet: better silent than late
+    engine._known_lines = {"Hindi": {"On it!": "अभी करती हूँ!"}}
+    assert engine._local("[gesture:nod] On it!", wait=False) == "[gesture:nod] अभी करती हूँ!"
+
+
+def test_saving_a_setting_keeps_the_others(tmp_path, monkeypatch):
+    import angel
+    monkeypatch.setattr(angel, "BASE_DIR", str(tmp_path))
+    monkeypatch.setenv("SPEECH_LANGUAGE", "auto")
+    (tmp_path / ".env").write_bytes(b"LUNA=on\r\nSPEECH_LANGUAGE=en\r\n# note\r\n")
+    angel.save_setting("SPEECH_LANGUAGE", "ta,en")
+    assert (tmp_path / ".env").read_bytes() == b"LUNA=on\r\n# note\r\nSPEECH_LANGUAGE=ta,en\r\n"
+
+
+# ── Closing windows ───────────────────────────────────────
+@pytest.fixture
+def desk(monkeypatch):
+    """A pretend desktop: a browser in front, a terminal and Notepad behind it."""
+    programs = {1: "chrome", 2: "windowsterminal", 3: "notepad", 4: "chrome"}
+    monkeypatch.setattr(hands.Window, "program", property(lambda w: programs[w.pid]))
+    open_ = [hands.Window(1, "YouTube - Google Chrome", 1, (0, 0, 900, 700)), hands.Window(2, "working on it", 2, (0, 0, 900, 700)),
+             hands.Window(3, "notes - Notepad", 3, (0, 0, 900, 700))]
+    monkeypatch.setattr(hands, "windows", lambda skip=(): list(open_))
+    monkeypatch.setattr(hands, "focus", lambda hwnd: True)
+    monkeypatch.setattr(hands, "elements", lambda hwnd: [hands.Element("Close", "button", (860, 5, 890, 30))])
+    monkeypatch.setattr(hands.time, "sleep", lambda s: None)
+
+    def front_closes(*_):
+        open_.pop(0)
+    monkeypatch.setattr(hands, "click", front_closes)
+    monkeypatch.setattr(hands, "press", front_closes)
+    monkeypatch.setattr(hands.user32, "PostMessageW", lambda hwnd, *_: open_.remove(next(w for w in open_ if w.hwnd == hwnd)), raising=False)
+    asked = []
+    h = hands.Hands(lambda x, y: None, lambda q: asked.append(q) or False, None, None, lambda: ())
+    monkeypatch.setattr(h, "check", lambda: None)
+    return types.SimpleNamespace(h=h, open=open_, asked=asked)
+
+
+@pytestmark_hands
+def test_close_the_browser_closes_only_the_browser(desk):
+    desk.h.begin("close the browser")
+    step = hands.parse("close the browser")[0]
+    assert desk.h.do(step, asked="close the browser") == ""
+    assert [w.hwnd for w in desk.open] == [2, 3] and not desk.asked
+    assert "don't see browser open" in desk.h.do(step, asked="close the browser")       # again: nothing else is touched
+    assert [w.hwnd for w in desk.open] == [2, 3]
+
+
+@pytestmark_hands
+def test_the_ai_cannot_press_x_on_window_after_window(desk):
+    x = hands.Element("Close", "button", (860, 5, 890, 30))
+    press_x = {"do": "click", "what": "Close", "button": "left", "double": False}
+    desk.h.begin("close the browser")
+    assert desk.h.do(press_x, element=x) == "" and desk.h.closed == ["YouTube - Google Chrome"]
+    assert desk.h.do(press_x, element=x) == "Okay, I left it open, Daddy."             # the terminal: asked, not closed
+    assert desk.h.do({"do": "press", "keys": "alt+f4"}).startswith("Okay, I") and desk.h.do({"do": "press", "keys": "ctrl+w"}).startswith("Okay, I")
+    assert [w.hwnd for w in desk.open] == [2, 3] and len(desk.asked) == 3
+
+
+@pytestmark_hands
+def test_the_ai_asks_before_closing_what_nobody_mentioned(desk):
+    desk.h.begin("open spotify")
+    assert desk.h.do({"do": "close", "what": "notepad"}).startswith("Okay, I") and len(desk.open) == 3
+    desk.h.begin("close this")                                                          # a terminal in front always asks
+    desk.open.pop(0)
+    assert desk.h.do({"do": "window", "op": "clo"}, asked="close this").startswith("Okay, I") and len(desk.open) == 2
+
+
+@pytestmark_hands
+def test_which_window_is_meant(desk):
+    names = lambda what: [w.hwnd for w in hands.called_so(what, desk.open)]
+    assert names("browser") == names("chrome") == names("youtube") == [1] and names("notepad") == [3] and names("terminal") == [2]
+    assert names("spotify") == [] and names("notes") == []
+    desk.h.begin("close all windows")
+    assert "one window at a time" in desk.h.do(hands.parse("close all windows")[0], asked="close all windows") and len(desk.open) == 3
+
+
+@pytestmark_hands
+@pytest.mark.parametrize("message", ["close the popup", "close your eyes", "I am close to finishing", "exit full screen", "close"])
+def test_not_a_close_command(message):
+    assert hands.parse(message) is None
+
+
+# ── Never the wrong window ────────────────────────────────
+@pytest.mark.parametrize("said", ["stop", "stop stop", "please stop", "stop now", "stop that", "no stop", "hey stop", "cancel that", "Angel, stop it!", "okay stop"])
+def test_stop_in_many_wordings(said):
+    assert angel.is_stop(said)
+
+
+@pytest.mark.parametrize("said", ["stop the music", "stop by the shop", "wait for me at home", "don't stop", "cancel my order"])
+def test_not_stop(said):
+    assert not angel.is_stop(said)
+
+
+@pytestmark_hands
+def test_types_nothing_when_the_app_does_not_open(desk, monkeypatch):
+    typed = []
+    monkeypatch.setattr(hands, "type_text", lambda text, check: typed.append(text))
+    monkeypatch.setattr(hands, "focused", lambda: None)
+    for answer in ("Couldn't open excel, Daddy: error", "Opening excel for you, Daddy~"):       # failed, or never came to the front
+        desk.h.begin()
+        desk.h.open_app = lambda name: answer
+        for step in hands.parse("open excel and type hello"):
+            said = desk.h.do(step, asked="open excel and type hello")
+            if said:                                # _use_hands stops at the first problem
+                break
+        assert said and not typed
+
+
+@pytestmark_hands
+def test_looks_again_when_another_window_came(desk):
+    save = hands.Element("Close", "button", (400, 300, 440, 320))
+    desk.h.begin("save the form")
+    desk.h.look()
+    desk.open.reverse()                                      # something else is in front now
+    assert "look again" in desk.h.do({"do": "click", "what": "Close", "button": "left", "double": False}, element=save)
+    assert len(desk.open) == 3
+
+
+@pytestmark_hands
+def test_more_things_need_a_yes():
+    click = {"do": "click", "what": "x"}
+    for name in ("Don't Save", "Overwrite", "Empty Recycle Bin", "Clear browsing data", "Log off", "Proceed to payment", "Löschen", "हटाएं", "भेजें", "削除"):
+        assert hands.risk(click, names((name, "button"))[0]), name
+    assert hands.risk(click, names(("Post", "button"))[0], asked="click posts") and not hands.risk(click, names(("Post", "button"))[0], asked="click post")
+    assert hands.risk({"do": "press", "keys": "ctrl+c"}, window_title="Windows PowerShell", asked="copy that")
+    assert hands.closing_keys(hands.parse_keys("ctrl+shift+w")) and not hands.closing_keys(hands.parse_keys("ctrl+s"))
+
+
+@pytestmark_hands
+def test_dictated_text_stays_text():
+    assert hands.parse("type dear team, save this, undo that") == [{"do": "type", "text": "dear team, save this, undo that"}]
+    assert [s["do"] for s in hands.parse("type hello and press enter")] == ["type", "press"]
+
+
+def test_a_laugh_is_not_a_yes():
+    assert all(angel.yes_or_no(w) is None for w in ("Ha!", "Oo", "Da", "Haha"))
+
+
+def test_ears_move_to_the_processor_when_the_graphics_card_is_full(monkeypatch):
+    import ears
+    w = ears.Writer.__new__(ears.Writer)
+    loaded = []
+
+    class Full:
+        def transcribe(self, *a, **k):
+            raise RuntimeError("CUDA failed with error out of memory")
+
+    class Fine:
+        def transcribe(self, *a, **k):
+            return [], "info"
+    w.model = Full()
+    monkeypatch.setattr(ears.Writer, "_load", staticmethod(lambda *a: loaded.append(a) or Fine()))
+    assert w._words([0], None) == ("", "info") and loaded == [("small", "cpu", "int8")]
+    w._words([0], None)
+    assert len(loaded) == 1
+
+
+def test_only_one_angel(monkeypatch, capsys):
+    import socket
+    first = socket.socket()
+    first.bind(("127.0.0.1", 0))
+    monkeypatch.setattr(angel, "HERE_PORT", first.getsockname()[1])
+    monkeypatch.setattr(angel, "AngelEngine", lambda: pytest.fail("a second Angel started"))
+    monkeypatch.setattr(angel.time, "sleep", lambda s: None)
+    angel.main()
+    assert "already here" in capsys.readouterr().out
+    first.close()
+
+
+# ── Understood the right way ──────────────────────────────
+@pytest.mark.parametrize("said, want", [
+    ("haan?", None), ("हाँ?", None), ("okay no", None), ("yes wait", None), ("yeah right", None),
+    ("yes yes", True), ("Yes, go ahead.", True), ("no, no, no!", False), ("don't send it", False), ("not yet", False), ("no don't", False)])
+def test_answers_to_a_question(said, want):
+    assert angel.yes_or_no(said) is want
+
+
+def test_calling_her_is_not_a_yes(engine):
+    engine._answer = "waiting"
+    engine._locked = lambda: False
+    engine.heard("Okay, Angel.", False, angel.time.time())
+    assert engine._answer == "waiting"
+    engine.heard("Yes, Angel.", False, angel.time.time())
+    assert engine._answer == "yes"
+
+
+def shorter(text):
+    return angel.TAIL_RE.sub(r"\1", angel.LEAD_RE.sub("", text))
+
+
+@pytestmark_hands
+@pytest.mark.parametrize("said", ["Close the browser, please.", "Okay, close the browser.", "close the browser now", "I want you to close the browser"])
+def test_polite_words_change_nothing(said):
+    assert hands.parse(shorter(said)) == [{"do": "close", "what": "browser"}]
+
+
+@pytestmark_hands
+@pytest.mark.parametrize("said", ["write something nice", "write three sentences about dogs", "enter the room", "type a letter to my boss",
+                                  "choose one", "choose a name for my cat", "hit me with a joke", "go back to english", "type hi mom and send it"])
+def test_not_typed_or_clicked(said):
+    assert hands.parse(said) is None
+
+
+@pytestmark_hands
+def test_full_stops_from_speech():
+    assert hands.parse("Type hello. Then press enter.") == [{"do": "type", "text": "hello"}, {"do": "press", "keys": "enter"}]
+    assert hands.parse("write happy birthday mom") == [{"do": "type", "text": "happy birthday mom"}]
+
+
+def test_microphone_is_not_the_speaker():
+    assert angel.parse_pc_command("mute") and angel.parse_pc_command("mute the sound")
+    assert not angel.parse_pc_command("mute my microphone") and not angel.parse_pc_command("continue")
+
+
+def test_writing_about_an_app_is_not_making_one():
+    assert not angel.MAKE_RE.match("write me a story about a clock") and not angel.MAKE_RE.match("create a calendar event for tomorrow")
+    assert angel.MAKE_RE.match("make me a to-do list") and angel.MAKE_RE.match("write code for a calculator")
+
+
+@pytest.mark.parametrize("said, seconds, label", [
+    ("remind me in 1 hour and 30 minutes to sleep", 5400, "sleep"), ("remind me in half an hour to eat", 1800, "eat"),
+    ("can you remind me to call mom in ten minutes", 600, "call mom"), ("don't remind me in 5 minutes", None, None), ("remind me tomorrow to eat", None, None)])
+def test_reminder_wordings(engine, said, seconds, label):
+    assert engine._reminders.parse_reminder(said) == (seconds, label)
+
+
+def test_reminder_at_a_clock_time(engine):
+    r, now = engine._reminders, angel.datetime.datetime(2026, 1, 5, 14, 0)
+    assert r._until(5, 0, "p", now) == 3 * 3600 and r._until(5, 0, "a", now) == 15 * 3600
+    assert r._until(5, 30, "", now) == 3.5 * 3600 and r._until(1, 0, "", now) == 11 * 3600 and r._until(12, 0, "p", now) == 22 * 3600
+    seconds, label = r.parse_reminder("remind me at 5:30 pm to call mom")
+    assert 0 < seconds <= 86400 and label == "call mom"
+
+
+@pytest.mark.parametrize("said, yes", [("Pause the music, Angel.", True), ("Angel are you there?", True), ("I love you, Angel.", True), ("What is a right angle?", False),
+                                       ("Hi Anjali, please send me the file", False), ("So Angela said she would delete the file", False), ("Hey Daniel", False)])
+def test_who_is_being_called(said, yes):
+    from ears import called
+    assert called(said)[0] is yes

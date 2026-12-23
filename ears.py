@@ -11,10 +11,14 @@ import difflib
 import os
 import queue
 import re
+import subprocess
 import threading
 import time
+import unicodedata
 
 import numpy as np
+
+import languages
 
 RATE = 16000
 CHUNK = 512                 # 32 ms, the size Silero expects
@@ -24,41 +28,54 @@ PAUSE = 9                   # quiet chunks (0.3 s) before transcribing early
 END = 20                    # quiet chunks (0.65 s) that end a sentence
 LONGEST = int(20 * RATE / CHUNK)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-LANGUAGE = os.getenv("SPEECH_LANGUAGE", "en") or None
 
 # ── Her name ──────────────────────────────────────────────
-_CALL = r"(?:hey+|hay|hi+|hello|hei|ok(?:ay)?|yo+|oi|oh|ay+|eh|a|wake up|listen|excuse me|please|so|and|um+|uh+)"
-_NAME = (r"(?:angels?|angles?|angela|angelo|ange|angie|an[gj][aeiu]l|anjali|en[gj][aeiu]l|engels?|anjo|aangel|"
+_CALL = (r"(?:hey+|hay|hi+|hello|hei|ok(?:ay)?|yo+|oi|oh|ay+|eh|a|wake up|listen|excuse me|please|so|and|um+|uh+|"
+         r"hola|oye|salut|bonjour|coucou|hallo|ciao|ehi|ola|merhaba|selam|halo|hai|chao|czesc|ahoj|hej|arre|suno|namaste)")
+_NAME = (r"(?:angels?|angles?|angela|angelo|ange|angie|an[gj][aeiu]l|en[gj][aeiu]l|engels?|anjo|aangel|"
          r"injel|unjel|ainjel|angell|ankle|a angel|an gel|and gel|in gel)")
-_SURE = r"(?:angels?|angles?|anjel|enjel|engels?|angell|aangel)"
-_START = re.compile(rf"^(?:(?:{_CALL}[\s,.!]+)+{_NAME}|{_SURE}(?=[\s,.!?]|$))\b[\s,.!?:;-]*(?:{_SURE}\b[\s,.!?]*)?", re.I)
+_SOFT = r"(?:so|and|a|oh|eh|um+|uh+|please)"       # these also start ordinary sentences: "So Angela said ..."
+_SURE = r"(?:angels?|angele|angles?|anjel|enjel|engels?|angell|aangel)"
+_START = re.compile(rf"^(?!(?:{_SOFT}[\s,.!]+)+(?!angel\b){_NAME}\b)(?:(?:{_CALL}[\s,.!]+)+{_NAME}|{_SURE}(?=[\s,.!?]|$))\b[\s,.!?:;-]*(?:{_SURE}\b[\s,.!?]*)?", re.I)
 _FINISH = re.compile(rf"[\s,]+(?:{_CALL}[\s,]+)?{_SURE}[\s.!?]*$", re.I)
-_NOT_ME = re.compile(r"^angels?\s+(?:is|are|was|were|has|investors?|numbers?|cake|falls)\b|^angles?\s+(?!\W)(?:of|is|are|between)\b", re.I)
+_NOT_ME = re.compile(r"^angels?\s+(?:(?:is|are|was|were|has)\b(?!\s+(?:you|it|this|that|there|i)\b)|(?:investors?|numbers?|cake|falls|food|dust|eyes|wings)\b)|^angles?\s+(?!\W)(?:of|is|are|between)\b", re.I)
 _FIRST_WORDS = re.compile(rf"^{_CALL}[\s,.!]+([a-z']+)[\s,.!?]*", re.I)
 
 
 def called(text: str):
     """(was she called?, what was asked). "Hey angle, open notepad" -> (True, "open notepad")."""
-    text = text.strip()
+    text = unicodedata.normalize("NFC", text.strip())
+    if languages.foreign(text):
+        return languages.called(text)
+    said, text = text, languages.flat(text)     # Ángel, Angèle: same length, so the accents of the rest can stay
+    if len(said) != len(text):
+        said = text
     if _NOT_ME.match(text):
-        return False, text
+        return False, said
     m = _START.match(text)
     if m:
-        return True, text[m.end():].strip()
+        return True, said[m.end():].strip()
     m = _FIRST_WORDS.match(text)            # "hey enjil", "hey anchel"
     if m and m.group(0).lower().startswith(("hey", "hay", "hei", "ok")):
-        if difflib.SequenceMatcher(None, m.group(1).lower(), "angel").ratio() >= 0.72:
-            return True, text[m.end():].strip()
+        if m.group(1)[0].lower() in "aeiou" and difflib.SequenceMatcher(None, m.group(1).lower(), "angel").ratio() >= 0.72:
+            return True, said[m.end():].strip()
     m = _FINISH.search(text)
+    if m and re.match(r"\s*,", m.group(0)) and "angel" in m.group(0).lower() and "angels" not in m.group(0).lower():
+        return True, said[:m.start()].strip(" ,")          # "Pause the music, Angel."
+    if m and re.search(r"(?:^|\s)(?:an?|the|my|your|this|that|right|best|good|about|in|of|charlie's)$", text[:m.start()], re.I):
+        return False, said                                  # "What is a right angle?"
+    if m and len(text.split()) > 2 and not languages.english(text[:m.start()]):
+        return True, said[:m.start()].strip(" ,")
     if m and len(text.split()) > 2 and re.match(
             r"(?:open|close|click|type|press|scroll|play|stop|search|go|show|tell|what|who|how|why|when|where|can|could|will|"
             r"please|turn|set|remind|good|thank|hello|hi|hey|come|are|do|is|help|find|write|read|make|sing|dance|wave)\b", text, re.I):
-        return True, text[:m.start()].strip(" ,")
-    return False, text
+        return True, said[:m.start()].strip(" ,")
+    return False, said
 
 
 # What Whisper writes when there was only noise
 _NOTHING = re.compile(r"(?:thanks?(?: you)?(?: (?:so|very) much)?(?: for watching)?|bye(?:[- ]bye)?|you|so|oh|uh|um|hmm+|mm+|the|i|"
+                      r"ご視聴ありがとうございました|продолжение следует|подписывайтесь.*|شكرا للمشاهدة|.*amara\.org.*|untertitel.*|sous-titr.*|字幕.*|感谢观看|"
                       r"please subscribe|subtitles? by .*|\W*|\[.*\]|\(.*\))[\s.!?]*", re.I)
 
 
@@ -123,19 +140,25 @@ class Sentences:
 
 
 class Writer:
-    """Whisper: sound in, words out."""
-    HINT = "Hey Angel, open Notepad. Angel, click sign in. Scroll down, Angel."
+    """Whisper: sound in, words out, in any language."""
+    TURBO = "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
 
     def __init__(self):
+        self.listen_in(os.getenv("SPEECH_LANGUAGE", "auto"))
         wish, model = os.getenv("WHISPER_DEVICE", "auto"), os.getenv("WHISPER_MODEL")
         self.lock = threading.Lock()
         tries = []
         if wish in ("auto", "cuda") and self._graphics_files():
-            tries.append((model or "small", "cuda", "int8_float16"))        # 0.2 s a sentence
+            if model or self.languages != ["en"] and self._graphics_memory() > 5500:
+                tries.append((model or self.TURBO, "cuda", "int8_float16"))     # 0.5 s a sentence, and much better outside English
+            if not model:
+                tries.append(("small", "cuda", "int8_float16"))                 # 0.2 s
         tries.append((model or "base", "cpu", "int8"))                      # 0.8 s a sentence
         for name, device, kind in tries:
             try:
+                self.model = None           # give back the memory of the last try
                 self.model = self._load(name, device, kind)
+                self.device = device
                 self(np.random.default_rng(0).normal(0, 0.01, RATE).astype(np.float32))     # the first run is slow
                 print(f"[Angel] Ears ready ({name}, {'graphics card' if device == 'cuda' else 'processor'}).")
                 return
@@ -157,6 +180,18 @@ class Writer:
         return False
 
     @staticmethod
+    def _graphics_memory() -> int:
+        try:
+            return int(subprocess.run(["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"], capture_output=True, text=True,
+                                      timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.split()[0])
+        except Exception:
+            return 0
+
+    def listen_in(self, wish: str):
+        """'auto', 'en', or the languages to choose from: 'ta,en'."""
+        self.languages = [w for w in re.split(r"[\s,]+", wish.lower()) if w and w != "auto"]
+
+    @staticmethod
     def _load(name, device, kind):
         from faster_whisper import WhisperModel
         threads = max(2, min(8, (os.cpu_count() or 4) // 2))
@@ -165,8 +200,24 @@ class Writer:
         except Exception as e:
             if "cuda" in str(e).lower() or "cublas" in str(e).lower():
                 raise
-        print("[Angel] Downloading my ears (150 to 460 MB, only once)...")
+        print("[Angel] Downloading my ears (up to 1.6 GB, only once)...")
         return WhisperModel(name, device=device, compute_type=kind, cpu_threads=threads)
+
+    def _words(self, sound, language):
+        try:
+            return self._words_once(sound, language)
+        except RuntimeError as e:
+            if not re.search(r"cuda|cublas|out of memory", str(e), re.I):
+                raise
+            print("[Angel] The graphics card is full. Listening with the processor for now.")
+            self.model = None
+            self.model, self.device = self._load("small", "cpu", "int8"), "cpu"
+            return self._words_once(sound, language)
+
+    def _words_once(self, sound, language):
+        parts, info = self.model.transcribe(sound, language=language, beam_size=2, temperature=0.0,
+                                            condition_on_previous_text=False, without_timestamps=True)
+        return " ".join(p.text.strip() for p in parts if p.no_speech_prob < 0.85 and p.avg_logprob > -1.4), info
 
     def __call__(self, sound) -> str:
         if len(sound) < RATE * 0.25:
@@ -175,9 +226,14 @@ class Writer:
         sound = np.clip(sound * min(0.7 / peak, 80.0), -1, 1).astype(np.float32)
         sound = np.concatenate([sound, np.zeros(RATE // 4, np.float32)])
         with self.lock:
-            parts, _ = self.model.transcribe(sound, language=LANGUAGE, beam_size=2, temperature=0.0, initial_prompt=self.HINT,
-                                             condition_on_previous_text=False, without_timestamps=True)
-            words = " ".join(p.text.strip() for p in parts if p.no_speech_prob < 0.85 and p.avg_logprob > -1.4)
+            only = self.languages[0] if len(self.languages) == 1 else None
+            words, info = self._words(sound, only)
+            if len(self.languages) > 1 and info.language_probability < (0.9 if info.language in self.languages else 0.95):
+                # Not sure: take the best of the languages the user chose. English is always one of them, so it has to be clear.
+                chances = dict(info.all_language_probs or [])
+                best = max((code for code in self.languages if code != "en"), key=lambda code: chances.get(code, 0))
+                if best != info.language:
+                    words, info = self._words(sound, best)
         words = re.sub(r"\s+", " ", words).strip()
         return "" if _NOTHING.fullmatch(words) else words
 
@@ -213,16 +269,20 @@ class Ears:
 
     def _listening(self):
         import sounddevice as sd
-        told = False
+        told, failed = False, 0
         while True:
             try:
                 with sd.InputStream(samplerate=RATE, channels=1, dtype="float32", blocksize=CHUNK, callback=self._callback):
-                    self.ready.set()
-                    told = False
                     self._follow(Sentences())
             except Exception as e:
                 print(f"[Angel] Microphone: {str(e)[:120]}")
-                if not told and not self.ready.is_set():
+                if self.hearing:
+                    self.sign(False)
+                failed = 1 if self.ready.is_set() else failed + 1       # it worked until now
+                if self.ready.is_set():
+                    told = False
+                self.ready.clear()
+                if failed >= 3 and not told:                            # a short sleep or a new headset is no problem
                     told = True
                     self.trouble("I can't find a microphone, Daddy. Is one plugged in and allowed in Windows settings?")
             time.sleep(2)
@@ -239,6 +299,7 @@ class Ears:
                 chunk = self._sound.get(timeout=3)
             except queue.Empty:
                 raise RuntimeError("no sound is arriving")
+            self.ready.set()                            # sound really arrives
             silent = silent + 1 if not chunk.any() else 0
             if silent == int(20 * RATE / CHUNK):
                 print("[Angel] The microphone sends only silence. Is it muted?")

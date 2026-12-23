@@ -46,7 +46,15 @@ function createWindow() {
 
   // Her picture crashed: leave with an error, and angel.py brings her back
   win.webContents.on('render-process-gone', (_e, d) => { note(`picture stopped: ${d.reason}`); app.exit(1); });
-  win.on('close', () => note(leaving ? 'closed from her menu' : 'window was closed (Alt+F4 or another program)'));
+  // Alt+F4 meant for another program must not close her: that is only in her menu
+  let shutdown = false;
+  win.on('session-end', () => { shutdown = true; });
+  win.on('close', e => {
+    if (leaving || shutdown) return note(leaving ? 'closed from her menu' : 'Windows is shutting down');
+    e.preventDefault();
+    note('stayed open (Alt+F4 or another program)');
+    win.blur();
+  });
 
   const timer = setInterval(() => {
     if (!win) return;
@@ -62,6 +70,7 @@ ipcMain.on('working', (_e, on) => { working = on; if (on) { setIgnore(true); win
 ipcMain.on('focus-overlay', () => win?.focus());
 ipcMain.on('blur-overlay', () => win?.blur());
 ipcMain.on('close-overlay', () => { leaving = true; app.quit(); });
+app.on('before-quit', () => { leaving = true; });
 ipcMain.handle('place', place);
 
 app.whenReady().then(() => {

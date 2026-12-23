@@ -1,0 +1,179 @@
+"""
+Every language. Angel hears and answers in the language she is spoken to, but her commands are English:
+the brain turns a request into English first, and her fixed lines back into the user's language.
+"""
+
+import re
+import unicodedata
+
+from anyascii import anyascii
+
+# ── Her name in other alphabets ───────────────────────────
+# Written with Latin letters: एंजल emjl, اینجل ynjl, ஏஞ்சல் encl, Энджел endzhel, エンジェル enjieru, 엔젤 enjel
+_NAME = re.compile(r"'?[aeiouy]{0,4}(?:[nm]g?y?(?:d?zh|tz|j|c|ch|sh)[aeiouy']*|n'?ge?|gge)l[aeiouy]{0,2}(?:ji)?")
+_NOT_NAME = re.compile(r"[ae]m?n?j[a]?l[iy]+")     # अंजलि, the name Anjali
+_NAME_CJK = re.compile(r"^(?:[^\w]*(?:嘿|嗨|你好|喂|ねえ|ねぇ|ハイ|ヘイ|おい|야|헤이)[\s,，、。!！]*)?"
+                       r"(?:エンジェル|エンゼル|アンジェル|アンヘル|안젤|엔젤|앤젤|에인절|安吉[尔爾]|安[琪其]儿?[尔爾兒]?|天使)(?:さん|ちゃん|아|야)?[\s,，、。!！?？]*")
+
+
+def foreign(text: str) -> bool:
+    """Is it written in another alphabet?"""
+    letters = [c for c in text if c.isalpha()]
+    return bool(letters) and sum(ord(c) > 0x24F for c in letters) * 3 > len(letters)
+
+
+def called(text: str):
+    """(was she called?, the rest) for text in another alphabet: her name among the first three words, or the last."""
+    m = _NAME_CJK.match(text)
+    if m:
+        return True, text[m.end():].strip()
+    words = text.split()
+    for i in [*range(min(3, len(words))), len(words) - 1] if words else []:
+        sound = re.sub(r"[^a-z']", "", anyascii(words[i]).lower())
+        if _NAME.fullmatch(sound) and not _NOT_NAME.fullmatch(sound):
+            rest = words[i + 1:] if i < 3 and words[i + 1:] else words[:i]
+            if not words[i + 1:] and len(words) < 3:
+                rest = []                       # "हे एंजल" is only her name
+            return True, " ".join(rest).strip()
+    return False, text
+
+
+def flat(text: str) -> str:
+    """'Ángel, ¿cómo estás?' -> 'Angel, ¿como estas?', so her name is found with accents too."""
+    return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
+
+
+# ── Yes, no and stop never wait for the brain, and never depend on a guess ──
+def _words(text):
+    return frozenset(w.strip() for w in text.split("|"))
+
+
+YES = _words("हाँ|हां|जी हाँ|जी हां|हाँ करो|ठीक है|कर दो|haan|haan ji|theek hai|kar do|ہاں|جی ہاں|ٹھیک ہے|হ্যাঁ|ঠিক আছে|ஆம்|ஆமா|சரி|అవును|సరే|"
+             "होय|ठीक आहे|હા|ઠીક છે|ಹೌದು|ಸರಿ|അതെ|ശരി|ਹਾਂ|ਹਾਂ ਜੀ|sí|si|claro|dale|vale|hazlo|oui|d'accord|vas y|ja|klar|mach das|sì|certo|va bene|sim|pode|"
+             "да|давай|хорошо|так|evet|tamam|نعم|أجل|ايوه|بله|آره|ya|iya|boleh|có|được|vâng|はい|うん|いいよ|お願い|네|응|예|그래|是|是的|好|好的|可以|tak|dobrze|"
+             "ναι|כן|ใช่|ได้|igen|ano|joo|kyllä|ndiyo|opo")
+NO = _words("नहीं|नही|मत करो|रहने दो|nahi|nahin|nahi nahi|mat karo|rehne do|نہیں|مت کرو|না|இல்லை|வேண்டாம்|లేదు|వద్దు|नाही|नको|ના|નહીં|ಇಲ್ಲ|ಬೇಡ|ഇല്ല|വേണ്ട|ਨਹੀਂ|"
+            "no|non|nein|não|nao|нет|не надо|ні|hayır|لا|نه|tidak|jangan|không|đừng|いいえ|いや|だめ|ダメ|やめて|아니|아니요|하지 마|不|不要|不行|nie|nee|nej|"
+            "όχι|לא|ไม่|nem|ne|ei|nu|hapana|hindi")
+STOP = _words("रुको|रुक जाओ|बंद करो|बस|चुप|ruko|ruk jao|band karo|bas|chup|رکو|بس|থামো|நிறுத்து|ఆపు|थांब|અટકો|ನಿಲ್ಲಿಸು|നിർത്തൂ|ਰੁਕੋ|para|detente|basta|alto|arrête|"
+              "stopp|halt|aufhören|fermati|pare|стоп|хватит|остановись|dur|توقف|قف|berhenti|stop|dừng lại|止めて|止まって|ストップ|やめて|멈춰|그만|停|停下|停止|przestań|"
+              "zatrzymaj się|stoppen|sluta|σταμάτα|די|עצור|หยุด")
+
+
+def is_one(text: str, words) -> bool:
+    text = re.sub(r"[.,!?;:।۔؟،、。！？…¡¿\"]+", " ", text.lower())
+    return re.sub(r"\s+", " ", text).strip() in words
+
+
+# ── English or not? ───────────────────────────────────────
+_COMMON = frozenset("""a about add after again all am an and angel any are at back be because been before best big book bored but buy by call can cat change
+check clear click close come computer cool could cute daddy day delete did do does doing done down draw email enter every file find first fix folder for
+from game get give go going good got great guess had happy has have he hello help her here hey hi him his hot how i if i'm in into is it it's joke just keep
+know last left let like listen little long look love lunch make many maybe me mean message more morning much music my name need new next nice night not nothing
+now of off old on one open or our out page paste pause people play please press put read really remind reply right sad save say screen scroll search see
+select send set she show sing sleep so some something song sorry start stop story sure take talk tell than thank thanks that that's the their them then
+there these they thing think this time tired to today tomorrow tonight too try turn two type undo up us use very volume wait wake want was watch we
+weather website well went were what what's when where which who why will window with word work would write wrong year yes you your you're youtube notepad
+chrome google spotify discord settings calculator minutes seconds lofi cute
+restart minimize maximize restore switch tabs windows skip cancel never mind bye goodbye quiet repeat timer order install uninstall update download
+record everything empty resume fix lock leave meeting reminder explain translate summarize describe""".split())
+
+
+# Hindi orders around an English word: "enter dabao" is "press Enter", not the text "dabao"
+HINGLISH = re.compile(r"\b(?:karo|kardo|kar do|karna|dabao|dabaao|daba do|likho|likh do|kholo|khol do|bajao|baja do|badhao|badha do|hatao|hata do|chalao|chala do|bhejo|bhej do|jao)\b", re.I)
+
+
+def english(text: str) -> bool:
+    if foreign(text):
+        return False
+    words = re.findall(r"[^\W\d_]+(?:'[^\W\d_]+)?", text.lower())
+    apps = {"youtube", "notepad", "chrome", "google", "spotify", "discord", "angel", "daddy"}
+    judged = [w for w in words if w not in apps]
+    if not judged:
+        return True
+    return sum(w in _COMMON for w in judged) * 5 >= len(judged) * 2
+
+
+# ── What the brain is asked ───────────────────────────────
+TOGETHER = """
+
+THIS MESSAGE IS PROBABLY NOT IN ENGLISH. It usually comes from speech recognition, so words can be misspelled, and a language can be written in the alphabet of another: Tamil, Telugu, Marathi, Gujarati or Bengali in Hindi letters, Hindi or Urdu in Latin letters. Say it aloud in your head and go by the sound.
+Answer with exactly two lines, nothing before them:
+LANGUAGE: the language it is spoken in (English if it is English after all)
+DO: or SAY: as follows.
+
+DO: is for anything to be done, opened, played, written, made, closed, found, explained or remembered on the computer, any question about the screen, and anything that needs today's weather, news or prices. You really can do all of that: you have hands and eyes, so never say you can't. After DO: write the request as one short order IN ENGLISH, whatever language it came in. Only names, and words to be typed, searched or sent, stay exactly as they are.
+SAY: is for everything else: chat, feelings, facts, stories. After SAY: write your answer as Angel, in the user's language and the alphabet people use for it.
+
+A question stays a question: "how do I close this?" becomes DO: how do I close this, never DO: close this.
+
+Examples of whole answers:
+
+LANGUAGE: Spanish
+DO: open notepad and type "hola"
+
+LANGUAGE: Hindi
+DO: what's on my screen
+
+LANGUAGE: Japanese
+DO: what's the weather today
+
+LANGUAGE: German
+SAY: Mir geht's super! Und dir?"""
+
+# For the small backup brain, which can only take simple orders this way
+LITTLE = """Translate orders for a computer helper into short English orders. Speech recognition may have misspelled them. If it is not an order, write TALK.
+abre youtube -> DO: open YouTube
+नोटपैड खोलो और नमस्ते लिखो -> DO: open notepad and type "नमस्ते"
+tum kaisi ho -> TALK
+musik leiser -> DO: turn the volume down
+мне грустно -> TALK
+5分後に教えて -> DO: remind me in 5 minutes
+क्या हाल है -> TALK
+Write only DO: and the order, or TALK."""
+
+ANSWER = """Translate what Angel, a cheerful young woman, says to the user into {language}, the way a friend would say it out loud. Use the alphabet people normally use for {language}. Keep the nickname Daddy, app names, and tags such as [gesture:nod]. Reply with the translation only."""
+
+ANSWERS = """Translate these lines, which Angel, a cheerful young woman, says to the user, into {language}, the way a friend would say them out loud. Use the alphabet people normally use for {language}. Keep the nickname Daddy. Reply with the same numbers, one line each, nothing else."""
+
+
+def understood(answer: str):
+    """The brain's two lines -> ('Hindi', 'open YouTube', '') or ('Hindi', '', 'मैं ठीक हूँ!')."""
+    lang = re.search(r"LANGUAGE:\s*([A-Za-z][A-Za-z ()-]*)", answer)
+    do = re.search(r"(?:^|/)[ *`]*DO:\s*(.+)", answer, re.M)
+    say = re.search(r"(?:^|/)[ *`]*SAY:\s*(.+)", answer, re.M | re.S)
+    lang = lang.group(1).split("(")[0].strip().title() if lang else ""
+    if do:
+        text = re.sub(r"^angel[,!]?\s+", "", do.group(1).strip().replace("“", '"').replace("”", '"'), flags=re.I)
+        return lang, text.rstrip(".") if '"' not in text else text, ""
+    return lang, "", say.group(1).strip() if say else ""
+
+
+CODES = {"english": "en", "hindi": "hi", "urdu": "ur", "bengali": "bn", "bangla": "bn", "tamil": "ta", "telugu": "te", "marathi": "mr", "gujarati": "gu",
+         "punjabi": "pa", "kannada": "kn", "malayalam": "ml", "nepali": "ne", "sinhala": "si", "assamese": "as", "sindhi": "sd", "sanskrit": "sa",
+         "spanish": "es", "french": "fr", "german": "de", "italian": "it", "portuguese": "pt", "russian": "ru", "ukrainian": "uk", "turkish": "tr",
+         "arabic": "ar", "persian": "fa", "farsi": "fa", "pashto": "ps", "hebrew": "he", "indonesian": "id", "malay": "ms", "vietnamese": "vi", "thai": "th",
+         "tagalog": "tl", "filipino": "tl", "japanese": "ja", "korean": "ko", "chinese": "zh", "mandarin": "zh", "cantonese": "yue", "polish": "pl",
+         "dutch": "nl", "swedish": "sv", "norwegian": "no", "danish": "da", "finnish": "fi", "greek": "el", "czech": "cs", "hungarian": "hu",
+         "romanian": "ro", "bulgarian": "bg", "serbian": "sr", "croatian": "hr", "swahili": "sw", "burmese": "my", "khmer": "km", "georgian": "ka",
+         "armenian": "hy", "amharic": "am"}
+_LISTEN = re.compile(r"^(?:please |angel,? )*(?:(?:only )?listen (?:to me )?(?:only )?(?:in|for)|i(?:'ll| will)? (?:only )?(?:speak|talk)(?: to you)?(?: in)?) (.+)$", re.I)
+
+
+def wanted(text: str):
+    """'listen in Tamil and English' -> ['ta', 'en'], 'listen in every language' -> [], anything else -> None."""
+    m = _LISTEN.match(text.strip(" .!"))
+    if not m:
+        return None
+    if re.fullmatch(r"(?:every|all|any)(?: the)? languages?", m.group(1), re.I):
+        return []
+    names = [w for w in re.split(r"[\s,]+|\band\b", m.group(1).lower()) if w and w not in ("only", "language", "please", "now")]
+    return [CODES[w] for w in names] if names and all(w in CODES for w in names) else None
+
+
+# Her own voice speaks most languages. These sound better with a native voice.
+VOICES = {"Bengali": "bn-IN-TanishaaNeural", "Tamil": "ta-IN-PallaviNeural", "Telugu": "te-IN-ShrutiNeural", "Marathi": "mr-IN-AarohiNeural",
+          "Gujarati": "gu-IN-DhwaniNeural", "Kannada": "kn-IN-SapnaNeural", "Malayalam": "ml-IN-SobhanaNeural", "Urdu": "ur-PK-UzmaNeural",
+          "Nepali": "ne-NP-HemkalaNeural", "Sinhala": "si-LK-ThiliniNeural", "Burmese": "my-MM-NilarNeural", "Khmer": "km-KH-SreymomNeural",
+          "Amharic": "am-ET-MekdesNeural", "Georgian": "ka-GE-EkaNeural", "Ukrainian": "uk-UA-PolinaNeural", "Persian": "fa-IR-DilaraNeural",
+          "Turkish": "tr-TR-EmelNeural", "Indonesian": "id-ID-GadisNeural", "Italian": "it-IT-ElsaNeural", "Swahili": "sw-KE-ZuriNeural"}

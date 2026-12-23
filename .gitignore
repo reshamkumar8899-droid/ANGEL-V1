@@ -43,3 +43,6 @@ desktop.ini
 
 # Logs
 *.log
+
+# Her lines in other languages
+my_languages.json

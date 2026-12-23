@@ -11,6 +11,7 @@ faster-whisper>=1.0.3
 onnxruntime>=1.17
 sounddevice>=0.4.6
 numpy>=1.24
+anyascii>=0.3.2
 
 # Voice output fallback (if no voice sample)
 pyttsx3>=2.90

@@ -7,7 +7,8 @@ Angel uses ideas and formats from these projects. Thank you!
   hold Ctrl+Space to talk, and starting the transcription in the pause before a sentence ends,
   and talking to GPT-6 Luna through the user's own Codex program, locked down (`luna.py`).
 - **[Silero VAD](https://github.com/snakers4/silero-vad)** (MIT, Copyright (c) 2020-present Silero Team): `models/silero_vad.onnx`, hears what is speech.
-- **[faster-whisper](https://github.com/SYSTRAN/faster-whisper)** and **[Whisper](https://github.com/openai/whisper)** (MIT): speech to text.
+- **[faster-whisper](https://github.com/SYSTRAN/faster-whisper)** and **[Whisper](https://github.com/openai/whisper)** (MIT): speech to text. With a graphics card, the [large-v3-turbo model converted by Mobius Labs](https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo) (MIT).
+- **[AnyASCII](https://github.com/anyascii/anyascii)** (ISC): finds her name in other alphabets.
 - **[three-vrm](https://github.com/pixiv/three-vrm)** and **[three.js](https://github.com/mrdoob/three.js)** (MIT): drawing her.
 
 The MIT License, for Freefall (Copyright (c) 2026 Freefall contributors) and Silero VAD:
