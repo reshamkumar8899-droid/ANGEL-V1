@@ -2,7 +2,7 @@
 setlocal
 title A.N.G.E.L
 cd /d "%~dp0"
-if exist ".venv\installed.txt" fc /b requirements.txt ".venv\installed.txt" >nul 2>&1 && goto run
+if exist ".venv\installed.txt" fc /b requirements.txt ".venv\installed.txt" >nul 2>&1 && ".venv\Scripts\python.exe" -c "" >nul 2>&1 && goto run
 
 echo Setting up Angel. This happens only once and takes a few minutes.
 echo.
@@ -11,7 +11,8 @@ for %%V in (3.12 3.13 3.11 3.10) do if not defined PY py -%%V -c "" >nul 2>&1 &&
 if not defined PY python -c "import sys; sys.exit(sys.version_info < (3, 10))" >nul 2>&1 && set "PY=python"
 if not defined PY goto nopython
 
-if not exist ".venv\Scripts\python.exe" %PY% -m venv --system-site-packages .venv
+rem A half-finished .venv, or one whose Python was removed, is made again.
+".venv\Scripts\python.exe" -m pip --version >nul 2>&1 || %PY% -m venv --clear --system-site-packages .venv
 if not exist ".venv\Scripts\python.exe" goto failed
 ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r requirements.txt
 if errorlevel 1 goto failed

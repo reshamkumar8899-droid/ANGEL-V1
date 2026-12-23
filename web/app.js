@@ -8,7 +8,6 @@
 const WS_URL = 'ws://127.0.0.1:7772';
 let socket = null;
 let micActive = false;
-let isWaiting = false;
 let currentBackend = 'local';   // updated on config message
 
 // ── WebSocket ─────────────────────────────────────────────
@@ -17,7 +16,6 @@ function connect() {
 
   socket.onopen = () => {
     console.log('[Angel] Connected');
-    isWaiting = false;      // a dropped connection must not leave the input locked
     resetMic();
     setState('LISTENING');
   };
@@ -32,7 +30,6 @@ function connect() {
   };
 
   socket.onclose = () => {
-    isWaiting = false;
     resetMic();
     setState('OFFLINE');
     setTimeout(connect, 2500);   // auto-reconnect
@@ -54,12 +51,10 @@ function handleEvent(msg) {
   switch (msg.type) {
     case 'status':
       setState(msg.state);
-      isWaiting = ['THINKING', 'SEARCHING'].includes(msg.state);
       break;
     case 'message':
       addMessage(msg.role, formatText(msg.content));
       if (msg.role === 'assistant') {
-        isWaiting = false;      // answered: the next message may interrupt her voice
         setResponseText(formatText(msg.content));
         window.mateSay?.(msg.content);
       }
@@ -169,7 +164,7 @@ function setState(state) {
 // ── Send message ──────────────────────────────────────────
 function sendMessage() {
   const input = document.getElementById('cmdInput');
-  if (isWaiting) { flash(input); return; }   // still thinking: keep the text in the box
+  if (socket?.readyState !== WebSocket.OPEN) { flash(input); return; }   // not connected: keep the text in the box
   const text  = input.value.trim();
   if (!text) return;
   input.value = '';
@@ -217,7 +212,7 @@ function addMessage(role, html) {
   const log = document.getElementById('chatLog');
   const div = document.createElement('div');
   div.className = `message ${role}`;
-  div.innerHTML = `<span class="msg-label">${role === 'assistant' ? 'ANGEL' : 'YOU'}</span><span class="msg-text">${html}</span>`;
+  div.innerHTML = `<span class="msg-label">${role === 'assistant' ? 'ANGEL' : 'YOU'}</span><span class="msg-text" dir="auto">${html}</span>`;
   log.appendChild(div);
   log.scrollTop = log.scrollHeight;
 }

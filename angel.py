@@ -5,6 +5,7 @@ Desktop AI Assistant (HTTP + WebSocket server)
 
 import asyncio
 import datetime
+import difflib
 import hashlib
 import http.server
 import json
@@ -95,22 +96,55 @@ LUNA_ON = os.getenv("LUNA", "off").strip().lower() == "on" and LLM_BACKEND == "l
 # Also let Luna see a picture of the window she is working in (.env: LUNA_EYES=on)
 LUNA_EYES = os.getenv("LUNA_EYES", "off").strip().lower() == "on"
 AGENT_TURNS = 12        # how many times she looks at the screen for one request
+LUNA_TURNS = 30         # Luna can keep an eye on a longer job
 
 # "find flights to Goa on this page", "fill in the form", "help me book ..." → use the screen
 TASK_RE = re.compile(
     r"^(?:(?:can|could|will|would) you |please |angel,? )*"
     r"(?!(?:send|tell) (?:me|us|help)\b|reply to me\b|(?:change|set) (?:the |my )(?:subject|topic|mind|mood|table|world)\b|order in the court"
-    r"|book recommend|turn (?:on|off) (?:the |my )?(?:lights?|tv|fan|ac)\b|use (?:my|the) (?:name|force|word))"
+    r"|book (?:recommend|club|ideas?|suggest|of |by |about )|order (?:of|matters)\b|click ?bait|turn (?:on|off) (?:the |my )?(?:lights?|tv|fan|ac)\b|use (?:my|the) (?:name|force|word))"
     r"(?:find .+ (?:on|in) (?:this|the|my) .+|fill (?:in|out)|go to .+ and |open .+ and |click .+|log ?in|sign in"
-    r"|order |book |add .+ to |draw .+ (?:in|on|with) |open .+ and draw |turn (?:on|off) |change (?:the |my )|set (?:the |my )|send |reply to |write .+ in "
-    r"|use (?:my|the) )", re.I)
+    r"|order |book |add .+ to |draw .+ (?:in|on|with) |open .+ and draw |turn (?:on|off) |change (?:the |my )|set (?:the |my )|send |reply to |(?:write|type) .+ in(?:to)? (?!(?:\w+ )?(?:words|points|lines|short|detail|english|hindi|urdu|hinglish|punjabi|spanish|french|german|arabic|tamil|telugu|bengali|marathi|gujarati)\b)"
+    r"|use (?:my|the) "
+    r"|(?:create|make|add) (?:me )?(?:a |an |the )?(?:new )?(?:folder|text file|shortcut)\b|rename |(?:un)?install (?!or\b)|download |delete (?:the |my |this |that |all )|move (?:the|my|this|that|all) .+ to |copy .+ (?:and|to|in) |paste "
+    r"|(?:increase|decrease|raise|lower|reduce|turn (?:up|down)|dim) (?:the |my )?(?:screen )?brightness|make (?:the |this |my )?(?:screen|text|page|font|window|letters?) (?:bigger|smaller|larger|brighter|darker|full ?screen)"
+    r"|connect (?:to )?(?:the |my )?(?:wi-?fi|bluetooth|headphones?|earbuds|phone|speaker|internet)|write (?:an? |the )?(?:e-?mail|mail|message) to |(?:check|show me) (?:my |the )?(?:battery|storage|disk space|wi-?fi|updates?)\b"
+    r"|clean (?:up )?my (?:desktop|downloads|computer|pc)|take over (?:my )?(?:pc|computer|laptop|screen)|close all |find (?:the|my) (?:file|photo|picture|video|document|folder|pdf)|like (?:the|this) (?:\w+ )?(?:video|post|photo|reel))", re.I)
 _APP = (r"(?:calculator|app|application|program|game|timer|stopwatch|clock|website|web ?page|to-?do list|quiz|converter|"
         r"calendar|counter|drawing (?:pad|board)|paint|notepad|piano|tic.?tac.?toe|snake|pong|flash ?cards?|tracker|planner)")
-MAKE_RE = re.compile(r"^(?:(?:can|could|will|would) you |please |angel,? )*(?:make|build|create|code|program|write)(?: me| us)?"
-                     r"(?: a| an| another| my| the| some)? (?:[\w-]* ?code for (?:an? )?)?(?:(?!(?:about|of|for|to(?! do)|on|in|from|at|with|this|that|the|my)\s)[\w-]+ ){0,5}?"
-                     + _APP + r"s?\b(?! (?:event|entry|invite|appointment)).*", re.I)
-REMAKE_RE = re.compile(r"^(?:(?:can|could) you |please |angel,? )*(?:(?:make|change|fix) (?:it|(?:the|this|that|my) " + _APP + r")\b.*"
-                       r"|add .+ to (?:it|(?:the|this|that|my) " + _APP + r").*)$", re.I)
+# "hey Angel, can you please", "I told you 3 times to"
+_LEADS = (r"^(?:(?:hey|ok(?:ay)?|so|yes|yeah|no|now|and|also|then|just|please|angel|go ahead and|(?:can|could|will|would) you|i (?:want|need) you to"
+          r"|i (?:said|told you)(?: (?:\w+ times?|again))?(?: to)?)[ ,.!]+)*")
+_IN_EDITOR = r"(?:(?:open|go to|use|in) (?:the )?(?:vs|v s|visual studio) ?code(?: app)?[,.]?(?: (?:and|then|to|now),?)* )?"      # "open vs code and make ..."
+MAKE_RE = re.compile(_LEADS + _IN_EDITOR + r"(?!write (?:[\w-]+ ){0,4}?application\b(?! (?:in|that|with|which)\b))(?:make|build|create|code|program|write)"
+                     r"(?! .*\bin (?:my )?(?:minecraft|roblox)\b| .*\bredstone\b| .*\bapplication (?:for|to) .*\b(?:leave|job|principal)\b)"
+                     r"(?! (?:the|my) (?:[\w-]+ ){0,3}?" + _APP + r" (?!in\b|with\b|for\b|that\b|about\b|app\b|using\b|now\b|please\b))"        # "make my game run faster"
+                     r"(?: me| us)?(?: a| an| another| my| the| some)? (?:[\w-]* ?code for (?:an? )?)?(?:(?!(?:about|of|for|to(?! do)|on|in|from|at|with|this|that|the|my)\s)[\w-]+ ){0,5}?"
+                     + _APP + r"s?\b(?! (?:event|entry|invite|appointment|world|night|plan|ideas?|names?)\b).*", re.I)
+REMAKE_RE = re.compile(_LEADS + r"(?:(?:make|change|fix) (?:it(?! (?:stop|full ?screen|quick|quiet\w*|loud\w*|back|to [\w ]*(?:song|english|hindi|urdu))\b)"
+                       r"|its |(?:the|this|that|my) " + _APP + r"(?! (?:mode|window|settings?|volume|louder|quieter|quiet|stop)\b)|the code)\b.*"
+                       r"|fix (?:the |this |that |my )?(?:bug|error|mistake)s?\b.*"
+                       # "add square root", but not "add milk to my list" or "add a reminder"
+                       r"|add (?!\d|(?:me|to|this|that|it)\b|(?:an? |the |my )?(?:\w+ )?(?:reminder|event|alarm|contact|friend|appointment|meeting|song|bookmark|tab)s?\b)(?!.* (?:on|in|into) (?:my|your|spotify|chrome|whatsapp)\b)"
+                       r"(?!.* to (?!(?:clear|make|do|show|calculate|reset|delete|exit|leave|play|change|choose|find|get|go|see|start|stop|save|count|convert|type|use)\b)).+"
+                       r"|add .+ to (?:it|(?:the|this|that) " + _APP + r")\b.*)$", re.I)
+# "make a calculator in vs code in c programming", "open vs code and write a python program for ..."
+_NO_PROGRAM = (r"(?! (?:me |us )?(?:an? |the |my |some )?(?:[\w+#-]+ ){0,2}?(?:essay|poem|story|song|letter|e-?mail|note|paragraph|message|report|article|speech|presentation|joke|folder|directory|shortcut|text file)s?\b"
+               r"(?! (?:app|application|program|generator|maker|game|sender|writer)\b))")
+CODE_RE = re.compile(_LEADS + r"(?:let'?s (?=\w+ an? )|help me |i (?:want|need) to )?"
+                     r"(?:" + _IN_EDITOR + r"|(?:(?:open|go to|use|in) .{0,40}?(?:,|\band\b|\bthen\b) ?|(?:in|use|using|with) [\w+# ]{1,25}? (?:to )?)?)"
+                     # "write notes on c programming" is about it, not in it
+                     r"(?:(?:make|build|create|code|program|write|develop|generate)\b" + _NO_PROGRAM +
+                     r"(?! (?:(?!program|code|script)[\w'-]+ ){0,3}?(?:about|of|between)\b)(?!(?:\W+\w+){0,3}?\W+(?:essay|paragraph|notes?|letter|story|poem|article|speech|summary|report|review|answer|caption|"
+                     r"sentences?|lines?|list|presentation|ppt|power ?point|slides?|posters?|video|plan|road ?map|guide|time ?table|sheet|chart) (?:about|on|of|for|to)\b|(?: an?| the| new)* (?:folder|playlist|account)\b)"
+                     r"|(?!.*\b(?:help|ideas?|courses?|books?|tutorials?|teacher|tutor|lessons?|jobs?|tips?|friend)\b)(?:give me(?: an?| the| some)?|(?:i (?:want|need)|do) (?:an?|the|some))"
+                     r" (?:[\w+#-]+ ){0,4}?(?:script|code|project|" + _APP + r")\b(?! (?:question|topic|idea|name)))", re.I)
+_MADE = r"(?:it|(?:the|this|that|my) (?:[\w+#]+ )?(?:program|code|file|project|" + _APP + r"))"
+RUN_RE = re.compile(_LEADS + r"(?:(?:run|start|execute|launch|test|try|open|show me) (?:it|(?:the|this|that|my) ((?:[\w+#]+ ){0,2}(?:program|code|file|project|" + _APP + r")))|run(?: this| that)?|play the game)"
+                    r"(?: (?:that )?(?:you|we) (?:just )?(?:made|wrote|created))?(?: (?:now|please|for me|in vs code|again))*[.!]*", re.I)
+# "show me the code", "open it in vs code": the source, not the running program
+CODE_VIEW_RE = re.compile(_LEADS + r"(?:open|show|see|view)(?: me)? (?:(?:the|this|that|my|its) (?:[\w+#]+ )?(?:source|code|file)(?: code)?|" + _MADE + r" in (?:the )?(?:vs|v s|visual studio) ?code)"
+                          r"(?: (?:now|please|for me|again|in vs code))*[.!]*", re.I)
 BRAIN_RE = re.compile(r"^(?:which|what) (?:brain|ai|model)\b.*(?:using|you|on|now)\b.*$|^are you (?:using|on) (?:luna|gemma)\b.*$", re.I)
 STOP_RE = re.compile(r"(?:(?:angel|hey|ok|okay|no|please|just)[ ,.!]+)*(?:stop|cancel|wait|never ?mind|quit it|abort)"
                      r"(?:[ ,.!]+(?:stop|cancel|wait|no|it|that|this|now|right now|please|angel|daddy|clicking|typing|scrolling|talking|everything))*[ ,.!]*"
@@ -131,23 +165,45 @@ def yes_or_no(text: str):
     return True if YES_RE.fullmatch(text) or languages.is_one(text, languages.YES) else None
 
 
+# While she works: "after that, open YouTube" is a new job, not a change of this one
+AFTER_RE = re.compile(r"(?:(?:and|ok(?:ay)?|angel)[ ,]+)*(?:after (?:that|this)|when (?:you(?:'re| are) (?:done|finished|ready)|that'?s done|it'?s done)|afterwards?|next(?=,))\b[ ,]*(?:please |then )?(?=\w)", re.I)
+# Enough to begin while the user is still talking: opening an app harms nothing
+_SO_FAR = r"(?:[ ,]+(?:and|then)\b.*)?[ .!,…]*"
+EARLY_RE = re.compile(r"(?:(?:please|can you|could you|just|hey|ok(?:ay)?)[ ,]+)*(?:open|launch)(?: up)?(?: the| my)? ([\w+.-]+(?: (?!and\b|then\b)[\w+.-]+){0,3}?)" + _SO_FAR, re.I)
+
+
+def doing(step: dict, element=None) -> str:
+    """What she is doing right now, for the line under her."""
+    kind, what = step["do"], (element.name if element else step.get("what") or "")[:40]
+    if kind == "click" and element and element.role == "text box":
+        return f"Going to {what or 'the text box'}"
+    return {"click": f"Pressing {what}" if what else "Clicking", "click_at": f"Pressing {what}", "type": "Typing" if len(step.get("text", "")) < 60 else "Writing",
+            "press": f"Pressing {step.get('keys', '')}", "scroll": "Scrolling", "open": f"Opening {what}", "goto": f"Opening {what}",
+            "google": f"Searching for {what}", "close": f"Closing {what}", "switch": f"Going to {what}", "drag": "Drawing" if len(step.get("points", ())) > 2 else "Dragging",
+            "window": "Changing the window", "point": "Showing you"}.get(kind, "Working")
+
+
 def is_stop(text: str) -> bool:
     return bool(STOP_RE.fullmatch(text) or languages.is_one(text, languages.STOP))
 
 
-_VERBS = r"(?:open|launch|start|close(?! one\b)|click|press|type|scroll|play|pause|stop|mute|minimi[sz]e|maximi[sz]e|switch to|go to|search|take a screenshot|volume)"
-LEAD_RE = re.compile(r"^(?:(?:hey|ok(?:ay)?|so|um+|uh+|oh|yeah|now|just|alright|and|then|please|angel|can (?:you|we)|could you|kindly|"
+_VERBS = (r"(?:open|launch|start|close(?! one\b)|click|press|type|scroll|play|pause|stop|mute|minimi[sz]e|maximi[sz]e|switch to|go to|search|take a screenshot|volume"
+          r"|go back|undo|skip|resume|refresh|make|build|create|code|program|write|develop|add|fix|change|convert|run|execute|turn|increase|decrease|reduce|lower|remind me|wake me|set)")
+LEAD_RE = re.compile(r"^(?:(?:hey|ok(?:ay)?|so|um+|uh+|oh|yeah|yes|no|now|just|alright|and|then|also|please|angel|can (?:you|we)|could you|kindly|go ahead and|"
+                     r"not (?:in )?(?:an? |the )?(?:web ?site|web ?page|browser|html)(?= ?[,.])|not (?:that|this)(?: one)?|i (?:said|told you)(?: [\w ]{1,12} times?| twice| again)?(?: to)?|"
                      r"i(?:'d like| would like| want| need) you to|do me a favou?r and)[ ,.!]+)+(?=" + _VERBS + r"\b)", re.I)
-TAIL_RE = re.compile(r"^((?:open|launch|start|play|pause|stop|close|scroll|mute) .+?),?(?: (?:for me|now|please|quickly))+[ .!?]*$", re.I)
+TAIL_RE = re.compile(r"^((?:open|launch|start|play(?!.* again\b)|pause|stop|close|scroll|mute|run|turn) .+?),?(?: (?:for me|now|please|quickly|again|angel|yaar|na|jaldi|bhai))+[ .!?]*$", re.I)
 
 LOOK_RE = re.compile(r"^(?:(?:can|could) you )?(?:(?:read|describe|explain|summari[sz]e|look at|translate) (?:me |out )?(?:this|that(?! (?:joke|again|story|one)\b)|(?:the|my) (?:[\w-]+ ){0,3}?(?:page|screen|window|text|paragraph|line|title|e-?mail|mail|message|article|document|error|file|picture|image|photo|video|chat|comments?|tab|popup|website|pdf|code|menu|button|results?|table|list|sentence|warning|notification)s?\b)\b.*"
                      r"|what(?:'s| is| do you see| can you see|'s written) (?:this|that|on|in) .*(?:screen|window|page|picture|image|video).*"
+                     r"|what(?:'s| is) (?:this|that) (?:error|button|page|website|app|window|message|picture|question)[ ?.!]*"
+                     r"|what(?:'s| is) (?:wrong with|the answer (?:to|of)) (?:this|that|the|my)(?: (?:code|program|question|problem|error|sum|page|one))?[ ?.!]*|tell me what (?:this|that) (?:says|means)[ ?.!]*"
                      r"|what (?:does|do) (?:it|(?:this|that)(?: \w+)?|(?:the|my) (?:page|screen|window|text|paragraph|line|title|e-?mail|mail|message|article|document|error|file|picture|image|photo|video|chat|comments?|tab|popup|website|pdf|code|menu|button|results?|table|list|sentence|warning|notification)s?) (?:say|mean).*|what(?:'s| is) (?:this|that)[ ?.!]*|what am i (?:looking at.*|doing[ ?.!]*)"
                      r"|(?:can you )?see (?:my|this|the) (?:screen|window|page).*)$", re.I)
 CHAT_RE = re.compile(r"^(?:what|who|why|when|how (?:are|is|was|much|many|old|long|far|come)|tell|do you|are you|did you|is|i|i'm|im|my|you|you're|we|"
                      r"he|she|they|it|it's|let's|sing|write|give me|thanks?|good|nice|ok(?:ay)?|lol|haha|no|yes|yeah)\b", re.I)
 SCREEN_RE = re.compile(r"\b(?:screen|window|page|tab|button|icon|menu|settings?|here|click|press|box|form|popup|file|folder|browser|app)\b", re.I)
-AGAIN_RE = re.compile(r"(?:again|once more|one more time|keep going|keep scrolling|more|(a (?:little|bit) more))[ .!]*", re.I)
+AGAIN_RE = re.compile(r"(?:again|once more|one more time|keep going|keep scrolling|(?:scroll )?more|(a (?:little|bit) more))(?: please)?[ .!]*", re.I)
 SHOW_RE = re.compile(r"^(?:show me (?:where|how)|point (?:at|to) |teach me how to |guide me |which button |where(?:'s| is| are) (?:the|my) .+"
                      r"(?:button|menu|icon|tab|setting|option|box|bar|field)s?\b)", re.I)
 WHERE_RE = re.compile(r"^(?:point (?:at|to)|where(?:'s| is| are)|show me where) (?:the |my )?(.+?)(?: (?:is|are))?(?: here| on (?:this|the|my) .+)?$", re.I)
@@ -175,6 +231,7 @@ SEARCH_TRIGGERS = (
 REMINDER_KEYWORDS = (
     "remind me", "set a reminder", "set reminder", "set a timer", "set timer",
     "timer", "alert me", "notify me", "wake me",
+    "set an alarm", "set alarm", "set the alarm", "set my alarm", "alarm for", "alarm at", "a reminder",
     "don't let me forget", "dont let me forget",
 )
 
@@ -202,10 +259,20 @@ APP_MAP = {
     "vlc":             "vlc.exe",
     "paint":           "mspaint.exe",
     "word":            "winword.exe",
+    "ms word":         "winword.exe",
+    "microsoft word":  "winword.exe",
     "excel":           "excel.exe",
+    "my files":        "explorer.exe",
+    "files":           "explorer.exe",
+    "browser":         "https://www.google.com",       # opens in the browser the user chose
     "settings":        "ms-settings:",
+    "downloads":       "shell:Downloads",
+    "documents":       "shell:Personal",
+    "pictures":        "shell:My Pictures",
+    "recycle bin":     "shell:RecycleBinFolder",
     "youtube":         "https://www.youtube.com",
     "instagram":       "https://www.instagram.com",
+    "insta":           "https://www.instagram.com",
     "twitter":         "https://www.twitter.com",
     "x":               "https://www.x.com",
     "reddit":          "https://www.reddit.com",
@@ -216,6 +283,7 @@ APP_MAP = {
     "google maps":     "https://maps.google.com",
     "netflix":         "https://www.netflix.com",
     "chatgpt":         "https://chat.openai.com",
+    "chat gpt":        "https://chat.openai.com",
 }
 
 # ── Avatar reaction triggers ────────────────────────────────
@@ -253,7 +321,7 @@ def has_phrase(text: str, phrases) -> bool:
 
 _LEAD = re.compile(
     r"^\s*(?:(?:hey|yo|ok|okay|wake up)\s+)?angel\b[\s,.:!\-]*"
-    r"|^\s*(?:please|can you|could you|would you|will you)\b[\s,]*",
+    r"|^\s*(?:please|can you|could you|would you|will you|i want to(?= (?:open|launch)\b))\b[\s,]*",
     re.IGNORECASE,
 )
 
@@ -274,11 +342,14 @@ def normalize_command(message: str) -> str:
 _MEDIA_PATTERNS = (
     ("stop",     r"stop (?:the )?(?:music|song|track)"),
     ("replay",   r"(?:replay|restart)(?: the)?(?: this)?(?: song| track)?"),
-    ("next",     r"(?:next|skip)(?: this| the)?(?: song| track)?"),
-    ("previous", r"(?:previous|prev|go back)(?: song| track)?"),
-    ("pause",    r"pause(?: the)?(?: music| song| track)?"),
-    ("play",     r"(?:play|resume|unpause)(?: the)?(?: music| song| track| it)?|continue(?: the)?(?: music| song| track| playing)"),
+    ("next",     r"(?:next|skip)(?: this| the)?(?: song| track)?|(?:play|go to) (?:the )?next (?:song|track)|play (?:another|a different) song|change (?:the|this) (?:song|track|music)"),
+    ("previous", r"(?:previous|prev|go back|(?:play|go to) (?:the )?(?:previous|last))(?: song| track)|previous|prev|go back"),
+    ("pause",    r"pause(?: the| this| that)?(?: music| song| track| video| it)?|stop (?:the|this|that) video"),
+    ("play",     r"(?:play|resume|unpause)(?: the)?(?: music| song| track| video| it)?|play some (?:music|songs?)|continue(?: the)?(?: music| song| track| video| playing)"),
 )
+_SOUND = r"(?:the |my )?(?:volume|sound|music|audio)"
+_VOLUME = tuple((way, re.compile(rf"(?:(?:{more} {_SOUND}|turn (?:{_SOUND}|it) {way}|(?:make (?:it|{_SOUND}) )?(?:{how}))(?: (?:a (?:little|bit|little bit|lot)|more)){{0,2}})(?: please)?"))
+                for way, more, how in (("up", r"(?:turn up|increase|raise)", "louder"), ("down", r"(?:turn down|decrease|lower|reduce)", "quieter|softer|lower")))
 
 
 def parse_pc_command(message: str):
@@ -324,6 +395,9 @@ def parse_pc_command(message: str):
         return ("volume", "up")
     if re.match(r"^volume down\b", low):
         return ("volume", "down")
+    for way, pattern in _VOLUME:                # "turn the volume down", "louder"
+        if pattern.fullmatch(low):
+            return ("volume", way)
     if re.fullmatch(r"(?:mute|unmute)(?: (?:it|this|that|everything|(?:the |my )?(?:sound|volume|audio|music|computer|pc|laptop|speakers?)))?", low):
         return ("volume", "mute")
 
@@ -344,9 +418,107 @@ def spotify_query(cmd: str) -> str:
     return q.strip(" ,.")
 
 
+_IN_BROWSER = re.compile(r"\s*,?\s*\b(?:in|on|from|with|using) (?:the |my |a )?(?:browser|web(?:site)?|internet|chrome|edge)\b|\s*\b(?:web ?site|web version|web)$", re.I)
+_NOT_THERE = re.compile(r"\s*,?\s*\b(?:and |but )?(?:not|instead of|rather than)\b (?:in |on |from |the |my |a )*(browser|web\w*|chrome|app\w*|internet)\b.*$", re.I)
+_AS_APP = re.compile(r"\b(?:that |which )?(?:(?:i|we)(?: have|['’]ve)?|is) (?:already |just )?(?:downloaded|installed)\b|\bfrom (?:the )?(?:microsoft|windows) store\b"
+                     r"|\b(?:that['’]s |that is |which is )?(?:from|on|in) (?:the |my |this )?(?:pc|computer|laptop|desktop|start menu)\b|\b(?:the |my )?(?:already )?(?:downloaded|installed|desktop|native|real|actual)\b(?: version of| one)?"
+                     r"|\b(?:app|application|program|software)\b(?! (?:store|files))(?: version)?(?: of)?", re.I)
+# "no, the app", "open the downloaded one": says which kind, not which app
+_WEB = r"(?:browser|web ?site|web|internet|chrome)(?: one| version)?"
+_NOT = r"(?:not|instead of) (?:in |on |from )?(?:the |my |a )?"
+_AGAIN = r"(?:(?:no|please|angel|again|and|i (?:said|want|meant|told you)|(?:why did )?you (?:again )?open(?:ed)? (?:it in )?(?:the )?" + _WEB + r"(?: again)?|" + _NOT + "{other})[ ,.!?]+)*(?:to )?"
+APP_AGAIN_RE = re.compile(r"(?:" + _AGAIN.format(other=_WEB) + r"(?:open |use |launch |start )?(?:it )?(?:in )?(?:the |my )?"
+                          r"(?:(?:already )?(?:(?:downloaded|installed)(?: (?:app|application|one|version))?|(?:desktop|real) (?:app|application|one|version))"        # "the desktop" is another thing
+                          r"|(?:app|application)(?: version| one)?|(?:one|app|application) (?:(?:that |which )?(?:is |i |i have )(?:downloaded|installed)|(?:that is |is )?(?:on|from) (?:my|the|this) (?:pc|laptop|computer)))"
+                          r"(?:,? (?:and |but )?" + _NOT + _WEB + r")?|(?:no[ ,]+)*" + _NOT + _WEB + r")(?:,? (?:please|instead|now))*[ .!]*", re.I)
+WEB_AGAIN_RE = re.compile(_AGAIN.format(other=r"app(?:lication)?") + r"(?:open |use )?(?:it |that )?(?:(?:in|on) (?:the |a |my )?(?:browser|web|internet|chrome)|(?:the )?(?:web ?site|(?:browser|web) (?:one|version)))"
+                          r"(?: (?:please|instead|now))*[ .!]*", re.I)
+# Names as they are heard or typed
+_HEARD = ((re.compile(r"\bwh?at['’]?s? ?app?s?\b|\bwhat['’]?s up\b"), "whatsapp"), (re.compile(r"\byou tube\b"), "youtube"),
+          (re.compile(r"\b(?:v ?s|visual(?: studio)?) (?:code|court|cord|cold|card|chord)\b"), "vs code"))
+
+
+def app_wish(raw: str):
+    """What to open, and how: 'the downloaded whatsapp app' -> ('whatsapp', 'app'), 'whatsapp in the browser' -> ('whatsapp', 'web')."""
+    text, how = raw.strip(" .,!").lower(), ""
+    for heard, name in _HEARD:
+        text = heard.sub(name, text)
+    if text in APP_MAP or re.fullmatch(r"(?:the |my )?desktop", text):
+        return text, how
+    m = _NOT_THERE.search(text)
+    if m:
+        text, how = text[:m.start()], "web" if m.group(1).startswith("app") else "app"
+    elif _IN_BROWSER.search(text):
+        how = "web"
+    text = re.sub(r",? ?\bi (?:mean|meant|said)(?: the| my)?\b", "", _IN_BROWSER.sub("", text))
+    if how != "web" and _AS_APP.search(text):
+        how = "app"
+    text = re.sub(r"\s+", " ", _AS_APP.sub(" ", text)).strip(" ,.")
+    return clean_app_name(re.sub(r"\s+(?:one|version)$|^one$", "", text)), how
+
+
+LAUNCHERS = {"minecraft": ("minecraft launcher", "minecraft for windows", "modrinth app", "prism launcher", "multimc", "curseforge", "tlauncher", "lunar client", "badlion client", "feather launcher", "atlauncher", "gdlauncher")}
+NICKNAMES = {"vs code": "visual studio code", "vscode": "visual studio code", "code": "visual studio code", "chrome": "google chrome", "edge": "microsoft edge",
+             "computer": "this pc", "file manager": "file explorer", "files": "file explorer", "notepad plus plus": "notepad++"}
+# The first word of many names ("game" of Game Bar, "windows" of Windows Tools): too little to choose a program by
+_VAGUE = {"game", "windows", "microsoft", "office", "system", "sound", "get", "power", "this", "live", "file", "install", "what", "more", "click"}
+_EXTRA = re.compile(r"\b(?:uninstall|help|manuals?|docs|documentation|release notes|readme|website|faqs?|support|what is new)\b")
+_installed = {"at": 0.0, "apps": {}}
+_installed_lock = threading.Lock()              # who asks while the list is still loading waits for it
+
+
+def installed_apps(fresh=False) -> dict:
+    """Everything in the Start menu, Store apps such as WhatsApp too: {'whatsapp': its id}."""
+    with _installed_lock:
+        age = time.time() - _installed["at"]
+        if os.name != "nt" or not (fresh and age > 60 or not _installed["apps"] and age > 15):
+            return _installed["apps"]
+        try:
+            out = subprocess.run(["powershell.exe", "-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | ForEach-Object { $_.Name + \"`t\" + $_.AppID }"],
+                                 capture_output=True, timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.decode("utf-8", "replace")
+            found = {n.strip().lower(): i.strip() for n, _, i in (line.partition("\t") for line in out.splitlines()) if i.strip()}
+            _installed["apps"] = found or _installed["apps"]
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"[Angel] Installed apps: {type(e).__name__}")
+        _installed["at"] = time.time()
+        return _installed["apps"]
+
+
+def same_app(name: str, titles) -> str:
+    """The title that is meant by a spoken name: 'power point' -> 'powerpoint', 'teams' -> 'microsoft teams'. Empty when none is."""
+    tight = lambda text: re.sub(r"[^\w+]", "", text)  # noqa: E731
+    if name in titles or name in _VAGUE:
+        return name if name in titles else ""
+    short = re.sub(r"^(?:microsoft|ms|windows) ", "", name)
+    for want in (name, "microsoft " + short, short):
+        hit = next((t for t in titles if tight(t) == tight(want)), "")
+        if hit:
+            return hit
+    if len(name) > 2:
+        hit = min((t for t in titles if t.startswith(name + " ") and not _EXTRA.search(t[len(name):])), key=len, default="")
+        if hit:
+            return hit
+    close = difflib.get_close_matches(name, titles, 1, 0.88) if len(name) > 6 else []      # one letter wrong in a long name
+    return close[0] if close else ""
+
+
+def find_installed(name: str, again=True) -> str:
+    """What to start for an installed app, or ''."""
+    name = NICKNAMES.get(name, name)
+    if len(name) < 2:
+        return ""
+    for fresh in (False, True)[:1 + again]:     # maybe it was installed a minute ago
+        apps = {n: i for n, i in installed_apps(fresh).items() if "uninstall" not in n and not i.startswith("http")}
+        hit = same_app(name, apps)
+        if hit:
+            return "shell:AppsFolder\\" + apps[hit]
+    return ""
+
+
 def clean_app_name(name: str) -> str:
-    name = re.sub(r"^(?:the|my|up)\s+", "", name.strip().lower())
-    name = re.sub(r"\s+(?:app|application|program)$", "", name)
+    name = name.strip().lower()
+    name = name if name in APP_MAP else re.sub(r"^(?:(?:the|my|up)\s+)+", "", name)
+    name = re.sub(r"\s+(?:app|application|program|browser)$", "", name)
     return name.strip(" ,.")
 
 
@@ -367,23 +539,28 @@ def find_start_menu_app(name: str, folders=None) -> str:
                     continue
                 if title == name:
                     return os.path.join(root, file)
-                if title.startswith(name + " "):
+                if title.startswith(name + " ") and name not in _VAGUE and not _EXTRA.search(title[len(name):]):
                     partial.append(os.path.join(root, file))
     return min(partial, key=len) if partial else ""
 
 
+NO_LABEL = "time's up"
+
+
 # ── Reminder Engine ───────────────────────────────────────
 class AngelReminders:
-    """Proactive reminders (threading.Timer) that survive restarts via SQLite."""
+    """Proactive reminders (one waiting thread each) that survive restarts via SQLite."""
+
+    CHECK = 5           # seconds between looks at the clock
 
     _UNIT = r"(second|sec|minute|min|hour|hr)s?"
     TIME_PATTERNS = (
         # "in 5 minutes", "after 2 hours"
         re.compile(r"\b(?:in|after)\s+(\d+(?:\.\d+)?)\s*" + _UNIT + r"\b", re.IGNORECASE),
         # "set a timer for 10 minutes"
-        re.compile(r"\bfor\s+(\d+(?:\.\d+)?)\s*" + _UNIT + r"\b", re.IGNORECASE),
+        re.compile(r"\b(?:for|timer(?: of)?)\s+(\d+(?:\.\d+)?)\s*" + _UNIT + r"\b", re.IGNORECASE),
         # "10 minute timer"
-        re.compile(r"\b(\d+(?:\.\d+)?)[\s-]*" + _UNIT + r"\s+timer\b", re.IGNORECASE),
+        re.compile(r"\b(\d+(?:\.\d+)?)[\s-]*" + _UNIT + r"\s+(?:timer|later|from now)\b", re.IGNORECASE),
     )
     UNIT_MAP = {
         "second": 1, "sec": 1,
@@ -392,8 +569,8 @@ class AngelReminders:
     }
     LABEL_PREFIX = re.compile(
         r"^(?:(?:please|(?:can|could|will|would) you|(?:hey\s+)?angel)[\s,]+)*"
-        r"(?:remind me|(?:set|start|make|give)(?: me)? (?:a |an )?(?:reminder|timer)|set(?: an?)?(?=\s*$)|(?:a )?timer|alert me|notify me|"
-        r"wake me(?: up)?|don'?t let me forget)\s*(?:to|about|that|for|of)?\s*",
+        r"(?:remind me|(?:set|start|make|give|put|i need|i want)(?: me)? (?:a |an |the |my )?(?:reminder|timer|alarm)|(?:set|start|make|put|i need|i want)(?: an?| the)?(?=\s*$|\s+for\b)|(?:a )?timer|"
+        r"alert me|notify me|wake me(?: up)?|don'?t let me forget)\b\s*(?:(?:to|about|that|for|of)\b)?\s*",
         re.IGNORECASE,
     )
 
@@ -408,12 +585,17 @@ class AngelReminders:
         """'half an hour' -> '30 minutes', 'five minutes' -> '5 minutes', '1 hour and 30 minutes' -> '90 minutes'"""
         text = re.sub(r"\b(?:a )?half (?:an |a )?hour\b", "30 minutes", text, flags=re.I)
         text = re.sub(r"\ban? (?=(?:hour|minute)\b)", "1 ", text, flags=re.I)
+        text = re.sub(r"\bat noon\b", "at 12 pm", re.sub(r"\bat midnight\b", "at 12 am", text, flags=re.I), flags=re.I)
         words = "|".join(sorted(self._NUMBERS, key=len, reverse=True))
+        # "at five", "at seven thirty pm", "at half past five"
+        text = re.sub(rf"\b(at|by|for) (half past )?({words})(?: (thirty|fifteen|forty[ -]five))?(?=[ .,!]*$| (?:to|for|that|about|[ap]\.?m|o'?clock|in the|at night|tonight|today)\b)",
+                      lambda m: f"{m[1]} {self._NUMBERS[m[3].lower()]}" + (":30" if m[2] else f":{self._NUMBERS[m[4].lower()]}" if m[4] else ""), text, flags=re.I)
         text = re.sub(rf"\b({words})(?=[\s-]+{self._UNIT}\b)", lambda m: str(self._NUMBERS[m.group(1).lower()]), text, flags=re.I)
         text = re.sub(r"\b(\d+)\s*(?:hours?|hrs?)(?:,? and|,)?\s+(\d+)\s*min(?:ute)?s?\b", lambda m: f"{int(m[1]) * 60 + int(m[2])} minutes", text, flags=re.I)
         return re.sub(r"\b(\d+)\s*(?:hours?|hrs?) and a half\b", lambda m: f"{int(m[1]) * 60 + 30} minutes", text, flags=re.I)
 
-    CLOCK = re.compile(r"\bat (\d{1,2})(?::(\d{2}))?(?: ?([ap])\.?m\b\.?| ?o'?clock)?(?!\s*(?:%|percent|[a-z]+ street))", re.I)
+    _PART = r"(?:(?:in the|this) (?:morning|afternoon|evening)|at night|tonight|today)"
+    CLOCK = re.compile(rf"(?:\b({_PART}),? )?\b(at|by|around|for) (\d{{1,2}})(?:[:. ](\d{{2}})(?!\d))?(?: ?([ap])\.?m\b\.?| ?(o'?clock))?(?:,? ({_PART}))?(?!\w|\s*(?:%|percent|[a-z]+ street))", re.I)
 
     @staticmethod
     def _until(hour: int, minute: int, half: str, now=None) -> int:
@@ -425,18 +607,21 @@ class AngelReminders:
         waits = [(now.replace(hour=h, minute=minute, second=0, microsecond=0) - now).total_seconds() for h in hours]
         return round(min(w if w > 0 else w + 86400 for w in waits))
 
+    _NO_ORDER = re.compile(r"(?:please |angel,? )*(?:no,? )?(?:(?:don'?t|do not|never|stop) (?:remind|set|wake|start)|(?:how|why|what|the|my|your|does|did|is|was|has|have|i set|stop|cancel|delete|remove|turn off)\b"
+                    r"|write\b(?!.*\bremind me\b)|(?:make|build|create|code|program)\b.*\b(?:app|website|web ?page|program|code|script)\b)", re.I)
+
     def parse_reminder(self, message: str):
         """Return (seconds, label), or (None, None) if this isn't a reminder."""
         if not has_phrase(message, REMINDER_KEYWORDS):
             return None, None
 
-        if re.match(r"(?:please |angel,? )*(?:don'?t|do not|never|stop) remind|(?:how|why|what|the|does|did|is)\b", message.strip(), re.I):
+        if self._NO_ORDER.match(message.strip()):
             return None, None
         message = self._in_digits(message)
         match = None
         for i, pattern in enumerate(self.TIME_PATTERNS):
             # "for 2 hours" is only a duration when the user said "timer"
-            if i == 1 and not has_phrase(message, ("timer",)):
+            if i == 1 and not has_phrase(message, ("timer", "alarm", "set a reminder", "set reminder")):
                 continue
             match = pattern.search(message)
             if match:
@@ -444,45 +629,212 @@ class AngelReminders:
         if match:
             seconds = int(float(match.group(1)) * self.UNIT_MAP.get(match.group(2).lower(), 60))
         else:
-            match = None if re.search(r"\b(?:tomorrow|every|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next)\b", message, re.I) else self.CLOCK.search(message)
-            if not match:
+            match = None if self._day(message) or re.search(r"\b(?:every|next)\b", message, re.I) else self.CLOCK.search(message)
+            # "by 5 friends" is no time, "by 5 pm" is
+            if not match or match[2].lower() != "at" and not (match[4] or match[5] or match[6]) and not has_phrase(message, ("alarm",)):
                 return None, None
-            seconds = self._until(int(match.group(1)), int(match.group(2) or 0), (match.group(3) or "").lower()[:1])
+            hour, part = int(match[3]), (match[1] or match[7] or "").lower()
+            half = (match[5] or "").lower()
+            if not half and 1 <= hour <= 12 and part and part != "today":       # "at 9 in the evening", "at 2 at night"
+                half = "a" if "morning" in part or "night" in part and hour in (12, 1, 2, 3, 4) else "p"
+            seconds = self._until(hour, int(match[4] or 0), half)
         if seconds < 1 or seconds > MAX_REMINDER_SECONDS:
             return None, None
 
         text = message[:match.start()] + " " + message[match.end():]
-        text = re.sub(r"\s+", " ", text).strip(" ,.!?")
-        label = self.LABEL_PREFIX.sub("", text, count=1).strip(" ,.!?") or "your reminder"
+        text = re.sub(r",? please$", "", re.sub(r"\s+", " ", text).strip(" ,.!?"), flags=re.I)
+        label = self.LABEL_PREFIX.sub("", text, count=1).strip(" ,.!?") or "time's up"
         return seconds, label
 
-    def schedule(self, seconds, label, emit_fn, speak_fn, memory=None, rid=None):
+    # ── Other days, and again and again ──
+    _WEEK = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    DAY = re.compile(rf"(?:\b(?:on|this|next|the) )?\b(day after tomorrow|tomorrow|{'|'.join(_WEEK)})\b(?!')(?: (morning|afternoon|evening|night))?", re.I)
+    EVERY = re.compile(rf"\b(?:every(?: single)?|each) (?:(\d+) (hour|minute|min|hr)s?|(hour|minute|day|weekday|{'|'.join(_WEEK)})|(morning|afternoon|evening|night))\b(?: (morning|afternoon|evening|night))?|\bdaily\b", re.I)
+    PARTS = {"morning": 9, "afternoon": 15, "evening": 19, "night": 21}
+
+    def _day(self, text: str):
+        """The day it is for. "to study for monday" says what, not when."""
+        day = self.DAY.search(text)
+        before = text[:day.start()] if day else ""
+        return None if re.search(r"\b(?:for|before|until|till|about|by)\s+$", before, re.I) and not re.search(r"\b(?:alarm|reminder|timer|me) for\s+$", before, re.I) else day
+
+    def plan(self, message: str, now=None):
+        """(seconds, label, repeat) for a reminder on any day, or None. repeat: "", "daily", "weekdays", "weekly" or "every 7200"."""
+        text = self._in_digits(message)
+        every, day = self.EVERY.search(text), self._day(text)
+        found = every or day
+        if not found:
+            seconds, label = self.parse_reminder(message)
+            return None if seconds is None else (seconds, label, "")
+        rest = re.sub(r"\s+", " ", re.sub(r"\bfor\s*$", "", text[:found.start()]) + " " + text[found.end():]).strip()
+        if not (has_phrase(rest, REMINDER_KEYWORDS) or re.match(r"(?:please |angel,? )*(?:set|make|give me|i need) an? (?:reminder|alarm)\b", rest, re.I)) or self._NO_ORDER.match(rest):
+            return None
+        now = now or datetime.datetime.now()
+        label = lambda left: self.LABEL_PREFIX.sub("", re.sub(r",? please$", "", re.sub(r"\s+", " ", left).strip(" ,.!?"), flags=re.I), count=1).strip(" ,.!?") or "time's up"
+        if every and (every[1] or (every[3] or "").lower() in ("hour", "minute")):
+            unit = (every[2] or every[3]).lower()
+            seconds = int(every[1] or 1) * (3600 if unit[0] == "h" else 60)
+            return (seconds, label(rest), f"every {seconds}") if 60 <= seconds <= 86400 else None
+
+        part = ((every[4] or every[5]) if every else day[2]) or ""
+        clock = self.CLOCK.search(rest) or re.search(r"()(\b)(\d{1,2})(?:[:.](\d{2}))? ?([ap])\.?m\b\.?()()", rest, re.I)
+        if clock:
+            hour, minute, half = int(clock[3]), int(clock[4] or 0), (clock[5] or "").lower()
+            part = (clock[1] or clock[7] or part).lower().split(" ")[-1]
+            if hour > 23 or minute > 59 or half and not 1 <= hour <= 12:
+                return None
+            if 1 <= hour <= 12 and (half or not (hour == 12 and not part)):
+                if not half:                        # "tomorrow at 7" is the morning, "tomorrow at 5" the afternoon
+                    half = ("a" if part == "morning" or part in ("night", "tonight") and hour in (12, 1, 2, 3, 4) else "p" if part in self.PARTS or part == "tonight"
+                            else "a" if hour in (7, 8, 9, 10, 11) or "wake me" in rest.lower() else "p")
+                hour = hour % 12 + (12 if half == "p" else 0)
+            rest = rest[:clock.start()] + " " + rest[clock.end():]
+        elif part:
+            hour, minute = 7 if part.lower() == "morning" and "wake me" in rest.lower() else self.PARTS[part.lower()], 0
+        else:
+            return None                             # which time? She asks
+        at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        what = ((every[3] or "day") if every else day[1]).lower()
+        repeat = ("weekly" if what in self._WEEK else "weekdays" if what == "weekday" else "daily") if every else ""
+        if what in self._WEEK:
+            at += datetime.timedelta(days=(self._WEEK.index(what) - now.weekday()) % 7)
+            at += datetime.timedelta(days=7 if at <= now else 0)
+        elif every:
+            while at <= now or what == "weekday" and at.weekday() > 4:
+                at += datetime.timedelta(days=1)
+        else:
+            at += datetime.timedelta(days=2 if what.startswith("day") else 1)
+        return max(1, round((at - now).total_seconds())), label(rest), repeat
+
+    @staticmethod
+    def after(fire_at: float, repeat: str, now: float) -> float:
+        """The next time of a repeating reminder."""
+        if repeat.startswith("every "):
+            step = int(repeat.split()[1])
+            return fire_at + step * (int(max(0, now - fire_at) // step) + 1)
+        at = datetime.datetime.fromtimestamp(fire_at)
+        while at.timestamp() <= max(now, fire_at) or repeat == "weekdays" and at.weekday() > 4:
+            at += datetime.timedelta(days=7 if repeat == "weekly" else 1)
+        return at.timestamp()
+
+    @staticmethod
+    def when(fire_at: float, repeat="", now=None) -> str:
+        """'tomorrow at 9 am', 'every day at 8:30 pm', 'every 2 hours'"""
+        if repeat.startswith("every "):
+            n, unit = int(repeat.split()[1]), "minute"
+            if n % 3600 == 0:
+                n, unit = n * 60 // 3600, "hour"
+            n //= 60
+            return f"every {unit}" if n == 1 else f"every {n} {unit}s"
+        at = datetime.datetime.fromtimestamp(fire_at + 0.5)
+        clock = f"{at.hour % 12 or 12}{f':{at.minute:02}' if at.minute else ''} {'am' if at.hour < 12 else 'pm'}"
+        if repeat:
+            return f"every {'day' if repeat == 'daily' else 'weekday' if repeat == 'weekdays' else at.strftime('%A')} at {clock}"
+        days = (at.date() - (now or datetime.datetime.now()).date()).days
+        return f"at {clock}" if days <= 0 else f"tomorrow at {clock}" if days == 1 else f"on {at.strftime('%A')} at {clock}"
+
+    # ── "what reminders do I have?", "cancel the one about water" ──
+    _THING = r"(?:reminder|alarm|timer)s?"
+    _ASK = re.compile(rf"(?:(?:please|angel|(?:can|could) you),? )*(?:(?:what|which|show|list|read|tell me|how many)\b(?!.*\bhow (?:to|do)\b)(?=.*\b(?:my|any|have|i|pending|active)\b).{{0,30}}\b{_THING}\b.{{0,25}}|(?:do i have|are there|is there) (?:any|an?|my) .{{0,12}}{_THING}\b.{{0,20}})", re.I)
+    _OFF = re.compile(rf"(?:(?:please|angel|no|(?:can|could) you),? )*(?:(?:cancel|delete|remove|clear|turn off|switch off|stop|forget|get rid of) (.*?)\b({_THING})\b(.*)|(?:stop reminding|don'?t remind|do not remind) me()()\b(.*))", re.I)
+
+    def pending(self) -> list:
+        with self._lock:
+            return sorted((t for t in self._timers if t.is_alive() and not t.stopped()), key=lambda t: t.fire_at)
+
+    def cancel(self, some: list, memory=None):
+        for t in some:
+            t.cancel()
+            if memory is not None and t.rid is not None:
+                memory.complete_reminder(t.rid)
+
+    def order(self, message: str, memory=None, act=True) -> str:
+        """The answer to a question about the reminders, or to cancelling one. '' when it is something else."""
+        message = message.strip(" .!?")
+        tell = lambda t: f"{'an alarm' if t.label == NO_LABEL else t.label}, {self.when(t.fire_at, t.repeat)}"
+        listed = lambda some: "; ".join(tell(t) for t in some[:6]) + (f"; and {len(some) - 6} more" if len(some) > 6 else "")
+        off, now = self._OFF.fullmatch(message), self.pending()
+        if not off:
+            if not self._ASK.fullmatch(message) or re.search(r"\b(?:app|project|code|program)\b", message, re.I):
+                return ""
+            return f"You have {len(now)}, Daddy: {listed(now)}." if now else "Nothing is set right now, Daddy."
+        about = " ".join(filter(None, off.groups()[:1] + off.groups()[2:]))
+        if re.search(r"\b(?:app|project|file|program|code|website|button|video|page|game|screen)\b", about, re.I):
+            return ""
+        if not now:
+            return "Nothing is set right now, Daddy."
+        if not act:
+            return "yes"
+        text = self._in_digits(about)
+        words = set(re.findall(r"[^\W_]+", re.sub(self.CLOCK, " ", text).lower())) - set(
+            "a an the my this that these those all of every each to for about at on in me please daddy now anymore any more it one last next please reminder alarm timer set is and i you am pm day minute minutes hour hours o clock tomorrow today".split())
+        chosen, clock = [], self.CLOCK.search(text)
+        if re.search(r"\b(?:all|every|everything)\b", about, re.I) and not words and not clock and not self.EVERY.search(text) or off[2] and off[2].lower().endswith("s") and not words and not clock:
+            chosen = now
+        elif words:
+            best = max(len(words & set(re.findall(r"[^\W_]+", t.label.lower()))) for t in now)
+            chosen = [t for t in now if best and len(words & set(re.findall(r"[^\W_]+", t.label.lower()))) == best]
+        elif clock:
+            hour, minute, half = int(clock[3]), int(clock[4] or 0), (clock[5] or "").lower()
+            for t in now:
+                at = datetime.datetime.fromtimestamp(t.fire_at + 0.5)
+                if at.minute == minute and (at.hour == hour or at.hour % 12 == hour % 12 and (not half or (at.hour >= 12) == (half == "p"))):
+                    chosen.append(t)
+        elif len(now) == 1:
+            chosen = now
+        elif re.search(r"\b(?:that|this|last|it)\b", about, re.I):
+            chosen = [max(now, key=lambda t: t.made)]
+        if not chosen or len(chosen) > 1 and chosen is not now:
+            return f"[gesture:think] Which one, Daddy? There's {listed(chosen or now)}."
+        self.cancel(chosen, memory)
+        return f"[gesture:nod] Okay, I cancelled {'it' if len(chosen) == 1 else f'all {len(chosen)}'}, Daddy: {listed(chosen)}."
+
+    def schedule(self, seconds, label, emit_fn, speak_fn, memory=None, rid=None, repeat=""):
         """Fire a reminder after `seconds`. Saved to the DB so a restart doesn't lose it."""
         if memory is not None and rid is None:
-            rid = memory.add_reminder(time.time() + seconds, label)
+            rid = memory.add_reminder(time.time() + seconds, label, repeat)
+
+        stop, fire_at = threading.Event(), time.time() + seconds
+
+        def _wait():                    # by the clock: a Timer stands still while the computer sleeps
+            while (left := fire_at - time.time()) > 0:
+                if stop.wait(min(left, self.CHECK)):
+                    return
+            _fire()
 
         def _fire():
             msg = f"Daddy, just a reminder — {label}."
             emit_fn("reminder", {"content": msg})
             speak_fn(msg)
-            if memory is not None and rid is not None:
+            print("[Angel] Reminder fired")
+            if repeat and not stop.is_set():        # cancelled while she was saying it
+                then = self.after(fire_at, repeat, time.time())
+                if memory is not None and rid is not None:
+                    memory.move_reminder(rid, then)
+                self.schedule(then - time.time(), label, emit_fn, speak_fn, memory, rid, repeat)
+            elif memory is not None and rid is not None:
                 memory.complete_reminder(rid)
-            print(f"[Angel] Reminder fired: {label}")
 
-        t = threading.Timer(seconds, _fire)
-        t.daemon = True
+        t = threading.Thread(target=_wait, daemon=True)
+        t.cancel, t.stopped = stop.set, stop.is_set
+        t.rid, t.label, t.fire_at, t.repeat, t.made = rid, label, fire_at, repeat, time.time()
         t.start()
         with self._lock:
             self._timers = [x for x in self._timers if x.is_alive()]
             self._timers.append(t)
-        print(f"[Angel] Reminder set: '{label}' in {seconds}s")
+        print(f"[Angel] Reminder set, in {round(seconds)}s")
 
     def restore(self, memory, emit_fn, speak_fn):
         """Re-arm reminders that were pending when Angel last closed."""
         now = time.time()
-        for rid, fire_at, label in memory.pending_reminders():
+        for rid, fire_at, label, repeat in memory.pending_reminders():
+            if repeat and fire_at <= now:           # missed while she was off: the next one counts
+                fire_at = self.after(fire_at, repeat, now)
+                memory.move_reminder(rid, fire_at)
             remaining = fire_at - now
-            if remaining <= 0:
+            if repeat:
+                self.schedule(remaining, label, emit_fn, speak_fn, memory, rid, repeat)
+            elif remaining <= 0:
                 self.schedule(5, f"(missed while Angel was off) {label}", emit_fn, speak_fn, memory, rid)
             else:
                 self.schedule(int(remaining) + 1, label, emit_fn, speak_fn, memory, rid)
@@ -499,9 +851,21 @@ class AngelMemory:
     """Stores conversation turns and pending reminders in a local SQLite database."""
 
     def __init__(self, db_path: str):
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
         self._lock = threading.Lock()
-        self._create_tables()
+        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        try:
+            self._create_tables()
+            if self._conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                raise sqlite3.DatabaseError("damaged")
+        except sqlite3.DatabaseError as e:
+            if type(e) is not sqlite3.DatabaseError:        # only locked, or not allowed: the file itself is fine
+                raise
+            self._conn.close()
+            kept = f"{db_path}.damaged-{int(time.time())}"
+            os.replace(db_path, kept)
+            print(f"[Angel] My memory file was damaged. I kept it as {os.path.basename(kept)} and started a new one.")
+            self._conn = sqlite3.connect(db_path, check_same_thread=False)
+            self._create_tables()
 
     def _create_tables(self):
         with self._lock:
@@ -518,19 +882,25 @@ class AngelMemory:
                     id      INTEGER PRIMARY KEY AUTOINCREMENT,
                     fire_at REAL NOT NULL,
                     label   TEXT NOT NULL,
-                    done    INTEGER NOT NULL DEFAULT 0
+                    done    INTEGER NOT NULL DEFAULT 0,
+                    repeat  TEXT NOT NULL DEFAULT ''
                 )
             """)
+            if "repeat" not in [row[1] for row in self._conn.execute("PRAGMA table_info(reminders)")]:      # from an older Angel
+                self._conn.execute("ALTER TABLE reminders ADD COLUMN repeat TEXT NOT NULL DEFAULT ''")
             self._conn.commit()
 
     def save(self, role: str, content: str):
         ts = datetime.datetime.now().isoformat()
-        with self._lock:
-            self._conn.execute(
-                "INSERT INTO messages (role, content, timestamp) VALUES (?, ?, ?)",
-                (role, content, ts),
-            )
-            self._conn.commit()
+        try:
+            with self._lock:
+                self._conn.execute(
+                    "INSERT INTO messages (role, content, timestamp) VALUES (?, ?, ?)",
+                    (role, content, ts),
+                )
+                self._conn.commit()
+        except sqlite3.Error as e:              # a full disk must not keep her from answering
+            print(f"[Angel] Couldn't remember that: {e}")
 
     def load_recent(self, limit: int = 20) -> list:
         with self._lock:
@@ -546,10 +916,15 @@ class AngelMemory:
         print("[Angel] Memory cleared.")
 
     # reminders
-    def add_reminder(self, fire_at: float, label: str) -> int:
+    def move_reminder(self, rid: int, fire_at: float):
+        with self._lock:
+            self._conn.execute("UPDATE reminders SET fire_at = ? WHERE id = ?", (fire_at, rid))
+            self._conn.commit()
+
+    def add_reminder(self, fire_at: float, label: str, repeat="") -> int:
         with self._lock:
             cur = self._conn.execute(
-                "INSERT INTO reminders (fire_at, label) VALUES (?, ?)", (fire_at, label)
+                "INSERT INTO reminders (fire_at, label, repeat) VALUES (?, ?, ?)", (fire_at, label, repeat)
             )
             self._conn.commit()
             return cur.lastrowid
@@ -562,11 +937,16 @@ class AngelMemory:
     def pending_reminders(self) -> list:
         with self._lock:
             return self._conn.execute(
-                "SELECT id, fire_at, label FROM reminders WHERE done = 0 ORDER BY fire_at"
+                "SELECT id, fire_at, label, repeat FROM reminders WHERE done = 0 ORDER BY fire_at"
             ).fetchall()
 
 
 # ── AI + Voice engine ─────────────────────────────────────
+def to_box(keys: str) -> bool:
+    """Shortcuts that put the keyboard in a text box: rename, new folder, address, search."""
+    return keys.lower().replace(" ", "") in ("f2", "ctrl+shift+n", "ctrl+l", "alt+d", "ctrl+f", "ctrl+e", "ctrl+k")
+
+
 class AngelEngine:
     def __init__(self, db_path: str = DB_PATH, autostart: bool = True):
         self._client      = None
@@ -581,6 +961,9 @@ class AngelEngine:
         self._by_voice    = False               # the current request was spoken
         self._without_name = 0                  # sentences in a row that didn't have her name
         self._newest      = 0                   # number of the latest request: it replaces the ones that wait
+        self._serving     = 0                   # number of the request she is busy with
+        self._stopped     = 0                   # "stop" also counts for the requests up to this number
+        self._thinker     = None                # the thread that is busy with a request
         self._saying      = ""                  # so she does not answer her own voice
         self._last_scroll = None
         self._last_seen   = time.time()         # when the user last did something with her
@@ -607,11 +990,20 @@ class AngelEngine:
         self._glide_id    = 0
         self._glide_done  = threading.Event()
         self._last_cursor = None
+        self._pushed      = 0                   # how far the user moved the mouse while she carried it
         self._answer      = None                # her open yes/no question
         self._answered    = threading.Event()
+        self._asked_at    = 0.0                 # when she asked it
+        self._said_yes    = 0.0                 # when the last one got its yes
         self._last_pat    = 0.0
         self._hands       = None
         self._working     = False
+        self._steering    = False       # a longer job is going on: new words change it
+        self._coming      = 0           # new words that are still being translated
+        self._notes       = []          # new words for the job
+        self._notes_lock  = threading.Lock()
+        self._opened_live = ""
+        self._early       = None        # (app, when): opened while the user was still talking
         self._cancelled   = False       # "stop" came while she was still thinking about the request
         self._greeted     = False
         self._luna        = None                # her main brain, when it is on
@@ -619,6 +1011,7 @@ class AngelEngine:
         self._tongue = ""               # the language of the last request, "" for English
         self._said = ""                 # that request in the user's own words
         self._known_lines, self._learning = None, set()
+        self._last_open   = ""                  # the program she opened last
         self._last_app    = None                # (file, time) of the app she made last
         if autostart:
             threading.Thread(target=self._init_all, daemon=True).start()
@@ -633,7 +1026,8 @@ class AngelEngine:
             threading.Thread(target=self._wake_luna, daemon=True).start()
         self._init_tts()
         threading.Thread(target=self._init_ears, daemon=True).start()
-        self._reminders.restore(self._memory, self._emit, self._speak)
+        threading.Thread(target=installed_apps, daemon=True).start()        # takes a second or two, so not at the first "open ..."
+        self._reminders.restore(self._memory, self._emit, self._speak_surely)
         self._emit("status", {"state": "LISTENING"})
         threading.Thread(target=self._keep_company, daemon=True).start()
         threading.Thread(target=self._battery_monitor, daemon=True).start()
@@ -656,15 +1050,15 @@ class AngelEngine:
                 charging = batt.power_plugged
 
                 if not charging and pct <= 10 and not alerted_10:
-                    alerted_10 = True
+                    alerted_10 = alerted_30 = True
                     msg = f"Daddy, battery is critically low at {pct}%. Plug in now!"
                     self._emit("reminder", {"content": msg})
-                    self._speak(msg)
+                    self._speak_surely(msg)
                 elif not charging and pct <= 30 and not alerted_30:
                     alerted_30 = True
                     msg = f"Daddy, battery is at {pct}%. You should plug in soon."
                     self._emit("reminder", {"content": msg})
-                    self._speak(msg)
+                    self._speak_surely(msg)
 
                 if charging or pct > 35:
                     alerted_30 = False
@@ -678,7 +1072,8 @@ class AngelEngine:
         with self._history_lock:
             if len(self._history) > MAX_HISTORY:
                 self._history = self._history[-MAX_HISTORY:]
-            while self._history and self._history[0]["role"] != "user":
+            role = lambda m: m["role"] if isinstance(m, dict) else m.role      # Gemini has its own kind of messages
+            while self._history and role(self._history[0]) != "user":
                 self._history.pop(0)
 
     def _init_gemini(self):
@@ -772,8 +1167,8 @@ class AngelEngine:
             self._luna_works()
             return answer
 
-        def with_local():
-            options = {k: v for k, v in (("max_tokens", tokens), ("temperature", temperature)) if v is not None}
+        def with_local(patience=None):
+            options = {k: v for k, v in (("max_tokens", tokens), ("temperature", temperature), ("timeout", patience)) if v is not None}
             r = self._client.chat.completions.create(
                 model=self._current_model, messages=[{"role": "system", "content": system}, *messages], **options)
             return (r.choices[0].message.content if r.choices else None) or ""
@@ -782,9 +1177,13 @@ class AngelEngine:
             return with_local()
         if quick:
             try:
-                return with_local()
-            except Exception:
-                return with_luna()
+                return with_local(15)           # Luna is there too, so don't wait long for a stuck local AI
+            except Exception as problem:
+                try:
+                    return with_luna()
+                except Exception as e:
+                    self._luna_failed(e)
+                    raise problem
         try:
             return with_luna()
         except Exception as e:
@@ -799,6 +1198,40 @@ class AngelEngine:
         return f"I'm using {self._current_model}, Daddy."
 
     # ── Making small apps ─────────────────────────────────
+    def _board(self, state: str, **more):
+        """The board next to her, where the user can watch her work."""
+        self._emit("board", {"state": state, **more})
+
+    def _write_live(self, system: str, ask: str, place="") -> str:
+        """Luna writes a file, and every word is shown while it comes. With a `place` the file also grows in VS Code."""
+        import apps
+        whole, code, shown, saved, opened = "", "", 0.0, 0.0, False
+
+        def go_on():
+            if self._dropped():
+                raise InterruptedError("stopped")
+        self._board("Thinking", text="")
+        for piece in self._luna.stream(system, ask, timeout=150, tick=go_on):
+            go_on()
+            whole += piece
+            now = time.time()
+            if now - shown < 0.08:
+                continue
+            shown, code = now, apps.so_far(whole)
+            if not code:
+                continue
+            self._board("Writing", text=code)
+            if place and now - saved > 0.4:
+                saved = now
+                with open(place, "w", encoding="utf-8") as f:
+                    f.write(code)
+                if not opened:
+                    opened = True
+                    self._opened_live = apps.edit(place)
+        go_on()
+        self._board("Writing", text=apps.so_far(whole))
+        return whole
+
     def _make(self, message: str, change=False):
         """Luna writes a one-page app; it is tested in a hidden browser, saved and opened."""
         import apps
@@ -806,32 +1239,125 @@ class AngelEngine:
             self._reply_local(message, "[gesture:sad] I need Luna to make apps, Daddy, and she isn't available right now. "
                                        "My little brain gets the code wrong. Ask me again in a bit?")
             return
-        self._reply_aside("Ooh, let me make that! Give me a minute.")
+        self._reply_aside("Ooh, let me make that! Watch me write it.")
         self._emit("status", {"state": "THINKING"})
-        old = open(self._last_app[0], encoding="utf-8").read() if change else ""
+        self._board("Thinking", kind="code", title=f"{apps.title_of(message) if not change else os.path.splitext(os.path.basename(self._last_app[0]))[0]} (web page)")
+        old = open(self._last_app[0], encoding="utf-8", errors="replace").read() if change else ""
         ask = f"Here is the app:\n{old}\n\nChange it like this: {message}" if change else message
         problem = "it came out empty"
         try:
             for _ in range(2):                  # one more try when the first has a mistake
-                page = apps.clean(self._luna.ask(apps.WRITE, ask, timeout=150))
+                page = apps.clean(self._write_live(apps.WRITE, ask))
+                if self._dropped():
+                    break
                 if page:
+                    self._board("Trying it out")
                     problem = apps.test(page)
+                    if self._dropped():         # testing takes a while too
+                        break
                     if not problem:
                         break
+                    self._board("Found a mistake, fixing it")
                     ask = f"{ask}\n\nYour last version:\n{page}\n\nIt has this mistake: {problem}\nWrite the whole file again, fixed."
+        except InterruptedError:
+            pass
         except Exception as e:
             self._luna_failed(e)
             problem = "Luna stopped halfway"
+        if self._dropped():
+            self._board("Stopped")
+            return
         if problem:
+            self._board("Stopped")
             print(f"[Angel] App not finished: {problem}")
             self._reply_local(message, "[gesture:sad] I tried, Daddy, but it didn't come out right, so I didn't keep it. Want me to try again?")
             return
         self._luna_works()
-        path = apps.save(page, self._last_app[0] if change else None)
+        path = apps.save(page, self._last_app[0] if change and not apps.language_of(self._last_app[0]) else None)
         self._last_app = (path, time.time())
+        self._board("Done")
         apps.show(path)
         self._reply_local(message, "[gesture:excited] " + ("All changed! Take a look, Daddy." if change else
                           "Ta-da! I made it, Daddy. It's open now, and saved in your Angel apps folder."))
+
+    def _make_code(self, message: str, name: str, change=False):
+        """Luna writes a real program. It is compiled first, then opened in VS Code."""
+        import apps
+        if not self._luna_ready():
+            self._reply_local(message, "[gesture:sad] I need Luna to write programs, Daddy, and she isn't available right now. "
+                                       "My little brain gets the code wrong. Ask me again in a bit?")
+            return
+        self._reply_aside(f"Ooh, a {name} program! Watch me write it.")
+        self._emit("status", {"state": "THINKING"})
+        old = open(self._last_app[0], encoding="utf-8", errors="replace").read() if change else ""
+        same = change and apps.language_of(self._last_app[0]) == name
+        ask = f"Here is what we have:\n{old}\n\n{'Change it like this' if same else f'Write it as a {name} program'}: {message}" if change else message
+        path = self._last_app[0] if same else apps.new_place(name, apps.title_of(message + (" " + self._last_app[0] if change else "")))
+        problem, tested, written = "it came out empty", False, False
+        self._opened_live = ""                      # the editor, once it shows the file while it grows
+        self._board("Thinking", kind="code", title=os.path.basename(path))
+        try:
+            for turn in range(3):
+                # A program that already works is only replaced when the new one is whole
+                code = apps.clean_code(self._write_live(apps.WRITE_CODE.format(language=name), ask, place=path if not same and not turn and apps.vs_code() else ""))
+                if self._dropped():
+                    break
+                if code:
+                    written = True
+                    with open(path, "w", encoding="utf-8") as f:
+                        f.write(code)
+                    self._board("Checking that it builds")
+                    problem, tested = apps.build(name, path)
+                    if not problem or self._dropped():
+                        break
+                    self._board("Found a mistake, fixing it")
+                    ask = f"{ask}\n\nYour last version:\n{code}\n\nThe compiler says:\n{problem}\nWrite the whole file again, fixed."
+        except InterruptedError:
+            pass
+        except Exception as e:
+            self._luna_failed(e)
+            problem = "Luna stopped halfway"
+        dropped = self._dropped()
+        self._board("Stopped" if problem or dropped else "Done")
+        if problem or dropped:
+            print(f"[Angel] Program not finished: {'stopped' if dropped else problem[:200]}")
+            if same and written:                    # keep the version that worked
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(old)
+                apps.build(name, path)
+            elif not same:
+                shutil.rmtree(os.path.dirname(path), ignore_errors=True)
+            if dropped:
+                return
+            self._reply_local(message, "[gesture:sad] I tried, Daddy, but it didn't come out right, so I didn't keep it. Want me to try again?")
+            return
+        self._luna_works()
+        self._last_app = (path, time.time())
+        editor = self._opened_live or apps.edit(path)
+        self._reply_local(message, f"[gesture:excited] Ta-da! Your {name} program is open in {editor}, Daddy. " +
+                          ("I tested that it builds. Say \"run it\" and I'll start it!" if tested else f"I couldn't test it, because this computer has no {name} compiler."))
+
+    def _run_made(self, message: str):
+        """'run it': start the program she made last."""
+        import apps
+        path = self._last_app[0]
+        name = apps.language_of(path)
+        if not name:
+            apps.show(path)
+            self._reply_local(message, "[gesture:excited] Here it is, Daddy!")
+            return
+        if apps.changed(path):                  # the user edited it in VS Code
+            problem, _ = apps.build(name, path)
+            if problem:
+                print(f"[Angel] Program not started: {problem[:200]}")
+                self._reply_local(message, "[gesture:think] There is a mistake in the code now, Daddy, so it can't start. Say \"fix it\" and I'll repair it.")
+                return
+        if apps.powerful(path):
+            self._reply_local(message, "This one can change files or use the internet, Daddy, so please look at it first and start it yourself in VS Code.")
+        elif apps.run(path):
+            self._reply_local(message, "[gesture:excited] It's running in the black window, Daddy. Type there!")
+        else:
+            self._reply_local(message, "[gesture:sad] I can't start it, Daddy. This computer is missing the program that runs it.")
 
     def _init_openai_compat(self):
         """Initialize an OpenAI-compatible backend (FreeLLMAPI, LM Studio, Ollama, etc.)."""
@@ -945,6 +1471,9 @@ class AngelEngine:
             from ears import Ears
             self._ears = Ears(self.heard, lambda on: self._emit("ear", {"on": on}), self._trouble)
             self._ears.on = self._wake_active
+            self._ears.awake = lambda: time.time() < self._awake_until + 3
+            self._ears.spoke = lambda: self._last_spoke
+            self._ears.hint = self._hinted
             self._ears.start()
             print('[Angel] Listening. Say "Angel, ..." or hold Ctrl+Space and talk.')
         except Exception as e:
@@ -1014,9 +1543,16 @@ class AngelEngine:
 
     def _own_voice(self, text: str) -> bool:
         """Did the microphone pick up Angel herself from the speakers?"""
-        mine = set(re.sub(r"[.,!?;:।۔؟،、。！？…¡¿]", " ", self._saying.lower()).split())
-        words = re.sub(r"[.,!?;:।۔؟،、。！？…¡¿]", " ", text.lower()).split()
-        return bool(words) and sum(w in mine for w in words) / len(words) >= 0.7
+        def words_of(line):                     # "Mm-hmm" is "Mm-hm"
+            return re.sub(r"(.)\1+", r"\1", re.sub(r"[.,!?;:।۔؟،、。！？…¡¿]", " ", line.lower())).split()
+        mine, words = words_of(self._saying), words_of(text)
+        if is_stop(text) and len(mine) > 6:     # the word "stop" somewhere in her story, but only "stop" was heard: that's the user
+            return False
+        if words and sum(w in set(mine) for w in words) / len(words) >= 0.7:
+            return True
+        # Her Hindi is often written down in Urdu letters, and the other way round
+        return (languages.alphabet(text) != languages.alphabet(self._saying) and not languages.is_one(text, languages.YES | languages.NO | languages.STOP)
+                and languages.sounds_in(text, self._saying))
 
     def heard(self, text: str, held=False, began=None, clear=True):
         """A finished sentence from the microphone. Anything that isn't meant for her is dropped, never stored."""
@@ -1024,19 +1560,24 @@ class AngelEngine:
         if self._locked():                      # nobody else in the room gets to use the computer
             return
         began = began or time.time()
-        button, self._button_until = began < self._button_until, 0
+        button = self._button_until - 13 < began < self._button_until       # not what was said before the click
         over_her = self._speaking.is_set() or began < self._last_spoke + 0.4
         if not text:
             if held:
                 self._emit("mic_stopped", {})
-                self._reply_aside(soul.line("missed"))
+                threading.Thread(target=self._reply_aside, args=(soul.line("missed"),), daemon=True).start()     # translating it can take long
             return
         if not held and over_her and self._own_voice(text):
             return
+        if held or button:
+            self._button_until = 0
         name, ask = called(text)
         reply = ask if name else text             # "Okay, Angel..." only calls her: it is not a yes
-        if self._answer == "waiting" and yes_or_no(reply) is not None:
-            self.answer(yes_or_no(reply))
+        answer = yes_or_no(reply)
+        if self._answer == "waiting" and answer is not None:
+            # A yes can delete something: it has to be clear, and said after the question
+            if not answer or (held or clear) and began >= self._asked_at:
+                self.answer(answer)
             return
         if (self._working or self._busy.locked() or self._speaking.is_set()) and is_stop(ask or text):
             self._emit("heard", {"text": text})
@@ -1059,6 +1600,29 @@ class AngelEngine:
             return
         self._by_voice = True
         self.send_message(ask if name else text)
+
+    def _hinted(self, text: str, began: float, clear=True):
+        """The user takes a breath in the middle of a sentence. "Angel, open Notepad and ..." is enough to open Notepad."""
+        from ears import called
+        if not clear or os.name != "nt" or self._busy.locked() or self._speaking.is_set() or began < self._last_spoke + 0.4 or self._locked():
+            return
+        name, ask = called(text)
+        m = (name or began < self._awake_until) and EARLY_RE.fullmatch((ask if name else text).strip())
+        if not m or self._in_game():
+            return
+        app, how = app_wish(m[1])
+        known = APP_MAP.get(app) or ""
+        place = "" if how == "web" or not app else known if known and not known.startswith("http") else find_installed(app, again=False)
+        if not place or self._early and self._early[0] == app and time.time() - self._early[1] < 15:
+            return
+        try:
+            from hands import windows
+            self.hands().early = {w.hwnd for w in windows(self._own_pids)}, time.time()
+            self._early = app, time.time()
+            self._launch(place)
+        except Exception as e:
+            self._early = self.hands().early = None
+            print(f"[Angel] Opening early: {type(e).__name__}")
 
     def _answer_call(self):
         """'Yes, Daddy?', unless the user is already talking on."""
@@ -1251,22 +1815,49 @@ class AngelEngine:
             return f"Opening Spotify web search for '{query}', Daddy."
 
     def _open_app(self, verb: str, raw_name: str) -> str:
-        name = clean_app_name(raw_name)
+        if re.fullmatch(r"ms-settings:[a-z-]*", raw_name.strip().lower()):      # only a page of the Settings app
+            self._launch(raw_name.strip().lower())
+            return "Opening settings for you, Daddy~"
+        name, how = app_wish(raw_name)
+        if not name and how == "app" and self._last_open:
+            name = self._last_open              # "open the downloaded app": the one we were talking about
+        if not name:
+            return ""
+        early, self._early = self._early, None
+        if early and early[0] == name and how != "web" and time.time() - early[1] < 20:
+            self._last_open = name              # it opened while the user was still talking
+            return f"Opening {name} for you, Daddy~"
+        if self._hands and early:
+            self._hands.early = None
         target = APP_MAP.get(name)
+        website = target if (target or "").startswith("http") else ""
 
-        if target is not None:
-            # Known app / URL in our map
+        # An app on this computer is better than its website, unless the browser was asked for
+        places = [] if how == "web" else [target] if target and not website else [find_installed(name), find_start_menu_app(name)]
+        if target and not website and how != "web":
+            places.append(find_installed(name))
+        home = "" if how == "web" or any(places) else next((n for n in LAUNCHERS.get(name, ()) if n in installed_apps()), "")
+        if home:                                    # nothing here is called Minecraft, but this starts it
+            self._launch("shell:AppsFolder\\" + installed_apps()[home])
+            self._last_open = name
+            return f"Opening {home.title()} for you, Daddy. Your {name.title()} is in there~"
+        problem = None
+        for place in filter(None, places):
             try:
-                self._launch(target)
+                self._launch(place)
+                self._last_open = name
                 return f"Opening {name} for you, Daddy~"
             except Exception as e:
-                return f"Couldn't open {name}, Daddy: {e}"
-
-        # An installed app from the Start menu ("open blender")
-        shortcut = find_start_menu_app(name)
-        if shortcut:
+                problem = problem or e
+        if website and how == "app":
+            self._last_open = name
+            return f"Couldn't find the {name} app on this computer, Daddy. Say \"open {name} in the browser\" and I'll open the website."
+        if website or problem:
             try:
-                self._launch(shortcut)
+                if not website:
+                    raise problem
+                self._launch(website)
+                self._last_open = name
                 return f"Opening {name} for you, Daddy~"
             except Exception as e:
                 return f"Couldn't open {name}, Daddy: {e}"
@@ -1301,7 +1892,7 @@ class AngelEngine:
             return
         self._last_seen = time.time()
         if is_stop(message) and (self._working or self._busy.locked() or self._speaking.is_set()):
-            self._cancelled = True
+            self._cancelled, self._stopped = True, self._newest
             if self._working:
                 self.stop_hands()
             else:
@@ -1309,15 +1900,89 @@ class AngelEngine:
             self._emit("status", {"state": "LISTENING"})
             return
         if message:
-            threading.Thread(target=self._send_thread, args=(message,), daemon=True).start()
+            threading.Thread(target=self._steer if self._steering else self._send_thread, args=(message,), daemon=True).start()
+
+    # ── New words in the middle of a job ──────────────────
+    def _steer(self, message: str):
+        """The user says something while she works on the screen: it changes the job, and she doesn't start again."""
+        import apps
+        plain = TAIL_RE.sub(r"\1", LEAD_RE.sub("", message.strip()))
+        later = AFTER_RE.match(message.strip())
+        if later or self._reminders.plan(plain) or self._reminders.order(plain, act=False) or CODE_RE.match(plain) and apps.language(plain):
+            self._send_thread(message[later.end():] if later else message, queued=True)
+            return
+        with self._notes_lock:
+            self._coming += 1
+        self.hands().changed = True             # she holds still until the words are understood
+        words = None
+        try:
+            self._emit("doing", {"text": "Listening to you"})
+            words = message if self._luna_ready() else self._in_english(message)     # Luna knows every language: no time lost
+        except Exception as e:
+            print(f"[Angel] New words: {type(e).__name__}")
+            words = message
+        finally:
+            with self._notes_lock:
+                self._coming -= 1
+                late = bool(words) and not self._steering       # the job was finished meanwhile
+                if words and not late:
+                    self._notes.append(words[:500])
+                    self.hands().changed = True
+        if late:
+            self._send_thread(message)
+        elif words:
+            self._memory.save("user", message)
+            self._emit("doing", {"text": f"You: {message[:120]}", "step": True, "note": True})
+            self._say_aside(self._local(soul.line("change"), wait=False))
+
+    def _new_words(self) -> list:
+        """What the user said meanwhile. Waits while it is still being translated."""
+        until = time.time() + 20
+        while self._coming and time.time() < until and not self._cancelled:
+            time.sleep(0.05)
+        with self._notes_lock:
+            notes, self._notes = self._notes, []
+        return notes
+
+    def _wait_for_user(self, hwnd) -> bool:
+        """The user has the mouse. Wait until it is quiet again, then go back to her window."""
+        self._emit("doing", {"text": "Your turn. I go on when you let go"})
+        self._say_aside(self._local(soul.line("yours"), wait=False))
+        until = time.time() + 120
+        while time.time() < until:
+            self.hands().check()
+            if self._user_idle() > 1.5:
+                return self.hands().back(hwnd)
+            time.sleep(0.1)
+        return False
+
+    def _step(self, step: dict, asked="", element=None) -> str:
+        """One step with her hands, and a line on the screen about what she is doing."""
+        self._emit("doing", {"text": doing(step, element), "step": True, "words": step.get("text", "")[:1500]})
+        problem = "stopped"
+        try:
+            problem = self.hands().do(step, asked, element) if asked else self.hands().do(step, element=element)
+            return problem
+        finally:
+            self._emit("did", {"ok": not problem})
 
     # ── Using the PC with her hands ───────────────────────
     def hands(self):
         if self._hands is None:
             from hands import Hands
             self._hands = Hands(self._glide, self._confirm, lambda name: self._open_app("open", name),
-                                self._launch, lambda: self._own_pids, self._point)
+                                self._launch, lambda: self._own_pids, self._point, lambda: self._playing(), self._fly)
         return self._hands
+
+    def _playing(self) -> bool:
+        """Is a game in front? Then her hands stay off. A film or a page in full screen is fine."""
+        from hands import _BROWSERS, fills_screen, in_front, windows
+        if not self._in_game():
+            return False
+        front = in_front()
+        if any(w.hwnd == front and w.program in _BROWSERS | {"vlc", "powerpnt"} for w in windows(self._own_pids)):
+            return False
+        return not self._full_screen() or fills_screen(front)       # Windows sometimes says "full screen" about something behind it
 
     def stop_hands(self):
         self.hands().stopping = True
@@ -1326,6 +1991,9 @@ class AngelEngine:
 
     def answer(self, yes: bool):
         if self._answer == "waiting":
+            if yes and time.time() - self._said_yes < 0.7:      # the second half of a double click on the question before
+                return
+            self._said_yes = time.time() if yes else 0.0
             self._answer = "yes" if yes else "no"
             self._answered.set()
 
@@ -1333,25 +2001,43 @@ class AngelEngine:
         """Ask before anything that sends, deletes, pays or can't be undone."""
         question = self._local(f"Should I {action}, Daddy?")
         self.hands().check()
+        self._answered.clear()                  # first: a very quick "yes" must not be wiped out
+        self._asked_at = time.time()
         self._answer = "waiting"
-        self._answered.clear()
+        self._emit("doing", {"text": "Waiting for your answer"})
         self._emit("confirm", {"text": question})
         self._emit("message", {"role": "assistant", "content": question})
         self._say_aside(question)
-        self._answered.wait(45)
-        yes = self._answer == "yes"
-        self._answer = None
-        self._emit("confirm_done", {})
+        until = time.time() + 45
+        try:
+            while not self._answered.wait(0.1) and time.time() < until:
+                self.hands().check()            # Esc
+            yes = self._answer == "yes"
+        finally:
+            self._answer = None
+            self._emit("confirm_done", {})
         self.hands().check()
+        if yes and self.hands().playing():      # back in the game meanwhile
+            from hands import Playing
+            raise Playing()
         return yes
 
     def _say_aside(self, text: str):
         """Talk while her hands keep working."""
         threading.Thread(target=self._speak, args=(text,), daemon=True).start()
 
+    def _fly(self, x: int, y: int):
+        """Angel flies to a point alone. The mouse stays with the user."""
+        if self._mate:
+            self._glide_id += 1
+            self._glide_done.clear()
+            self._emit("hand", {"x": x, "y": y, "id": self._glide_id, "own": True})
+            self._glide_done.wait(5)
+            self._glide_done.set()
+
     def _glide(self, x: int, y: int):
         """Angel flies to a point and brings the mouse along. Without the desktop window the mouse goes alone."""
-        from hands import cursor, user32
+        from hands import Moved, cursor, user32
         hands = self.hands()
         if self._mate:
             self._glide_id += 1
@@ -1359,16 +2045,24 @@ class AngelEngine:
             self._last_cursor = None
             self._emit("hand", {"x": x, "y": y, "id": self._glide_id})
             self._glide_done.wait(5)
+            self._glide_done.set()              # too slow: from here on her hand doesn't move the mouse
             self._last_cursor = None
         hands.check()
         x0, y0 = cursor()
         if abs(x0 - x) + abs(y0 - y) > 3:
+            pushed = 0
             for i in range(1, 26):
                 t = i / 25
                 t = t * t * (3 - 2 * t)
                 user32.SetCursorPos(round(x0 + (x - x0) * t), round(y0 + (y - y0) * t))
+                at = cursor()
                 hands.check()
                 time.sleep(0.014)
+                now = cursor()
+                pushed += abs(now[0] - at[0]) + abs(now[1] - at[1])
+                if pushed > 60:                 # the user took the mouse back
+                    raise Moved()
+            user32.SetCursorPos(x, y)
 
     def hand_at(self, x: int, y: int):
         """The desktop window reports where her hand is; the mouse goes there too."""
@@ -1377,15 +2071,19 @@ class AngelEngine:
             return
         if self._last_cursor:
             cx, cy = cursor()
-            if abs(cx - self._last_cursor[0]) + abs(cy - self._last_cursor[1]) > 60:
-                self.stop_hands()           # the user took the mouse back
+            self._pushed += abs(cx - self._last_cursor[0]) + abs(cy - self._last_cursor[1])     # a calm hand moves a little each time
+            if self._pushed > 60:
+                self.hands().moved = True   # the user took the mouse back
+                self._glide_done.set()
                 return
+        else:
+            self._pushed = 0
         user32.SetCursorPos(x, y)
-        self._last_cursor = (x, y)
+        self._last_cursor = cursor()            # at the edge of the screen it stays behind
 
     def _use_hands(self, message: str, steps=None, show=False):
         """Carry out steps from a command, or let the AI choose them one by one for a bigger task."""
-        from hands import Stopped
+        from hands import Playing, Stopped
         hands = self.hands()
         hands.begin(message)
         self._working = True
@@ -1393,6 +2091,8 @@ class AngelEngine:
         try:
             if self._cancelled:
                 raise Stopped()
+            if not show and hands.playing():
+                raise Playing()
             if show:
                 reply = self._show(message)
             elif steps:
@@ -1400,19 +2100,28 @@ class AngelEngine:
                     self._say_aside(self._local(soul.line("start"), wait=False))
                 reply = ""
                 for step in steps:
-                    reply = hands.do(step, asked=message)
+                    reply = self._step(step, asked=message)
                     if reply:
                         break
                 self._last_scroll = (time.time(), steps[0]) if len(steps) == 1 and steps[0]["do"] == "scroll" else None
                 reply = reply or hands.note or soul.line("done")
                 self._mood.change(0.1)
             else:
+                self._board("Working", kind="steps", title=(self._said or message)[:120])
                 reply = self._agent(message)
+                self._board("Done")
+        except Playing:
+            reply = "You're in your game, Daddy, so I keep my hands off the mouse. Ask me again when you're out of it."
         except Stopped:
             reply = soul.line("stopped")
         finally:
-            self._working = False
+            with self._notes_lock:
+                self._working = self._steering = False
+                missed, self._notes = self._notes, []
             self._emit("hand_free", {})
+            self._board("Stopped")              # after "Done" this changes nothing
+        if missed and not self._cancelled:              # said in the very last moment
+            threading.Thread(target=self._send_thread, args=(" ".join(missed),), daemon=True).start()
         self._reply_local(message, reply)
 
     def _point(self, x: int, y: int, label: str):
@@ -1429,88 +2138,182 @@ class AngelEngine:
 
     def _screen(self):
         """What is on screen, as the numbered list the AI reads."""
+        from hands import private
         window, items = self.hands().look()
+        if self._luna and private(window):          # these words must not leave the computer
+            return items, "", "WINDOW: a private one\nON SCREEN:\nhidden. You never read password managers and private browser windows: say so, and stop there"
+        if self._luna and window and getattr(window, "shell", "") != "menu" and hasattr(self.hands(), "others"):
+            others = self.hands().others()
+        else:
+            others = []
         items = [e for e in items if e.name or e.role == "text box"][:110]
         listed = "\n".join(f"#{i} {e.role}: {e.name[:70] or '(no name)'}" + (f' = "{e.state}"' if e.state else " = empty" if e.role == "text box" else "") for i, e in enumerate(items, 1))
-        return items, listed, f"WINDOW: {window.title[:90] if window else 'none'}\nON SCREEN:\n{listed or 'nothing I can read'}"
+        return items, listed, f"WINDOW: {window.title[:90] if window else 'none'}\n" + (f"ALSO OPEN: {', '.join(others)[:300]}\n" if others else "") + f"ON SCREEN:\n{listed or 'nothing I can read'}"
+
+    def _streamed(self, system: str, text: str, image=None):
+        """The lines of Luna's answer, each one as soon as it is finished."""
+        useful = lambda line: line.strip(" `") and not line.strip().startswith("```")  # noqa: E731
+        answer, line, shown = self._luna.stream(system, text, image=image, timeout=40, tick=self.hands().check), "", 0.0
+        try:
+            for piece in answer:
+                line += piece
+                words = re.match(r"\s*(?:type|replace)\s+(?:#\d+\s*)?[\"“](.{12,})", line.rsplit("\n", 1)[-1], re.S)
+                if words and time.time() - shown > 0.1:         # a long text: show it while she thinks it up
+                    shown = time.time()
+                    self._emit("draft", {"text": words[1].replace("\\n", "\n").replace('\\"', '"').rstrip('"\\')[:1500]})
+                while "\n" in line:
+                    ready, line = line.split("\n", 1)
+                    if useful(ready):
+                        yield ready
+            if useful(line):
+                yield line
+        finally:
+            answer.close()
+
+    def _next_lines(self, text: str, view):
+        """The next steps. From Luna they come one by one: the first is carried out while she writes the second."""
+        from hands import Stopped
+        if view or self._luna_ready() and getattr(self, "_openai_mode", False):
+            some = False
+            try:
+                for line in self._streamed(soul.WORK + (soul.EYES if view else ""), text, view.jpeg if view else None):
+                    if not some:
+                        some = True
+                        self._luna_works()
+                    yield line
+                if not some:
+                    raise RuntimeError("empty answer")
+                return
+            except Stopped:
+                raise
+            except Exception as e:
+                self._luna_failed(e)
+                if some:                        # what she got is done: look again, then with the other brain
+                    return
+        for line in self._ask(soul.WORK, text).splitlines():
+            if line.strip(" `") and not line.strip().startswith("```"):
+                yield line
 
     def _agent(self, goal: str) -> str:
-        """Freefall's loop: look, let the AI write a few command lines, carry them out, look again."""
-        from hands import parse_line
+        """Freefall's loop: look, let the AI write a few command lines, carry them out while they are written, look again.
+        Like Skydive, the user can say something new in between, or take the mouse for a moment."""
+        from itertools import islice
+        from hands import Changed, Moved, parse_line
         hands, done, before, stuck, repeats = self.hands(), [], None, 0, 0
         view = None
         tried, in_box = set(), False        # lines carried out so far; is the keyboard in a text box she chose?
-        for turn in range(AGENT_TURNS):
-            hands.check()
-            items, listed, screen = self._screen()
-            view = self._see(items)
-            now = (listed, view.jpeg if view else b"")
-            if turn and now == before:
-                done.append("(the screen did not change)")
-            before = now
-            text = (f"TASK: {goal}\n\nDONE SO FAR:\n" + ("\n".join(done[-14:]) or "nothing yet")
-                    + f"\n\n{screen}\n\nTASK: {goal}\nNext lines:")
-            if view:
-                text = f"PICTURE: {view.size[0]} by {view.size[1]} pixels\n{text}"
-                lines = self._think(soul.WORK, [{"role": "user", "content": text}], 220, 0, timeout=40,
-                                    image=view.jpeg, luna_system=soul.WORK + soul.EYES).splitlines()
-            else:
-                lines = self._ask(soul.WORK, text).splitlines()
-            lines = [line for line in lines if line.strip(" `") and not line.strip().startswith("```")][:8 if view else 4]
-            hands.check()
-            worked = False
+        failed, acted, sure = set(), False, bool(re.match(r"(?:what|which|who|when|where|why|how|is|are|does|did|do (?:i|you|we|they)|can i|read|tell|find|check)\b", goal, re.I))
+        self._steering, turn, hwnd, now_doing, last_key = True, -1, None, "", ""
+        hands.wide = True
+        while turn + 1 < (LUNA_TURNS if view else AGENT_TURNS):
+            turn += 1
+            try:
+                hands.check()
+                self._emit("doing", {"text": "Looking at the screen"})
+                items, listed, screen = self._screen()
+                view = self._see(items)
+                hwnd = hands.seen[0] if getattr(hands, "seen", None) else None
+                now = (listed, view.jpeg if view else b"")
+                if before and now == before:
+                    done.append("(the screen did not change)")
+                    button = getattr(hands, "did_nothing", lambda: None)()
+                    if button:                              # pressed without the mouse: it may be tried once more, with it
+                        tried = {t for t in tried if t[1] != button}
+                before = now
+                text = (f"TASK: {goal}\n\nDONE SO FAR:\n" + ("\n".join(done[-14:]) or "nothing yet")
+                        + f"\n\n{screen}\n\nTASK: {goal}\nNext lines:")
+                if view:
+                    text = f"PICTURE: {view.size[0]} by {view.size[1]} pixels\n{text}"
+                worked, lines, fresh = False, [], False
 
-            def same(line):
-                e = parse_line(line, items, view)[1]
-                return line.strip(), (e.name, e.role) if e else None
-            fresh = [line for line in lines if same(line) not in tried or line.strip().startswith(("scroll", "wait"))]
-            if lines and not fresh:                     # only repeats: remind it once, then stop without claiming success
-                repeats += 1
-                if repeats == 2:
-                    return soul.line("unsure")
-                done.append("(all of that is done already. Is a part of the TASK still left? Do only that part. Nothing left? Write done)")
-                continue
-            lines = fresh
-            for line in lines:
-                step, element, problem = parse_line(line, items, view)
-                if step is None:
-                    done.append(f"{line[:60]} -> {problem}")
-                    break
-                if step["do"] == "done":
-                    return (step["say"] or soul.line("done"))[:600]
-                if turn == 0 and not worked and step["do"] != "say":
-                    self._say_aside(self._local(soul.line("task"), wait=False))
-                worked = True
-                if step["do"] == "say":
-                    self._reply_aside(step["say"][:200])
+                def same(line):
+                    e = parse_line(line, items, view)[1]
+                    return line.strip(), (e.name, e.role) if e else None
+                for line in islice(self._next_lines(text, view), 8 if view else 4):
+                    hands.check()
+                    lines.append(line)
+                    if same(line) in tried and not line.strip().startswith(("scroll", "wait")):
+                        continue
+                    fresh, now_doing = True, line.strip()
+                    step, element, problem = parse_line(line, items, view)
+                    if step is None:
+                        done.append(f"{line[:60]} -> {problem}")
+                        break
+                    if step["do"] == "done":
+                        if not acted and not sure:          # "Sent it!" before anything was pressed: ask once if that is really so
+                            sure = worked = True
+                            done.append("(nothing was pressed or typed yet. Was it finished before you began? Then write the same done again. Otherwise do it now)")
+                            break
+                        hands.check()
+                        with self._notes_lock:              # from here on new words are a new request
+                            if self._coming or self._notes:
+                                raise Changed()
+                            self._steering = False
+                        return (step["say"] or soul.line("done"))[:600]
+                    if turn == 0 and not worked and step["do"] != "say":
+                        self._say_aside(self._local(soul.line("task"), wait=False))
+                    worked = True
+                    if step["do"] == "say":
+                        self._reply_aside(step["say"][:200])
+                        continue
+                    if step["do"] == "wait":
+                        time.sleep(1)
+                        continue
+                    if step["do"] == "type" and not element and not in_box and not to_box(last_key) and any(e.role == "text box" for e in items):
+                        boxes = ", ".join(f"#{i} {e.name}" for i, e in enumerate(items, 1) if e.role == "text box")
+                        done.append(f'{line.strip()} -> not typed: say which text box, like type #N "text". Text boxes: {boxes[:300]}')
+                        break
+                    tried.add(same(line))
+                    last_key = step["keys"] if step["do"] == "press" else ""
+                    in_box = (step["do"] in ("type", "click_at") or step["do"] == "click" and element.role == "text box"
+                              or step["do"] == "press" and (in_box or to_box(step["keys"])))
+                    if step["do"] == "type" and element:
+                        problem = self._step({"do": "click", "what": element.name, "button": "left"}, element=element)
+                    closed = len(hands.closed)
+                    problem = problem or self._step(step, element=element)
+                    acted = acted or not problem
+                    if problem and same(line) not in failed:        # one more try, on what the next look shows
+                        failed.add(same(line))
+                        tried.discard(same(line))
+                    elif not problem:
+                        failed.discard(same(line))
+                    done.append(line.strip() + (f" -> failed: {problem}" if problem else ""))
+                    now_doing = ""
+                    if problem.startswith("Okay, I"):       # the user said no
+                        return problem
+                    if len(hands.closed) > closed:          # what is on screen now is another window
+                        done.append(f'("{hands.closed[-1][:60]}" is closed now. The window below is a DIFFERENT one. If the TASK was only to close, write done)')
+                        break
+                    if problem or step["do"] in ("open", "goto", "google", "scroll", "click_at", "switch") or (step["do"] == "click" and element.role != "text box"):
+                        break                               # the screen is different now: look again
+                    if step["do"] == "press" and step["keys"].lower() not in ("tab", "shift+tab", "ctrl+a"):
+                        break
+                if lines and not fresh:                     # only repeats: remind it once, then stop without claiming success
+                    repeats += 1
+                    if repeats == 2:
+                        return soul.line("unsure")
+                    done.append("(that did not work, twice. Try another way, or write done and say what did not work)" if any(same(line) in failed for line in lines) else
+                                "(all of that is done already. Is a part of the TASK still left? Do only that part. Nothing left? Write done)")
                     continue
-                if step["do"] == "wait":
-                    time.sleep(1)
-                    continue
-                if step["do"] == "type" and not element and not in_box and any(e.role == "text box" for e in items):
-                    boxes = ", ".join(f"#{i} {e.name}" for i, e in enumerate(items, 1) if e.role == "text box")
-                    done.append(f'{line.strip()} -> not typed: say which text box, like type #N "text". Text boxes: {boxes[:300]}')
+                stuck = 0 if worked else stuck + 1
+                if stuck == 3:
                     break
-                tried.add(same(line))
-                in_box = (step["do"] in ("type", "click_at") or step["do"] == "click" and element.role == "text box"
-                          or in_box and step["do"] == "press")
-                if step["do"] == "type" and element:
-                    problem = hands.do({"do": "click", "what": element.name, "button": "left"}, element=element)
-                closed = len(hands.closed)
-                problem = problem or hands.do(step, element=element)
-                done.append(line.strip() + (f" -> failed: {problem}" if problem else ""))
-                if problem.startswith("Okay, I"):       # the user said no
-                    return problem
-                if len(hands.closed) > closed:          # what is on screen now is another window
-                    done.append(f'("{hands.closed[-1][:60]}" is closed now. The window below is a DIFFERENT one. If the TASK was only to close, write done)')
-                    break
-                if problem or step["do"] in ("open", "goto", "google", "scroll", "click_at", "switch") or (step["do"] == "click" and element.role != "text box"):
-                    break                               # the screen is different now: look again
-                if step["do"] == "press" and step["keys"].lower() not in ("tab", "shift+tab", "ctrl+a"):
-                    break
-            stuck = 0 if worked else stuck + 1
-            if stuck == 3:
-                break
+            except (Changed, Moved) as why:
+                if now_doing:
+                    done.append(f"{now_doing} -> interrupted by the user, maybe half done: check it")
+                now_doing, before, in_box, last_key = "", None, False, ""
+                while isinstance(why, Moved):               # new words can also come while she waits
+                    try:
+                        if not self._wait_for_user(hwnd):
+                            return "[gesture:nod] You were busy there, Daddy, so I stopped. Tell me when I should go on."
+                        done.append("(the user used the computer for a moment. Look at what is on screen now)")
+                        break
+                    except (Changed, Moved) as again:
+                        why = again
+                for note in self._new_words():
+                    goal += f'\nTHEN THE USER SAID: "{note}"'
+                    hands.goal = goal
+                    tried, failed, repeats, stuck, turn = set(), set(), 0, 0, 0
         return "[gesture:sad] Mmh, I tried, but I got lost on that one. Can you give me a smaller piece of it?"
 
     def _see(self, items):
@@ -1568,7 +2371,7 @@ class AngelEngine:
             import io
             from PIL import ImageGrab
             window = self.hands().target()
-            shot = ImageGrab.grab(window.rect if window else None).convert("RGB")
+            shot = ImageGrab.grab(window.rect if window else None, all_screens=True).convert("RGB")
             shot.thumbnail((1120, 1120))
             data = io.BytesIO()
             shot.save(data, "JPEG", quality=80)
@@ -1625,7 +2428,13 @@ class AngelEngine:
         if not self._client or len(message) > 200 or (CHAT_RE.match(message) and not SCREEN_RE.search(message)):
             return "TALK"
         word = self._ask(soul.SORT, f'"{message}"', 4, quick=True).upper()
-        return "DO" if "DO" in word else "SHOW" if "SHOW" in word else "TALK"
+        found = re.search(r"\b(DO|SHOW|TALK)\b", word)       # "I DON'T KNOW" is not DO
+        if not (found and found[1] == "DO") and self._luna and self._luna_ready() and not message.strip().endswith("?"):
+            try:                                # the small brain often takes an order for a chat or a question: ask the big one
+                found = re.search(r"\b(DO|SHOW|TALK)\b", self._luna.ask(soul.SORT, f'"{message}"', timeout=10).upper()) or found
+            except Exception as e:
+                print(f"[Angel] Sorting: {type(e).__name__}")
+        return found.group(1) if found else "TALK"
 
     def pat(self):
         """Head pats get a sound, but not every second."""
@@ -1660,9 +2469,13 @@ class AngelEngine:
     def watch_windows(self, client):
         """Tell the desktop window where other windows are, so she can sit on them."""
         from hands import windows
-        last = None
+        last = game = None
         while self._mate is client:
             try:
+                playing = self._in_game()       # then the window leaves Ctrl+Space and the graphics card to the game
+                if playing != game:
+                    game = playing
+                    self._emit("game", {"on": playing})
                 now = [[w.hwnd, *w.rect] for w in windows(self._own_pids)][:12]
                 if now != last:
                     last = now
@@ -1677,16 +2490,14 @@ class AngelEngine:
             self._history = []
 
     # ── Gesture tag parsing ──────────────────────────────────
-    _GESTURE_RE = re.compile(r'\[gesture:(\w+)\]', re.IGNORECASE)
+    _GESTURE_RE = re.compile(r'\[\s*gestures?\s*:([^\]\n]*)\]', re.IGNORECASE)
     _VALID_GESTURES = {'wave','nod','shake','shy','excited','think','heart','salute','clap','sad'}
 
     def _parse_gestures(self, text: str):
         """Extract [gesture:name] tags from text, return (clean_text, gestures_list)."""
         gestures = []
         for m in self._GESTURE_RE.finditer(text):
-            g = m.group(1).lower()
-            if g in self._VALID_GESTURES:
-                gestures.append(g)
+            gestures += [g for g in re.findall(r'\w+', m.group(1).lower()) if g in self._VALID_GESTURES]
         clean = self._GESTURE_RE.sub('', text).strip()
         # Clean up extra spaces left by removed tags
         clean = re.sub(r'  +', ' ', clean)
@@ -1710,11 +2521,19 @@ class AngelEngine:
         if clean_text:
             self._speak(clean_text)
 
-    def _send_thread(self, message: str):
+    def _send_thread(self, message: str, queued=False):
+        queued = queued or self._working        # her hands are busy: this one is next
         self._newest += 1
-        mine, waited = self._newest, time.time() + (0.3 if self._working else 12)
+        mine, waited = self._newest, time.time() + 12
+        if queued:
+            self._reply_aside(soul.line("later"))
+            until = time.time() + 900
+            while not self._busy.acquire(timeout=0.3):
+                if mine <= self._stopped or time.time() > until:
+                    return
+            self._speaking_over(10)             # let her finish her sentence about the job before
         # If she is talking or thinking, the new words count and the old answer isn't spoken. Work on the screen goes on.
-        while True:
+        while not queued:
             self._interrupt.set()
             if self._busy.acquire(timeout=0.3):
                 break
@@ -1723,21 +2542,36 @@ class AngelEngine:
             if time.time() < waited:
                 continue
             self._interrupt.clear()
-            self._emit("message", {"role": "assistant",
-                "content": "One moment, Daddy — I'm still working on your last request."})
+            if mine > self._stopped:
+                self._reply_aside("One moment, Daddy — I'm still working on your last request.")
             return
         if self._speaking.is_set():     # a reminder or a remark
             self.hush()
         self._interrupt.clear()
-        self._cancelled = False
+        self._cancelled = mine <= self._stopped     # "stop" came while this one waited
+        self._serving, self._thinker = mine, threading.get_ident()
         try:
-            self._process(message)
+            if not self._cancelled:
+                self._process(message)
         except Exception as e:
             print(f"[Angel] Error: {e}")
             self._emit("status", {"state": "LISTENING"})
             self._emit("message", {"role": "assistant", "content": f"Error, Daddy: {str(e)[:200]}"})
+            self._speak("Oh no, something went wrong, Daddy. Can you ask me again?")
         finally:
+            if not self._speaking.is_set():     # never stay on "thinking": the message box is locked then
+                self._emit("status", {"state": "LISTENING"})
+            self._thinker = None
             self._busy.release()
+
+    def _speaking_over(self, seconds: float):
+        until = time.time() + seconds
+        while self._speaking.is_set() and time.time() < until:
+            time.sleep(0.1)
+
+    def _dropped(self) -> bool:
+        """Was this request stopped, or replaced by new words, while she was still thinking? Then don't start it."""
+        return self._cancelled or self._interrupt.is_set()
 
     # ── Every language ────────────────────────────────────
     def _in_english(self, message: str):
@@ -1761,6 +2595,8 @@ class AngelEngine:
         with self._history_lock:
             talk = [*self._history[-8:], {"role": "user", "content": message}]
         answer = self._think(soul.prompt(self._mood) + languages.TOGETHER, talk)
+        if self._cancelled:
+            return None
         tongue, order, say = languages.understood(answer)
         self._tongue = "" if tongue == "English" else tongue
         if self._tongue:
@@ -1787,11 +2623,11 @@ class AngelEngine:
 
     def _learn_lines(self, tongue: str):
         known = self._lines()
-        if tongue in known or tongue in self._learning:
+        texts = sorted({self._parse_gestures(t)[0] for kind in ("called", "start", "task", "done", "change", "later", "yours", "stopped", "missed", "unsure", "thinking", "pat", "dropped", "bored", "bored_night")
+                        for t in soul.LINES[kind]} | {"Right here!"})
+        if tongue in self._learning or all(t in known.get(tongue, {}) for t in texts):      # an update can bring new lines
             return
         self._learning.add(tongue)
-        texts = sorted({self._parse_gestures(t)[0] for kind in ("called", "start", "task", "done", "stopped", "missed", "unsure", "thinking", "pat", "dropped", "bored", "bored_night")
-                        for t in soul.LINES[kind]} | {"Right here!"})
         try:
             answer = self._luna.ask(languages.ANSWERS.format(language=tongue), "\n".join(f"{i}. {t}" for i, t in enumerate(texts, 1)), timeout=60)
             found = {int(n): t.strip() for n, t in re.findall(r"^\s*(\d+)[.):]\s*(.+)$", answer, re.M)}
@@ -1850,25 +2686,31 @@ class AngelEngine:
             if not self._local_ai_down(e):
                 raise
             return
-        if message is None:
+        if message is None or self._dropped():
             return
         self._mood.hear(message)
         message = TAIL_RE.sub(r"\1", LEAD_RE.sub("", message.strip()))
 
         # 1. Reminders (local — works without any AI)
-        secs, label = self._reminders.parse_reminder(message)
-        if secs is not None:
+        plan = self._reminders.plan(message)
+        if plan:
+            secs, label, repeat = plan
             mins = secs // 60
-            time_str = (f"{mins} minute{'s' if mins != 1 else ''}" if mins >= 1
-                        else f"{secs} second{'s' if secs != 1 else ''}")
-            self._reminders.schedule(secs, label, self._emit, self._speak, self._memory)
-            self._reply_local(message, f"Got it, Daddy. I'll remind you to {label} in {time_str}.")
+            when = (self._reminders.when(time.time() + secs, repeat) if repeat or mins >= 90
+                    else f"in {mins} minute{'s' if mins != 1 else ''}" if mins >= 1 else f"in {secs} second{'s' if secs != 1 else ''}")
+            self._reminders.schedule(secs, label, self._emit, self._speak_surely, self._memory, repeat=repeat)
+            self._reply_local(message, f"Got it, Daddy. I'll tell you {when}" + ("." if label == "time's up" else f": {label}."))
+            return
+        making = self._last_app and time.time() - self._last_app[1] < 1800         # "remove the timer" from the game she just made
+        about = "" if making and not self._reminders.pending() else self._reminders.order(message, self._memory)
+        if about:
+            self._reply_local(message, about)
             return
 
-        if re.match(r"(?:(?:please|(?:can|could|will) you|angel)[ ,]+)*(?:remind me|set (?:an? |my )?(?:alarm|reminder|timer))\b", message, re.I):
+        if re.match(r"(?:(?:please|(?:can|could|will) you|angel)[ ,]+)*(?:(?:remind me|set (?:an? |my )?(?:alarm|reminder|timer))\b|wake me(?: up)?(?: (?:tomorrow|at|on|early|every)\b.*)?[ .!]*$)", message, re.I):
             # Never let the chat promise a reminder that nobody sets
-            self._reply_local(message, "[gesture:think] I can do \"remind me in 10 minutes\" or \"remind me at 5 pm\", Daddy, "
-                                       "but not other days or repeating ones yet. When should I remind you?")
+            self._reply_local(message, "[gesture:think] At what time, Daddy? Say it like \"remind me tomorrow at 5 pm to call mom\" "
+                                       "or \"remind me every day at 8 am\".")
             return
 
         # 2. Sums: exact, where a small AI would guess
@@ -1882,9 +2724,39 @@ class AngelEngine:
             return
 
         # 2. A small app ("make me a calculator", then "make it pink")
-        change = bool(self._last_app and time.time() - self._last_app[1] < 1800 and REMAKE_RE.match(message.strip()))
+        import apps
+        recent = self._last_app and time.time() - self._last_app[1] < 1800 and os.path.isfile(self._last_app[0])
+        other = apps.other_language(message) if recent else ""          # "no, in C"
+        change = bool(recent and (other or REMAKE_RE.match(message.strip())))
+        made = apps.language_of(self._last_app[0]) if recent else ""
+        if recent and (CODE_VIEW_RE.fullmatch(message.strip()) or made and other == made):
+            self._reply_local(message, f"[gesture:nod] The {made + ' ' if made else ''}code is open in {apps.edit(self._last_app[0])}, Daddy.")
+            return
+        run = recent and RUN_RE.fullmatch(message.strip())
+        # "start the minecraft game" or "open the notepad" isn't the calculator she made
+        known = re.sub(r"[\W_]+", " ", f"new last same {'c cpp' if made in ('C', 'C++') else made} language program code file project app application game web page website {self._last_app[0]}".lower()).split() if run else []
+        if run and all(w in known for w in re.sub(r"[\W_]+", " ", (run[1] or "").lower().replace("+", "p")).split()) and not (self._last_open and APP_AGAIN_RE.fullmatch(message.strip())):
+            self._run_made(message)
+            return
+        code = other or (apps.language(message) if change or CODE_RE.match(message.strip()) else "")
+        if change and made and not code and apps.WEB_PAGE.search(message):
+            made = ""                                                    # "make it a website": no longer a program
+        if self._luna and (code or change and made):
+            self._make_code(message, code or made, change)
+            return
         if self._luna and (change or MAKE_RE.match(message.strip())):
+            before = self._last_app
             self._make(message, change)
+            if self._last_app != before and apps.IN_VS_CODE.search(message):
+                apps.edit(self._last_app[0])
+            return
+
+        # 2. "no, the downloaded app"
+        if self._last_open and APP_AGAIN_RE.fullmatch(message.strip()):
+            self._reply_local(message, self._open_app("open", self._last_open + " app"))
+            return
+        if (APP_MAP.get(self._last_open) or "").startswith("http") and WEB_AGAIN_RE.fullmatch(message.strip()):
+            self._reply_local(message, self._open_app("open", self._last_open + " in the browser"))
             return
 
         # 2. Mouse and keyboard ("click search", "open notepad and type hello")
@@ -1913,6 +2785,8 @@ class AngelEngine:
                 if self._cancelled:
                     self._reply_local(message, soul.line("stopped"))
                     return
+                if self._dropped():
+                    return
                 if kind == "LOOK" and self._client:
                     self._reply_local(message, self._look(message))
                     return
@@ -1929,6 +2803,7 @@ class AngelEngine:
             self._emit("status", {"state": "LISTENING"})
             self._emit("message", {"role": "assistant",
                 "content": NO_AI_REPLY})
+            self._speak(NO_AI_REPLY)
             return
 
         prompt = message
@@ -1948,31 +2823,25 @@ class AngelEngine:
     def _process_gemini(self, message: str, prompt: str):
         """Handle AI via Google Gemini SDK."""
         from google.genai import types
-        with self._history_lock:
-            self._history.append(types.Content(role="user", parts=[types.Part(text=prompt)]))
+        turn = lambda role, text: types.Content(role=role, parts=[types.Part(text=text)])
         self._emit("status", {"state": "THINKING"})
-        try:
-            response = self._client.models.generate_content(
-                model=GEMINI_MODEL,
-                contents=self._history,
-                config=types.GenerateContentConfig(system_instruction=soul.prompt(self._mood)),
-            )
-        except Exception:
-            with self._history_lock:
-                self._history.pop()          # don't leave an unanswered turn in the history
-            raise
+        response = self._client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=[*self._history, turn("user", prompt)],
+            config=types.GenerateContentConfig(system_instruction=soul.prompt(self._mood)),
+        )
+        if self._cancelled:
+            return
 
         text = response.text
         if not text:                     # blocked / empty response
-            with self._history_lock:
-                self._history.pop()
             text = "I couldn't put an answer together for that one, Daddy. Try rephrasing?"
             self._emit("message", {"role": "assistant", "content": text})
             self._speak(text)
             return
 
-        with self._history_lock:
-            self._history.append(types.Content(role="model", parts=[types.Part(text=text)]))
+        with self._history_lock:         # without the web results: that text must never look like the user's words later
+            self._history += [turn("user", message), turn("model", text)]
         self._trim_history()
         self._memory.save("user", message)
         self._memory.save("assistant", text)
@@ -1990,34 +2859,34 @@ class AngelEngine:
 
     def _process_openai(self, message: str, prompt: str):
         """Handle AI via OpenAI-compatible API (FreeLLMAPI, LM Studio, Ollama, etc.)."""
-        with self._history_lock:
-            self._history.append({"role": "user", "content": prompt})
-
-        messages = list(self._history)
+        messages = [*self._history, {"role": "user", "content": prompt}]
         self._emit("status", {"state": "THINKING"})
-        slow = threading.Timer(5, lambda: self._reply_aside(soul.line("thinking")))     # she is still waking up
+
+        def waking():                           # only if she can say it at once: after the answer it would be odd
+            line = self._local(soul.line("thinking"), wait=False)
+            if line and not self._dropped():
+                self._say_aside(self._emit_with_gestures(line))
+        slow = threading.Timer(5, waking)       # she is still waking up
         slow.start()
         try:
             text = self._think(soul.prompt(self._mood) + (f"\n\nAnswer in {self._tongue}." if self._tongue else ""), messages)
         except Exception as e:
-            with self._history_lock:
-                self._history.pop()
             if self._local_ai_down(e):
                 return
             raise
         finally:
             slow.cancel()
+        if self._cancelled:
+            return
 
         if not text:
-            with self._history_lock:
-                self._history.pop()
             text = "I couldn't put an answer together for that one, Daddy. Try rephrasing?"
             self._emit("message", {"role": "assistant", "content": text})
             self._speak(text)
             return
 
-        with self._history_lock:
-            self._history.append({"role": "assistant", "content": text})
+        with self._history_lock:                # without the web results: that text must never look like the user's words later
+            self._history += [{"role": "user", "content": message}, {"role": "assistant", "content": text}]
         self._trim_history()
         self._memory.save("user", self._said or message)
         self._memory.save("assistant", text)
@@ -2028,7 +2897,15 @@ class AngelEngine:
     # Emoji and symbols are for reading; the voice would say "face blowing a kiss".
     _UNSPOKEN_RE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D~*_`#]+")
 
+    def _speak_surely(self, text: str):
+        """For reminders and warnings: they wait when the user is just saying something new."""
+        for _ in range(60):
+            if not self._interrupt.is_set() and self._speak(text) is not False:
+                return
+            time.sleep(1)
+
     def _speak(self, text: str):
+        """Say it out loud. Returns False when new words from the user kept her from starting."""
         text = re.sub(r"\s+", " ", self._UNSPOKEN_RE.sub("", text)).strip()
         if not text:
             self._emit("status", {"state": "LISTENING"})
@@ -2036,6 +2913,7 @@ class AngelEngine:
         with self._speak_lock:
             self._speaking.set()
             self._saying = text
+            kept_quiet = self._interrupt.is_set()
             try:
                 for ready, speak in (
                     (self._xtts,        self._speak_xtts),
@@ -2048,10 +2926,13 @@ class AngelEngine:
             finally:
                 self._last_spoke = time.time()
                 self._speaking.clear()
-                if self._by_voice and not self._working:        # keep talking without saying her name again
+                aside = self._busy.locked() and self._thinker != threading.get_ident()      # not the answer itself
+                newer = self._interrupt.is_set() and self._serving != self._newest
+                if self._by_voice and not (self._working or aside or newer):    # keep talking without saying her name again
                     self._by_voice = False
                     self._awake_until = time.time() + 8
         self._emit("status", {"state": "LISTENING"})
+        return not kept_quiet
 
     def _speak_eleven(self, text: str) -> bool:
         """ElevenLabs neural TTS — most realistic female voice."""
@@ -2306,6 +3187,8 @@ class AngelEngine:
 
         def give_up():
             time.sleep(12)
+            if self._button_until > until:          # clicked again
+                return
             if self._button_until == until:
                 self._button_until = 0
                 self._emit("mic_stopped", {})
@@ -2326,6 +3209,9 @@ class SilentHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=WEB_DIR, **kwargs)
 
+    # On some computers Windows calls .js files plain text, and then the page stays empty
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript"}
+
     def log_message(self, *a):
         pass   # suppress request logs
 
@@ -2338,10 +3224,9 @@ class SilentHandler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
 
-def run_http():
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", HTTP_PORT), SilentHandler)
-    server.daemon_threads = True
-    server.serve_forever()
+class WebServer(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = os.name != "nt"       # on Windows this would let two programs share the port
 
 
 # ── WebSocket server ──────────────────────────────────────
@@ -2371,7 +3256,7 @@ async def ws_handler(websocket):
                     if isinstance(content, str):
                         engine.send_message(content)
                 elif t == "mic_start":
-                    engine.start_mic()
+                    threading.Thread(target=engine.start_mic, daemon=True).start()      # may wait for her voice to stop
                 elif t == "mic_stop":
                     engine.stop_mic()
                 elif t == "clear_memory":
@@ -2403,18 +3288,17 @@ async def ws_handler(websocket):
                 elif t == "ping":
                     await websocket.send(json.dumps({"type": "pong"}))
                 elif t == "fetch_models":
-                    models = engine.fetch_models()
-                    await websocket.send(json.dumps({
-                        "type": "models",
-                        "models": models,
+                    # Not here: a slow AI server would freeze everything else, "stop" too
+                    threading.Thread(target=lambda: engine._emit("models", {
+                        "models": engine.fetch_models(),
                         "current": engine._current_model,
-                    }))
+                    }), daemon=True).start()
                 elif t == "switch_model":
                     model_id = msg.get("model", "")
                     if model_id:
                         engine.switch_model(model_id)
                         # Broadcast model change to all clients
-                        for client in engine._clients:
+                        for client in [*engine._clients]:
                             try:
                                 await client.send(json.dumps({
                                     "type": "model_changed",
@@ -2506,6 +3390,9 @@ def open_browser():
 # ── Main ──────────────────────────────────────────────────
 def main():
     global engine
+    for out in (sys.stdout, sys.stderr):        # Hindi in a log file must not stop her
+        if hasattr(out, "reconfigure"):
+            out.reconfigure(errors="replace")
     print("=" * 45)
     print(f"  A.N.G.E.L — Variant I  |  Starting up...")
     print("=" * 45)
@@ -2519,13 +3406,16 @@ def main():
         time.sleep(4)
         return
 
+    opening = threading.Timer(1.2, open_browser)
     try:
-        threading.Thread(target=run_http, daemon=True).start()
+        web = WebServer(("127.0.0.1", HTTP_PORT), SilentHandler)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
         engine = AngelEngine()
         print(f"[Angel] HTTP server on http://127.0.0.1:{HTTP_PORT}")
-        threading.Timer(1.2, open_browser).start()
+        opening.start()
         asyncio.run(run_ws())
     except OSError as e:
+        opening.cancel()                        # no window that can't reach her
         print(f"\n[Angel] Couldn't start: {e}")
         print(f"        Ports {HTTP_PORT}/{WS_PORT} may already be in use — is Angel already running?")
     except KeyboardInterrupt:

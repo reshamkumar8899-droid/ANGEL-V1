@@ -53,6 +53,7 @@ window.addEventListener('mouseup', () => { dragging = false; });
 
 // ── Framing: the whole body, between the header and the message bar ──
 function frame() {
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));      // changes with the display scaling
   if (MATE) return;
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h);
@@ -297,9 +298,13 @@ function step(dt) {
   mate?.after(dt);
 }
 
+let drawn = 0;
 function animate() {
   requestAnimationFrame(animate);
-  if (mate?.skip()) return;
+  // Not every frame: on a 144 Hz screen that would more than double the work
+  const now = performance.now();
+  if (now - drawn < (mate?.gap() || 16) - 3) return;
+  drawn = now;
   const dt = Math.min(clock.getDelta(), 0.1);
   if (vrm && !frozen) step(dt);
   renderer.render(scene, camera);

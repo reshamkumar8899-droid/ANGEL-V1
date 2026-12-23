@@ -423,7 +423,7 @@ body::before {
 @media (max-width:640px) { .wake-btn { display:none; } }
 
 /* Before the desktop styles apply, nothing of these shows */
-.mate-bubble, .mate-menu, .mate-yesno, .mate-heard, .mate-ear { display:none; }
+.mate-bubble, .mate-menu, .mate-yesno, .mate-heard, .mate-doing, .mate-board, .mate-ear { display:none; }
 
 /* ═══════════════════════════════════════════════════
    ON THE DESKTOP (?overlay=true, see mate.js)
@@ -469,6 +469,8 @@ body.overlay-mode .mate-menu.open { display:block; }
 .mate-heart { position:absolute; color:#ff6f9c; font-size:22px; animation:mate-heart 1.25s ease-out forwards; }
 body.overlay-mode .mate-heard.open { display:block; position:fixed; z-index:39; max-width:320px; padding:5px 12px; border-radius:14px;
   background:#e6f1f8; color:#0b1726; font-size:13px; box-shadow:0 3px 10px rgba(0,0,0,.3); overflow-wrap:anywhere; }
+body.overlay-mode .mate-doing.open { display:block; position:fixed; z-index:39; max-width:360px; padding:5px 12px; border-radius:14px; pointer-events:none;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:600; color:#e6f1f8; background:rgba(11,23,38,.92); border:1px solid var(--accent); }
 body.overlay-mode .mate-ear.open { display:flex; gap:3px; align-items:center; height:22px; position:fixed; z-index:39; }
 .mate-ear i { width:4px; height:8px; border-radius:2px; background:#5fe0a8; box-shadow:0 0 0 1px rgba(6,18,29,.45); animation:mate-ear .6s ease-in-out infinite alternate; }
 .mate-ear i:nth-child(2) { animation-delay:.2s; } .mate-ear i:nth-child(3) { animation-delay:.4s; }
@@ -486,6 +488,33 @@ body.overlay-mode .mate-x {
 }
 body.overlay-mode .mate-x:hover, body.overlay-mode .mate-x:focus-visible { opacity:1; background:rgba(127,127,160,.28); }
 body.overlay-mode .mate-bubble { padding-right:34px; }
-.mate-bubble p { max-height:42vh; overflow-y:auto; }
+.mate-bubble p { max-height:42vh; overflow-y:auto; white-space:pre-line; }
 body.overlay-mode .mate-bubble .mate-x { position:absolute; top:5px; right:5px; width:22px; height:22px; }
 body.overlay-mode .mate-bubble.asking .mate-x { display:none; }
+
+/* The board: she writes, you watch */
+body.overlay-mode .mate-board.open { display:flex; flex-direction:column; position:fixed; z-index:38; width:min(500px, 44vw); max-height:min(400px, 56vh);
+  background:#0b1726; color:#dcebf5; border:1px solid #2b4a63; border-radius:14px; box-shadow:0 10px 30px rgba(0,0,0,.4); overflow:hidden; }
+body.overlay-mode .mate-board.code { height:min(400px, 56vh); }
+body.overlay-mode .mate-board.steps { width:min(340px, 40vw); max-height:min(300px, 42vh); pointer-events:none; opacity:.95; }
+.mate-board header { display:flex; align-items:center; gap:10px; padding:9px 10px 9px 14px; background:#12263a; font-size:14px; }
+body.overlay-mode .mate-board.steps .mate-x { display:none; }
+#boardTitle { font-weight:600; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#boardState { font-size:13px; color:#8fd8f0; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.mate-board[data-state=done] #boardState { color:#8fe3b0; } .mate-board[data-state=stopped] #boardState { color:#f3b48b; }
+.board-body { overflow:auto; padding:10px 0; flex:1; min-height:0; scrollbar-width:thin; scrollbar-color:#2b4a63 transparent; }
+.mate-board.code .board-body { counter-reset:line; font:13px/1.55 Consolas, 'Cascadia Mono', monospace; }
+.board-line { counter-increment:line; white-space:pre; padding:0 14px 0 52px; position:relative; min-height:1.55em; }
+.board-line::before { content:counter(line); position:absolute; left:0; width:38px; text-align:right; color:#5f7a90; }
+.board-line.now { background:#12263a; }
+.board-line.now::after { content:''; display:inline-block; width:8px; height:1.1em; margin-left:1px; vertical-align:text-bottom; background:var(--accent); animation:board-blink 1s steps(2) infinite; }
+.c-word { color:#7cbcff; } .c-text { color:#8fe3b0; } .c-number { color:#f0c274; } .c-note { color:#8aa3b6; }
+.board-step { padding:4px 14px 4px 36px; position:relative; font-size:14px; line-height:1.4; }
+.board-step b { font-weight:500; } .board-step::before { position:absolute; left:14px; }
+.board-step.ok::before { content:'✓'; color:#8fe3b0; } .board-step.not::before { content:'✕'; color:#f3b48b; }
+.board-step.now::before { content:'▸'; color:var(--accent); } .board-step.now b { font-weight:600; }
+.board-step.said { color:#f0c274; }
+.board-step p { margin:2px 0 0; font-size:13px; color:#a9c0d1; white-space:pre-wrap; overflow-wrap:anywhere; }
+.mate-bubble .to-come { visibility:hidden; }
+@keyframes board-blink { to { opacity:0; } }
+@media (prefers-reduced-motion:reduce) { .board-line.now::after { animation:none; } }

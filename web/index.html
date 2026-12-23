@@ -3,12 +3,14 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <!-- Only her own files, the two 3D libraries and the fonts; she talks to nobody but angel.py -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net/npm/three@0.169.0/ https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.3.3/; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data:; connect-src 'self' blob: data: ws://127.0.0.1:7772; object-src 'none'; base-uri 'none'; form-action 'none'"/>
   <title>Angel — Variant I</title>
   <link rel="icon" href="angel_avatar.png"/>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@100;300;400;600;700&family=Rajdhani:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
-  <link rel="stylesheet" href="style.css?v=19"/>
+  <link rel="stylesheet" href="style.css?v=22"/>
 </head>
 <body>
 
@@ -118,10 +120,16 @@
   </div>
   <div class="mate-menu" id="mateMenu" role="menu"></div>
   <div class="mate-heard" id="mateHeard" dir="auto"></div>
+  <section class="mate-board" id="mateBoard" aria-label="What Angel is doing">
+    <header><span id="boardTitle" dir="auto"></span><span id="boardState" role="status"></span>
+      <button class="mate-x" id="boardX" aria-label="Close">✕</button></header>
+    <div class="board-body" id="boardBody" dir="ltr"></div>
+  </section>
+  <div class="mate-doing" id="mateDoing" role="status" dir="auto"></div>
   <div class="mate-ear" id="mateEar" aria-hidden="true"><i></i><i></i><i></i></div>
   <div id="mateFx"></div>
 
-  <script src="app.js?v=19"></script>
+  <script src="app.js?v=22"></script>
 
   <script type="importmap">
   {
@@ -134,7 +142,9 @@
   </script>
 
   <script type="module">
-    if (location.search.includes("overlay")) import("./mate.js?v=19"); else import("./avatar.js?v=19");
+    if (!location.search.includes("overlay")) import("./avatar.js?v=22");
+    // Started without internet: she can't be drawn yet, so try again
+    else import("./mate.js?v=22").catch(e => { console.error(e); if (e instanceof TypeError) setTimeout(() => location.reload(), 10000); });
   </script>
 </body>
 </html>

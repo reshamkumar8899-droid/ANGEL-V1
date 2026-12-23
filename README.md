@@ -41,11 +41,13 @@ She can open apps, set reminders, control music and move without any brain. For 
 |---|---|---|
 | What it is | [Ollama](https://ollama.com/download) with `gemma3:4b`, on your own computer | OpenAI's GPT-6 Luna, through your own ChatGPT app login |
 | Good at | Chatting, simple jobs | Longer jobs, drawing, making small apps |
-| Private | Your questions stay on your computer | Your questions go to OpenAI |
+| Private | Your questions stay on your computer | Your questions go to OpenAI, and for jobs on the screen also the words in that window (see below) |
 | Costs | Free, about 4 GB to download | Uses your ChatGPT plan's allowance |
 | Turn it on | Say yes in the installer, or run `ollama pull gemma3:4b` | Install the ChatGPT desktop app and sign in, then write `LUNA=on` in the `.env` file in Angel's folder |
 
 With both, she uses Luna and **switches to Gemma by herself** when Luna can't answer, then back again. Ask her "which brain are you using?" any time.
+
+**What Luna gets:** what you ask, and the last few messages. When you give her a job or a question about the screen, also the title of the window, the names of its buttons, links and list entries, and what is written in its text boxes. Never what is in password boxes, and nothing from password managers and private browser windows. When she writes or changes a program for you, its code too.
 
 **Eyes (optional):** add `LUNA_EYES=on` too, and Luna also gets a picture of the window Angel is working in. She can then use things without normal buttons, move sliders, drag and draw. A picture is only taken during a job you give her, only of that window, with password boxes blacked out. She takes none of password managers and private browser windows.
 
@@ -55,7 +57,7 @@ With both, she uses Luna and **switches to Gemma by herself** when Luna can't an
 
 - Say it in one go: **"Angel, open YouTube"**. No shouting and no waiting. If you only say "Angel?", she answers and then listens.
 - After she replies you can keep talking for a few seconds without saying her name.
-- Or hold **Ctrl+Space** in any program, talk, and let go. (off while a game is in front, because Minecraft uses the same keys: say her name there)
+- Or hold **Ctrl+Space** in any program, talk, and let go. While a game is in front these keys belong to the game (in Minecraft they are sprint and jump), so say her name there.
 - Green bars next to her head mean she hears a voice. Below her you see what she understood.
 
 ### In your language
@@ -77,6 +79,7 @@ Her hearing runs on your computer: no sound is saved or sent anywhere, and talk 
 | Drag her and let go | She skydives down and lands on whatever is below |
 | Move the mouse near her | She looks at it and reaches for it |
 | Right-click her | Menu: talk, size, sit, chat history, close |
+| Press Alt+F4 twice after clicking her | Closes her too |
 
 ## What she can do
 
@@ -89,13 +92,18 @@ Her hearing runs on your computer: no sound is saved or sent anywhere, and talk 
 | "where's the save button?", "how do I change the font here?" | Flies there and points. You do the click |
 | "what's on my screen?" | Looks at the window and tells you |
 | "draw a house in Paint", "set the slider to the middle" | Uses the mouse on what she sees (needs Luna and eyes) |
+| "no, make it 8 instead" while she works | Changes course and keeps the rest. Say "Angel" first, or type it |
+| "after that, open YouTube" while she works | Does it when the first job is finished |
 | "make me a calculator", then "make it pink" | Writes a small app, tests it, opens it and keeps it in your `Angel apps` folder (needs Luna) |
+| "make a calculator in C in VS Code", then "run it" | Writes a real program in C, C++, Python, Java, JavaScript, C# and more, checks it if your computer can, and opens it in VS Code (needs Luna) |
 | "17 times 23" | Does the sum |
 | "hello", "dance", "I love you", "salute" | She answers and moves |
 | "open spotify", "open youtube and play lofi" | Opens apps from your Start menu, or searches YouTube |
+| "open WhatsApp", "open WhatsApp in the browser" | Opens the app if you have it. The second one opens the website |
 | "volume up", "pause", "next song" | Controls sound and music |
 | "take a screenshot" | Saves one for you |
-| "remind me to drink water in 10 minutes" | Reminds you out loud |
+| "remind me to drink water in 10 minutes", "remind me tomorrow at 5 pm to call mom", "wake me every day at 7 am" | Reminds you out loud |
+| "what reminders do I have?", "cancel the reminder about water" | Lists or cancels them |
 | Anything else | Answers with AI, and searches the web when it helps |
 
 Every answer is spoken as well as shown.
@@ -104,9 +112,15 @@ Every answer is spoken as well as shown.
 
 ### How she stays careful
 
+**How she works:** she looks at the window, does each step while Luna is still writing the next one, and looks again. A line under her says what she is doing. Most buttons she presses herself, so your mouse stays yours. She borrows it for drawing, dragging, double clicks and buttons Windows can't press for her. Grab it whenever you like: she waits, and goes on when you let go. The window she works in does come to the front.
+
+**The whole computer:** she isn't stuck in one window. She can go to the desktop, open a page of the Windows settings, make and rename folders, use right-click menus and switch between programs. Try *"turn on dark mode"* or *"make a folder on my desktop called homework"*.
+
+**Watch her work:** when she writes a program, a board next to her shows the code word by word, and a new program also grows in VS Code while she writes it. During a job on the screen, a small list ticks off every step and shows the words she is typing. Her speech bubble writes itself while she talks.
+
 She asks before pressing things like Send, Delete, Buy or Install, unless you named that button yourself. She closes one window per request, and always asks before closing a terminal or code editor. She never types into password boxes. Say or type **stop**, press **Esc**, or just move the mouse to take over.
 
-She isn't perfect: long jobs with many steps can go wrong, and she doesn't work in most games. Watch her when it matters.
+She isn't perfect: long jobs with many steps can go wrong, and she can't play games for you: she keeps her hands off the mouse while a game is in front. Watch her when it matters.
 
 She remembers your chats between sessions, in a file on your computer. With Luna on, the last few messages go along with each question.
 
@@ -126,7 +140,9 @@ She remembers your chats between sessions, in a file on your computer. With Luna
 
 | Problem | Fix |
 |---|---|
-| "Ports may already be in use" | Angel is already open. Close the other window first. |
+| "I'm already here, Daddy!" | Angel is already open. Look for her on your desktop. |
+| "Angel is open" during an update | Right-click her, choose **Close Angel**, and run the installer again. |
+| You can't see her after the first start | She needs internet the first time, to load her 3D parts. She keeps trying and appears when it is back. |
 | She says her brain isn't running | Open Ollama, and check that you ran `ollama pull gemma3:4b`. |
 | She doesn't hear you | Allow the microphone in Windows Settings, under Privacy & security. |
 | Setup stopped halfway | Check your internet and run the installer again. |

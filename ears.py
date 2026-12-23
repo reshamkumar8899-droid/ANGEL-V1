@@ -27,17 +27,22 @@ START = 3                   # speech chunks that open a sentence
 PAUSE = 9                   # quiet chunks (0.3 s) before transcribing early
 END = 20                    # quiet chunks (0.65 s) that end a sentence
 LONGEST = int(20 * RATE / CHUNK)
+TOO_LATE = 20               # seconds: a slow computer drops what was said longer ago than this
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # ── Her name ──────────────────────────────────────────────
 _CALL = (r"(?:hey+|hay|hi+|hello|hei|ok(?:ay)?|yo+|oi|oh|ay+|eh|a|wake up|listen|excuse me|please|so|and|um+|uh+|"
-         r"hola|oye|salut|bonjour|coucou|hallo|ciao|ehi|ola|merhaba|selam|halo|hai|chao|czesc|ahoj|hej|arre|suno|namaste)")
+         r"he(?=[\s,.!]+angel\b)|k(?=[\s,.!]+angel\b)|hola|oye|salut|bonjour|coucou|hallo|ciao|ehi|ola|merhaba|selam|halo|hai|chao|czesc|ahoj|hej|aa+re+y?|arr+e+y?|are+y|suno|namaste|"
+         r"(?:a+ch+a+|yaa?r|chalo)(?=[\s,.!]+(?:angel|anjel|enjel)\b)|(?:good (?:morning|afternoon|evening|night)|thanks|thank you|now|well|yes|yeah|no|haa?n|nahi)(?=[\s,.!]+angel\b[\s,.!]+\w))")
 _NAME = (r"(?:angels?|angles?|angela|angelo|ange|angie|an[gj][aeiu]l|en[gj][aeiu]l|engels?|anjo|aangel|"
          r"injel|unjel|ainjel|angell|ankle|a angel|an gel|and gel|in gel)")
 _SOFT = r"(?:so|and|a|oh|eh|um+|uh+|please)"       # these also start ordinary sentences: "So Angela said ..."
 _SURE = r"(?:angels?|angele|angles?|anjel|enjel|engels?|angell|aangel)"
 _START = re.compile(rf"^(?!(?:{_SOFT}[\s,.!]+)+(?!angel\b){_NAME}\b)(?:(?:{_CALL}[\s,.!]+)+{_NAME}|{_SURE}(?=[\s,.!?]|$))\b[\s,.!?:;-]*(?:{_SURE}\b[\s,.!?]*)?", re.I)
-_FINISH = re.compile(rf"[\s,]+(?:{_CALL}[\s,]+)?{_SURE}[\s.!?]*$", re.I)
+_FINISH = re.compile(rf"[\s,]+(?:{_CALL}[\s,]+)?{_SURE}(?:[\s,]+(?:please|now|quickly|jaldi))?[\s.!?]*$", re.I)
+_MIDDLE = re.compile(r",\s*angel\s*,\s*(?=\w)", re.I)          # "Open notepad, Angel, and type hello."
+_ORDER = re.compile(r"(?:open|close|click|type|press|scroll|play|stop|search|go|show|tell|what|who|how|why|when|where|can|could|will|"
+                    r"please|turn|set|remind|good|thank|hello|hi|hey|come|are|do|is|help|find|write|read|make|sing|dance|wave)\b", re.I)
 _NOT_ME = re.compile(r"^angels?\s+(?:(?:is|are|was|were|has)\b(?!\s+(?:you|it|this|that|there|i)\b)|(?:investors?|numbers?|cake|falls|food|dust|eyes|wings)\b)|^angles?\s+(?!\W)(?:of|is|are|between)\b", re.I)
 _FIRST_WORDS = re.compile(rf"^{_CALL}[\s,.!]+([a-z']+)[\s,.!?]*", re.I)
 
@@ -57,7 +62,7 @@ def called(text: str):
         return True, said[m.end():].strip()
     m = _FIRST_WORDS.match(text)            # "hey enjil", "hey anchel"
     if m and m.group(0).lower().startswith(("hey", "hay", "hei", "ok")):
-        if m.group(1)[0].lower() in "aeiou" and difflib.SequenceMatcher(None, m.group(1).lower(), "angel").ratio() >= 0.72:
+        if m.group(1)[0].lower() in "aeiou" and m.group(1).lower() not in ("anger", "angelina", "angelica") and difflib.SequenceMatcher(None, m.group(1).lower(), "angel").ratio() >= 0.72:
             return True, said[m.end():].strip()
     m = _FINISH.search(text)
     if m and re.match(r"\s*,", m.group(0)) and "angel" in m.group(0).lower() and "angels" not in m.group(0).lower():
@@ -66,10 +71,11 @@ def called(text: str):
         return False, said                                  # "What is a right angle?"
     if m and len(text.split()) > 2 and not languages.english(text[:m.start()]):
         return True, said[:m.start()].strip(" ,")
-    if m and len(text.split()) > 2 and re.match(
-            r"(?:open|close|click|type|press|scroll|play|stop|search|go|show|tell|what|who|how|why|when|where|can|could|will|"
-            r"please|turn|set|remind|good|thank|hello|hi|hey|come|are|do|is|help|find|write|read|make|sing|dance|wave)\b", text, re.I):
+    if m and len(text.split()) > 2 and _ORDER.match(text):
         return True, said[:m.start()].strip(" ,")
+    m = _MIDDLE.search(text)
+    if m and _ORDER.match(text):
+        return True, said[:m.start()] + " " + said[m.end():]
     return False, said
 
 
@@ -165,7 +171,8 @@ class Sentences:
 
 class Writer:
     """Whisper: sound in, words out, in any language."""
-    _listened, _short = None, False
+    _listened, _short, _window = None, False, 30
+    look_for_name = False                   # listen twice when her name seems to be missing
     TURBO = "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
 
     def __init__(self):
@@ -243,18 +250,19 @@ class Writer:
 
     def _words(self, sound, language):
         try:
-            return self._words_once(sound, language)
+            if self.model:                      # None: moving to the processor didn't work the last time
+                return self._words_once(sound, language)
         except RuntimeError as e:
             if not re.search(r"cuda|cublas|out of memory", str(e), re.I):
                 raise
             print("[Angel] The graphics card is full. Listening with the processor for now.")
-            self.model = None
-            self._listened = None
-            self.model, self.device = self._listen_once(self._load("small", "cpu", "int8")), "cpu"
-            return self._words_once(sound, language)
+        self.model = None
+        self._listened = None
+        self.model, self.device = self._listen_once(self._load("small", "cpu", "int8")), "cpu"
+        return self._words_once(sound, language)
 
     def _words_once(self, sound, language):
-        parts, info = self.model.transcribe(sound, language=language, beam_size=2, temperature=0.0,
+        parts, info = self.model.transcribe(sound, language=language, chunk_length=self._window, beam_size=2, temperature=0.0,
                                             condition_on_previous_text=False, without_timestamps=True)
         parts = [p for p in parts if p.no_speech_prob < 0.85 and p.avg_logprob > -1.2]
         self.score = min((p.avg_logprob for p in parts), default=-9.0)      # 0 is perfect
@@ -280,6 +288,7 @@ class Writer:
         if not self._anyone(sound):
             self.score = -9.0
             return "", info
+        self._listened, self._window = None, 30         # one short word: listen again, with the full window
         best = None
         for code in self.home[:2 if getattr(self, "device", "") == "cpu" else 4]:
             words, info = self._words(sound, code)
@@ -296,7 +305,10 @@ class Writer:
         sound = np.clip(sound * min(0.7 / peak, 80.0), -1, 1).astype(np.float32)
         sound = np.concatenate([sound, np.zeros(RATE // 4, np.float32)])
         with self.lock:
-            self._listened, self._short = None, len(sound) < RATE * 28      # Whisper listens to 30 seconds at a time
+            # Whisper always listens to a whole window, filled up with silence: 30 seconds. With half of that she is
+            # more than twice as fast and hears sentences just as well (10 seconds is too little for short ones).
+            self._listened, self._short = None, len(sound) < RATE * 28
+            self._window = 15 if len(sound) < RATE * 14 else 30
             only = self.languages[0] if len(self.languages) == 1 else None
             words, info = self._words(sound, only)
             if len(self.languages) > 1 and info.language_probability < (0.9 if info.language in self.languages else 0.95):
@@ -308,6 +320,14 @@ class Writer:
             elif not self.languages and not self._believable(info):
                 words, info = self._best_at_home(sound, words, info)
             self.clear = self.score > -0.75
+            if self.look_for_name and words and self._window == 15 and len(sound) < RATE * 4 and not called(words)[0]:
+                score, clear = self.score, self.clear       # the short window sometimes loses the first word
+                self._listened, self._window = None, 30
+                again = self._words(sound, info.language)[0]
+                if called(again)[0]:
+                    words, self.clear = again, self.score > -0.75
+                else:
+                    self.score, self.clear = score, clear
         words = re.sub(r"\s+", " ", words).strip()
         return "" if _NOTHING.fullmatch(words) else words
 
@@ -320,6 +340,9 @@ class Ears:
         self.heard, self._sign, self.trouble = heard, sign, trouble
         self.hearing = False                # someone is talking right now
         self.on = True
+        self.awake = lambda: False          # is she in a talk, so that her name isn't needed?
+        self.hint = lambda text, began, clear: None      # what was said so far, in a pause: maybe more is coming
+        self.spoke = lambda: 0.0            # when she herself last stopped talking
         self.holding = False                # the talk key is down: take everything until it is released
         self.ready = threading.Event()
         self._sound = queue.Queue(maxsize=400)
@@ -381,6 +404,8 @@ class Ears:
                 if held is None:
                     held = sentences.now if sentences.open else sentences.before
                     began = time.time()
+                    fresh = max(4, int((began - self.spoke()) * RATE / CHUNK) + 4)      # not her own voice, which the key cut off
+                    held = held[-fresh:]
                     self.sign(True)
                 held.append(chunk)
             elif held is not None:                      # the talk key was released
@@ -396,6 +421,7 @@ class Ears:
                     early = []                          # filled in by _writing while we wait for the end
                     self._jobs.put((sentences.sound(), early, False, False, began))
                 elif event == "more":
+                    early.append(None)                  # not worth writing down any more
                     early = None
                 elif event == "end":
                     self.sign(False)
@@ -408,10 +434,19 @@ class Ears:
     def _writing(self):
         while True:
             sound, early, finished, held, began = self._jobs.get()
+            if not finished and early:                  # it went on in the meantime
+                continue
+            late = time.time() - began - len(sound) / RATE
+            if not held and late > TOO_LATE:            # an order that comes true a minute later only surprises
+                print(f"[Angel] Too slow: dropped a sentence from {late:.0f} seconds ago.")
+                continue
             try:
+                self.write.look_for_name = not held and not self.awake()
                 text, clear = early[0] if finished and early else (self.write(sound), self.write.clear)
                 if not finished:
                     early.append((text, clear))
+                    if text:
+                        self.hint(text, began, clear)
                 elif text or held:
                     self.heard(text, held, began, clear)
             except Exception as e:

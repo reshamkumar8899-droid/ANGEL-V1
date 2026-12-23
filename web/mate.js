@@ -1,10 +1,11 @@
 /* A.N.G.E.L on the desktop: skydives in, walks on the taskbar, sits on windows, plays with the
    mouse, and flies to buttons to press them with her own hand.
    Everything here is in screen (CSS) pixels; avatar.js turns poses into bones. */
-import { drive, look, pose } from './avatar.js?v=19';
+import { drive, look, pose } from './avatar.js?v=22';
+import { board, boardClose, boardEvent, boardFrame, boardSide } from './board.js?v=22';
 
 const api = window.angelOverlay || {           // lets the page also open in a normal browser, for tests
-  setIgnoreMouse() {}, setWorking() {}, focus() {}, blur() {}, close() {},
+  setIgnoreMouse() {}, setWorking() {}, setGame() {}, focus() {}, blur() {}, close() {}, onHint() {},
   place: async () => ({ x: 0, y: 0, scale: devicePixelRatio }), onPlace() {},
   onCursor: fn => addEventListener('mousemove', e => fn(e.clientX, e.clientY)),
 };
@@ -29,7 +30,7 @@ let mode = 'fall', since = 0, clock = 0, next = 6;
 let x = innerWidth * between(0.55, 0.8), y = -200, vx = 0, vy = 0;       // x, y: her hips
 let yaw = 0, roll = 0, dip = 0, fellFrom = -1e4, landed = false;
 let sitSide = 1, surface = null, walkTo = 0, hop = null, job = null, calmUntil = 0;
-let mouse = { x: -999, y: -999 }, grab = null, pat = 0, patted = 0, speaking = false;
+let mouse = { x: -999, y: -999 }, grab = null, pat = 0, patted = 0, speaking = false, gaming = false;
 const hipH = () => rig.hips * P;               // hips above the soles
 const headY = () => y - (rig.height - rig.hips) * P * 0.82;
 const go = (m, wait = 0) => {
@@ -100,10 +101,10 @@ function reachForMouse(out) {
 // ── Every frame, before the bones move ────────────────────
 function update(dt) {
   if (!rig) return {};
-  clock += dt; since += dt;
+  clock += dt; since += dt; tick = dt;
   const out = { arms: {}, legs: straight, head: [0, 0, 0], face: {}, spine: 0 };
   let wantYaw = 0, wantRoll = 0, wantDip = 0;
-  const attention = speaking || hearing || clock < calmUntil || composer.classList.contains('open');
+  const attention = speaking || hearing || gaming || board.writing || clock < calmUntil || composer.classList.contains('open');
 
   if (['stand', 'walk', 'sit', 'land'].includes(mode) && !ride()) startFall();
 
@@ -176,6 +177,13 @@ function update(dt) {
     wantRoll = job ? job.roll : 0;
   }
 
+  if (board.writing && ['stand', 'sit'].includes(mode) && patted <= 0) {       // her finger follows the words
+    const side = boardSide(x);
+    out.arms[side] = pointing('level');
+    out.arms[side].fast = 5;
+    out.head = [0.05 + sin(clock * 2.1) * 0.03, side === 'right' ? -0.28 : 0.28, 0];
+    out.face = { happy: 0.3 };
+  }
   if (hearing && mode !== 'fly') out.head[2] += 0.16;      // she tilts her head and listens
 
   // Head pats
@@ -226,8 +234,8 @@ function startJob(msg) {
   api.setWorking(!msg.point);
   closeMenu(); closeComposer();
   const tip = fingertip(job?.side || 'right');
-  job = { id: msg.id, to, side: job?.side, tip, roll: 0, hold: 0, done: false, point: msg.point, label: msg.label };
-  leg(!msg.point && hypot(mouse.x - to.x, mouse.y - to.y) > 40 && hypot(mouse.x - tip.x, mouse.y - tip.y) > 40 ? 'fetch' : 'carry');
+  job = { id: msg.id, to, side: job?.side, tip, roll: 0, hold: 0, done: false, point: msg.point, own: msg.own, label: msg.label };
+  leg(!msg.point && !msg.own && hypot(mouse.x - to.x, mouse.y - to.y) > 40 && hypot(mouse.x - tip.x, mouse.y - tip.y) > 40 ? 'fetch' : 'carry');
   if (mode !== 'fly') go('fly');
 }
 /** One stretch of flight: first to the mouse, then with the mouse to the button. */
@@ -263,7 +271,7 @@ function fly(dt, out) {
 function report() {
   const j = job;
   if (!j || j.done) return;
-  if (j.kind === 'carry' && !j.point) {
+  if (j.kind === 'carry' && !j.point && !j.own) {             // own: she presses it herself, the mouse stays with the user
     send({ type: 'hand_at', x: Math.round((j.tip.x + place.x) * place.scale), y: Math.round((j.tip.y + place.y) * place.scale) });
   }
   if (j.t < 1) return;
@@ -340,9 +348,9 @@ function onHer(px, py) {
   if (near(top, y + H * 0.1, H * 0.13)) return 'body';
   return mode === 'sit' ? near(y, y + H * 0.33, H * 0.12) && 'body' : near(y, y + hipH(), H * 0.1) && 'body';
 }
-const ui = '.composer.open, .mate-bubble.open, .mate-menu.open, .chat-overlay.open';
+const ui = '.composer.open, .mate-board.open.code, .mate-bubble.open, .mate-menu.open, .chat-overlay.open';
 const overUi = (px, py) => document.elementFromPoint(px, py)?.closest(ui);
-let part = false, heardUntil = 0;
+let part = false, heardUntil = 0, tick = 0;
 function hover() {
   part = onHer(mouse.x, mouse.y);
   api.setIgnoreMouse(!(grab || part || overUi(mouse.x, mouse.y)));
@@ -388,13 +396,30 @@ addEventListener('contextmenu', e => {
 
 // ── Speech bubble, message box, menu ──────────────────────
 let hideAt = 0, asking = false, hearing = false, chatty = localStorage.mateChatty !== 'off';
+/** Her words appear one by one while she talks. The rest is already there, but not visible, so the bubble keeps its size. */
+let words = '', wordsAt = 0, wordsShown = -1;
+function showWords(dt) {
+  wordsAt = min(words.length, wordsAt + dt * max(17, words.length / 9));
+  let n = wordsAt >= words.length ? words.length : words.slice(0, Math.floor(wordsAt) + 1).search(/\s\S*$/);
+  if (n < 0) n = 0;
+  if (dt && n === wordsShown) return;
+  wordsShown = n;
+  const rest = document.createElement('span');
+  rest.className = 'to-come'; rest.textContent = words.slice(n);
+  const p = $('mateText');
+  p.replaceChildren(words.slice(0, n), rest);
+  if (p.scrollHeight > p.clientHeight + 4) p.scrollTop = rest.offsetTop - p.offsetTop - p.clientHeight + 40;
+}
 window.mateSay = text => {
-  $('mateText').textContent = String(text).replace(/\[gesture:\w+\]/g, '').trim();
+  $('mateText').scrollTop = 0;
+  words = String(text).replace(/\[gesture:\w+\]/g, '').trim();
+  wordsAt = asking || matchMedia('(prefers-reduced-motion:reduce)').matches ? words.length : 0;    // a question is there at once
+  showWords(0);
   bubble.classList.add('open');
   hideAt = clock + clamp(text.length * 0.075, 4, 25);
   calmUntil = clock + 3;
 };
-window.mateSent = () => { bubble.classList.remove('open'); };
+window.mateSent = () => { if (!asking) bubble.classList.remove('open'); };      // her question stays until it is answered
 function openComposer() {
   composer.classList.add('open');
   api.focus();
@@ -406,13 +431,19 @@ function closeComposer() {
   input.blur(); api.blur();
 }
 $('composerX').onclick = closeComposer;
+$('boardX').onclick = () => { boardClose(); api.blur(); };
 $('bubbleX').onclick = () => { bubble.classList.remove('open'); api.blur(); };    // give the keyboard back
 // Clicking anywhere else closes the empty box too
-addEventListener('blur', () => { if (!input.value.trim()) closeComposer(); });
+addEventListener('blur', () => {
+  if (!input.value.trim()) closeComposer();
+  closeMenu();
+  if (grab) { grab = null; if (mode === 'drag') startFall(); }      // the button may come up in another program
+});
 function answer(yes) { send({ type: 'answer', yes }); api.blur(); }
 $('mateYes').onclick = () => answer(true);
 $('mateNo').onclick = () => answer(false);
-addEventListener('keydown', e => { if (e.key === 'Escape') { closeComposer(); closeMenu(); } });
+addEventListener('keydown', e => { if (e.key === 'Escape') { closeComposer(); closeMenu(); api.blur(); } });
+api.onHint(() => { if (!asking) window.mateSay('Do that once more and I close, Daddy.'); });
 
 function openMenu(mx, my) {
   const wake = !$('wakeBtn').classList.contains('off');
@@ -430,7 +461,7 @@ function openMenu(mx, my) {
   menu.replaceChildren(...items.map(([label, fn]) => {
     const b = document.createElement('button');
     b.textContent = label; b.setAttribute('role', 'menuitem');
-    b.onclick = () => { closeMenu(); fn(); };
+    b.onclick = () => { closeMenu(); fn(); if (!composer.classList.contains('open')) api.blur(); };
     return b;
   }));
   menu.classList.add('open');
@@ -459,6 +490,13 @@ function placeUi() {
     said.style.left = clamp(x - said.offsetWidth / 2, 8, innerWidth - said.offsetWidth - 8) + 'px';
     said.style.top = clamp(y + (mode === 'sit' ? H * 0.38 : hipH() - 34), 8, innerHeight - 40) + 'px';
   }
+  if (wordsAt < words.length) showWords(tick);
+  boardFrame(tick, { x, y: y - H * 0.1, room: max(H * 0.42, 166) });      // the speech bubble fits in between
+  const doing = $('mateDoing');
+  if (doing.classList.contains('open')) {
+    doing.style.left = clamp(x - doing.offsetWidth / 2, 8, innerWidth - doing.offsetWidth - 8) + 'px';
+    doing.style.top = clamp(y + (mode === 'sit' ? H * 0.38 : hipH() - 34) + (said.classList.contains('open') ? said.offsetHeight + 6 : 0), 8, innerHeight - 40) + 'px';
+  }
   if (composer.classList.contains('open')) {
     composer.style.left = clamp(x, composer.offsetWidth / 2 + 8, innerWidth - composer.offsetWidth / 2 - 8) + 'px';
     composer.style.top = clamp(y + (mode === 'sit' ? H * 0.4 : hipH() - 40), 8, innerHeight - 62) + 'px';
@@ -467,11 +505,19 @@ function placeUi() {
 
 // ── Messages from Angel's brain ───────────────────────────
 window.mateEvent = msg => {
+  if (['board', 'doing', 'draft', 'did'].includes(msg.type)) boardEvent(msg);
   if (msg.type === 'hand' && rig) startJob(msg);
+  if (msg.type === 'doing') { $('mateDoing').textContent = msg.text + (asking ? '' : ' · Esc stops me'); $('mateDoing').classList.add('open'); }
+  if (msg.type === 'hand_free' || msg.type === 'config') $('mateDoing').classList.remove('open');
   if (msg.type === 'hand_free' && job) { job.free = true; job.hold = max(job.done ? 0.22 : 0, min(job.hold, 0.3)); job.done = true; }
   if (msg.type === 'windows') windows = msg.list.map(([id, l, t, r, b]) => ({
     id, x0: l / place.scale - place.x, y: t / place.scale - place.y, x1: r / place.scale - place.x, y1: b / place.scale - place.y }));
-  if (msg.type === 'config') { send({ type: 'mate' }); send({ type: 'chatty', on: chatty }); }
+  if (msg.type === 'config') {          // connected again: what was going on before is over
+    boardClose();
+    asking = hearing = false; bubble.classList.remove('asking'); $('mateEar').classList.remove('open');
+    send({ type: 'mate' }); send({ type: 'chatty', on: chatty });
+  }
+  if (msg.type === 'game') { gaming = msg.on; api.setGame(gaming); }
   if (msg.type === 'ear') { hearing = msg.on; $('mateEar').classList.toggle('open', hearing); }
   if (msg.type === 'notice') { $('mateHeard').textContent = msg.text; $('mateHeard').classList.add('open'); heardUntil = clock + 5; }
   if (msg.type === 'heard') { $('mateHeard').textContent = msg.text; $('mateHeard').classList.add('open'); heardUntil = clock + 4; calmUntil = clock + 4; }
@@ -484,12 +530,15 @@ function setPlace(p) {
 }
 api.onPlace(setPlace);
 
-let odd = false;
 drive({
   update, after,
   state(s) { speaking = s === 'SPEAKING' || s === 'REMINDER'; },
-  /** Half the frames are enough while she rests. */
-  skip() { odd = !odd; return odd && (mode === 'stand' || mode === 'sit') && patted <= 0; },
+  /** Milliseconds between two pictures: fewer while she rests, and very few next to a game. */
+  gap() {
+    if ((mode !== 'stand' && mode !== 'sit') || patted > 0) return 16;
+    if (gaming && !speaking && !hearing) return 100;
+    return board.writing ? 22 : 33;
+  },
   start(r) {
     rig = r;
     pivot = new r.THREE.Group(); inner = new r.THREE.Group();

@@ -43,6 +43,9 @@ function Install-Angel {
         -not (Test-Path (Join-Path $folder 'angel.py'))) {
         throw "$folder already has other files in it. Set `$env:ANGEL_HOME to an empty folder."
     }
+    if (Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith("$folder\", 'OrdinalIgnoreCase') }) {
+        throw 'Angel is open. Right-click her, choose "Close Angel", then run this again.'
+    }
 
     Update-Path
     if (-not (Test-Python)) {
@@ -79,12 +82,14 @@ function Install-Angel {
 
     $places = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))
     if ($env:ANGEL_SHORTCUTS) { $places = @($env:ANGEL_SHORTCUTS) }
-    $shell = New-Object -ComObject WScript.Shell
+    # Not WScript.Shell: it can't make shortcuts in folders with Hindi, Urdu or other letters
+    $shell = New-Object -ComObject Shell.Application
     foreach ($place in $places) {
-        $link = $shell.CreateShortcut((Join-Path $place 'Angel.lnk'))
-        $link.TargetPath = $start
+        [IO.File]::WriteAllBytes((Join-Path $place 'Angel.lnk'), @())
+        $link = $shell.NameSpace($place).ParseName('Angel.lnk').GetLink
+        $link.Path = $start
         $link.WorkingDirectory = $folder
-        $link.WindowStyle = 7
+        $link.ShowCommand = 7
         $link.Description = 'Angel, your desktop companion'
         $link.Save()
     }
@@ -97,10 +102,12 @@ function Install-Angel {
             $answer = Read-Host '  Give her a free brain too, so she can chat and work out bigger jobs? About 4 GB to download. (Y/n)'
         }
         if ($answer -notmatch '^\s*n') {
-            if (-not (Test-Path $ollama)) { Get-Program 'Ollama.Ollama' 'Ollama' 'https://ollama.com/download' @() }
-            Say 'Downloading her brain. You can keep using your computer...'
-            & $ollama pull gemma3:4b
-            if ($LASTEXITCODE -ne 0) { Say 'Her brain did not download. Run this again later to finish it.' }
+            try {
+                if (-not (Test-Path $ollama)) { Get-Program 'Ollama.Ollama' 'Ollama' 'https://ollama.com/download' @() }
+                Say 'Downloading her brain. You can keep using your computer...'
+                & $ollama pull gemma3:4b
+                if ($LASTEXITCODE -ne 0) { throw }
+            } catch { Say 'Her brain did not download. Run this again later to finish it.' }     # she works without it
         }
     }
 

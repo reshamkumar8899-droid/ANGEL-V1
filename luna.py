@@ -27,6 +27,7 @@ OFF = ("shell_tool", "unified_exec", "apps", "plugins", "browser_use", "browser_
 ALLOWED = {"userMessage", "agentMessage", "reasoning", "plan", "contextCompaction"}
 KEEP = {"SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "USERNAME",
         "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "TEMP", "TMP", "CODEX_HOME", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"}
+STUCK = 15              # seconds to wait for a Codex that doesn't read what we send
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -128,8 +129,14 @@ class Luna:
         proc = self._proc
         try:
             with self._write:
-                proc.stdin.write((json.dumps(message) + "\n").encode())
-                proc.stdin.flush()
+                stuck = threading.Timer(STUCK, proc.kill)      # a Codex that stopped reading would block us forever
+                stuck.daemon = True
+                stuck.start()
+                try:
+                    proc.stdin.write((json.dumps(message) + "\n").encode())
+                    proc.stdin.flush()
+                finally:
+                    stuck.cancel()
         except (AttributeError, OSError, ValueError) as e:
             raise LunaError("Codex stopped") from e
 
@@ -157,12 +164,15 @@ class Luna:
         with self._write:
             self._ids += 1
             number = self._ids
-        box = self._waiting[number] = queue.Queue()
+        proc, box = self._proc, queue.Queue()
+        self._waiting[number] = box
         self._send({"method": method, "id": number, "params": params})
         try:
             m = box.get(timeout=timeout)
         except queue.Empty:
             self._waiting.pop(number, None)
+            if proc is self._proc:              # it hangs: start a fresh one next time
+                self.close()
             raise LunaError("no answer in time") from None
         if m is None:
             raise LunaError("Codex stopped")
@@ -177,8 +187,9 @@ class Luna:
         return LunaError(str((error or {}).get("message") or "unknown problem")[:200], limit)
 
     # ── One question ─────────────────────────────────────────
-    def stream(self, system, prompt, image=None, timeout=45, effort="low"):
-        """Yield the answer piece by piece. Raises LunaError when Luna can't finish."""
+    def stream(self, system, prompt, image=None, timeout=45, effort="low", tick=None):
+        """Yield the answer piece by piece. Raises LunaError when Luna can't finish.
+        tick() is called all the time while waiting: what it raises ends the question."""
         self.start()
         thread = self.request("thread/start", {
             "baseInstructions": system, "model": self.model, "sandbox": "read-only", "approvalPolicy": "never",
@@ -192,9 +203,14 @@ class Luna:
                 items.insert(0, {"type": "image", "url": "data:image/jpeg;base64," + base64.b64encode(image).decode()})
             turn = self.request("turn/start", {"threadId": name, "input": items, "effort": effort})["turn"]["id"]
             while True:
+                if tick:
+                    tick()
+                left = max(0.1, end - time.time())
                 try:
-                    m = box.get(timeout=max(0.1, end - time.time()))
+                    m = box.get(timeout=min(left, 0.1) if tick else left)
                 except queue.Empty:
+                    if tick and time.time() < end:
+                        continue
                     raise LunaError("no answer in time") from None
                 if m is None:
                     raise LunaError("Codex stopped")
