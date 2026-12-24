@@ -1091,6 +1091,8 @@ class AngelEngine:
             threading.Thread(target=self._wake_luna, daemon=True).start()
         self._init_tts()
         threading.Thread(target=self._init_ears, daemon=True).start()
+        if sys.platform.startswith("linux"):    # browsers only tell what is in them when they start after somebody has asked
+            threading.Thread(target=self._no_hands, daemon=True).start()
         threading.Thread(target=installed_apps, daemon=True).start()        # takes a second or two, so not at the first "open ..."
         self._reminders.restore(self._memory, self._emit, self._speak_surely)
         self._emit("status", {"state": "LISTENING"})

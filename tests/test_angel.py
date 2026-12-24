@@ -3274,3 +3274,11 @@ def test_settings_are_checked_kept_and_told(engine, tmp_path, monkeypatch):
     settings.change(engine, "NO_SUCH_THING", "x")
     assert (tmp_path / ".env").read_text() == "CALL_ME=Sam Lee\n"
     assert any(r["name"] == "CALL_ME" and r["value"] == "Sam Lee" for r in settings.view(engine)["rows"])
+
+
+def test_a_missing_part_for_the_microphone_is_said(monkeypatch):
+    import ears
+    said = []
+    monkeypatch.setitem(sys.modules, "sounddevice", None)          # importing it fails, as on Linux without PortAudio
+    ears.Ears._listening(types.SimpleNamespace(trouble=said.append))
+    assert len(said) == 1 and "installer" in said[0]
