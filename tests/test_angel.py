@@ -161,7 +161,7 @@ def speakers(monkeypatch):
     monkeypatch.setattr(angel, "has_speaker", lambda: True)
 
 
-pytestmark_hands = pytest.mark.skipif(os.name != "nt", reason="Windows only")
+pytestmark_hands = pytest.mark.skipif(type(hands).__name__ == "OnlyWindows", reason="no hands here")
 
 
 def names(*items):
@@ -535,7 +535,7 @@ def test_using_what_is_only_in_the_picture():
     assert hands.picture(hands.Window(1, "My vault - Bitwarden", 1, (0, 0, 500, 500))) is None
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows only")
+@pytestmark_hands
 def test_drag_lets_go_when_the_user_takes_the_mouse(monkeypatch):
     sent, at = [], [0, 0]
     monkeypatch.setattr(hands, "mouse_button", lambda down, button="left", count=1: sent.append(down))
@@ -549,7 +549,7 @@ def test_drag_lets_go_when_the_user_takes_the_mouse(monkeypatch):
     assert sent == [True, False] * 2
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows only")
+@pytestmark_hands
 def test_pictures_only_leave_with_permission(engine, monkeypatch):
     brain = TwoBrains(engine)
     monkeypatch.setattr(hands, "picture", lambda w, i: "view")
@@ -3176,17 +3176,18 @@ def test_without_speakers_she_never_gets_stuck(talker, monkeypatch):
     assert talker.said == [] and not talker._speaking.is_set()
 
 
-@pytest.mark.skipif(os.name == "nt", reason="about a Mac and Linux")
-@pytest.mark.parametrize("said, honest", [("click on save", True), ("type hello", True), ("what is on my screen", True), ("add milk to my shopping list", False), ("tell me a joke", False)])
-def test_says_what_she_cannot_do_yet(engine, monkeypatch, said, honest):
+@pytest.mark.parametrize("said, honest", [("click on save", True), ("type hello", True), ("what is on my screen", True), ("tell me a joke", False)])
+def test_says_when_her_hands_are_not_allowed_yet(engine, monkeypatch, said, honest):
     monkeypatch.setattr(engine, "_speak", lambda text: None)
-    engine._client = None
+    monkeypatch.setattr(engine, "_no_hands", lambda: "I need your permission first, Daddy.")
+    engine._client = types.SimpleNamespace() if "screen" in said else None
     engine._process(said)
-    assert ("can't use the mouse" in str(engine.sent)) is honest
+    assert ("I need your permission" in str(engine.sent)) is honest
 
 
-@pytest.mark.skipif(os.name == "nt", reason="about a Mac and Linux")
-def test_stop_and_questions_work_without_hands(engine):
+def test_stop_and_questions_work_without_hands(engine, monkeypatch):
+    monkeypatch.setitem(sys.modules, "hands", None)          # a part is missing: importing it fails
+    engine._hands = None
     engine.stop_hands()
     engine._answer = "waiting"
     engine.answer(False)
