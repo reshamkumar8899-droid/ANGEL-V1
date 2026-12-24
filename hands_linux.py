@@ -328,12 +328,12 @@ def arrange(hwnd, how: str):
 def is_folder(w) -> bool:
     if w.shell == "desktop":
         return True
-    return any(o.number == w.hwnd and o.app in _FILES and ("DIALOG" not in o.kinds or _naming(o)) for o in _listed())
+    return any(o.number == w.hwnd and _app(o.app) in _FILES and ("DIALOG" not in o.kinds or _naming(o)) for o in _listed())
 
 
 def _naming(w) -> bool:
     """Is this the question for the name of a file or folder?"""
-    return w.app in _FILES and "DIALOG" in w.kinds and bool(re.search(r"\b(?:new folder|rename)\b", w.title, re.I))
+    return _app(w.app) in _FILES and "DIALOG" in w.kinds and bool(re.search(r"\b(?:new folder|rename)\b", w.title, re.I))
 
 
 _late = {}

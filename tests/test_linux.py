@@ -175,7 +175,7 @@ def test_a_program_that_is_gone(monkeypatch):
 
 def test_folders(monkeypatch):
     for kinds, title, want in (({"NORMAL"}, "Practice", True), ({"DIALOG"}, "New Folder", True), ({"DIALOG"}, "Open With", False)):
-        monkeypatch.setattr(h, "_listed", lambda: [window(kinds=kinds, title=title)._replace(app="nautilus")])     # noqa: B023
+        monkeypatch.setattr(h, "_listed", lambda: [window(kinds=kinds, title=title)._replace(app="org.gnome.Nautilus")])     # noqa: B023
         assert h.is_folder(h.Window(5, title, 7, (0, 0, 9, 9), app="nautilus")) is want
     monkeypatch.setattr(h, "_listed", lambda: [window(title="Files")._replace(app="gedit")])
     assert not h.is_folder(h.Window(5, "Files", 7, (0, 0, 9, 9), app="gedit"))
