@@ -6,7 +6,7 @@ const WORDS = /\b(?:abstract|and|as|async|await|bool|boolean|break|case|catch|ch
 const PARTS = new RegExp(`(\\/\\/.*|\\/\\*.*?(?:\\*\\/|$)|<!--.*?(?:-->|$)|^\\s*#(?!include|define|if|endif|pragma|[\\w-]+\\s*[{,]).*)|("(?:[^"\\\\]|\\\\.)*"?|'(?:[^'\\\\]|\\\\.)*')|(\\b\\d[\\w.]*)|(#\\w+|<\\/?[a-zA-Z][\\w-]*|${WORDS.source})`, 'g');
 const KINDS = ['note', 'text', 'number', 'word'];
 
-let kind = '', goal = '', shown = 0, lines = [], final = '', hideIn = 0, step = null, stepShown = 0;
+let kind = '', goal = '', shown = 0, lines = [], final = '', hideIn = 0, step = null, stepShown = 0, side = 0;
 const box = () => $('mateBoard'), body = () => $('boardBody');
 export const board = { get open() { return box().classList.contains('open'); }, get writing() { return kind === 'code' && !final && this.open; }, get kind() { return kind; } };
 
@@ -69,7 +69,7 @@ export function boardEvent(msg) {
   if (msg.type === 'board') {
     if (msg.kind) {
       kind = msg.kind; goal = ''; shown = 0; lines = []; final = ''; hideIn = 0; step = null;
-      body().replaceChildren();
+      body().replaceChildren(); side = 0;
       box().className = `mate-board open ${kind}`;
       $('boardTitle').textContent = msg.title || '';
       if (kind === 'found') list(msg.items);
@@ -133,6 +133,7 @@ export function boardFrame(dt, at) {
     left = at.x + at.room + w + 8 < innerWidth ? at.x + at.room : at.x - at.room - w;
     top = at.y - h * 0.55;
   } else if (at.x > innerWidth - w - 16 - at.room && at.y > innerHeight - h - at.room * 2) left = 16;      // she is standing there
+  if (kind === 'found') left = side ||= left;                       // the user is about to click: it stays where it is
   box().style.left = Math.min(Math.max(8, left), innerWidth - w - 8) + 'px';
   box().style.top = Math.min(Math.max(8, top), innerHeight - h - 8) + 'px';
 }

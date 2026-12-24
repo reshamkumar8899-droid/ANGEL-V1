@@ -299,6 +299,9 @@ def parse(message: str):
     if m and (not low.startswith("use ") or low.endswith("weather")) and not re.match(r"(?:an?|the|my|so|very|really|not|too|another|called|near|far|full|on|in|at|his|her|their|our|that|this|this|where|what) |(?:beautiful|big|small|great|nice|cold|hot|old|new|amazing|awesome|boring|safe|"
                                                                                     r"dangerous|dirty|clean|huge|tiny|ugly|pretty|cool|lovely|crowded|busy|noisy|quiet|rich|poor|famous|bad|good|here|there|burning|sleeping|flooded|growing|dead|ok|okay|fine)\b", m[1], re.I):
         return "city", m[1].strip()
+    m = re.fullmatch(r"(?:use|switch to|change to|(?:show|tell|give) (?:me )?(?:the )?(?:temperatures?|weather) in|(?:set|change|switch) (?:the )?(?:temperatures?|weather|degrees|units?) to|i prefer) (?:degrees )?(celsius|centigrade|fahrenheit)(?: (?:for the weather|from now on|instead))?", low)
+    if m:
+        return "degrees", "F" if m[1] == "fahrenheit" else "C"
     asked = weather.parse(low)
     if asked:
         name = re.search(re.escape(asked[1]) + "(?!.*" + re.escape(asked[1]) + ")", raw, re.I) if asked[1] else None
@@ -600,8 +603,8 @@ def _busy(angel, about=""):
 
 
 def _close_biggest(angel):
-    found = [p for p in machine.programs(angel._own_pids, 0.1) if not p["system"]]
     shown = machine.with_windows()
+    found = [p for p in machine.programs(angel._own_pids, 0.1, shown) if not p["system"]]
     best = max((p for p in found if shown & set(p["pids"])), key=lambda p: p["memory"], default=None)
     if not best:
         return "[gesture:think] None of your open programs is big, Daddy."
@@ -720,6 +723,11 @@ def _count(angel, state, *asked):
 
 def _degrees() -> bool:
     return {"C": False, "F": True}.get(settings.value("DEGREES")) if settings.value("DEGREES") in ("C", "F") else machine.fahrenheit()
+
+
+def _set_degrees(angel, state, which):
+    settings.change(angel, "DEGREES", which)
+    return f"[gesture:nod] Okay, the weather comes in {'Fahrenheit' if which == 'F' else 'Celsius'} from now on."
 
 
 def _choose(places: list) -> str:
@@ -905,6 +913,7 @@ def _pick(text: str, hits: list):
 def _about_files(angel, state, message):
     """An answer about the files she found: "the second one", "open it", "show it in the folder". None when it is something else."""
     text, now = _clean(message), time.time()
+    text = hindi.number(text) or text
     if not state.hits or now - state.found_at > RECENT:
         return None
     waiting = state.asked if state.asked and now - state.asked[2] < ASKED and state.asked[0] in ("which file", "open?") else None
@@ -975,7 +984,7 @@ def _bin(angel, state, what):
 
 
 _DO = {"volume": _volume, "brightness": _brightness, "dark": _dark, "night": _night, "screen off": _blank, "power": _power_do, "call off": _call_off, "when off": _when_off, "health": _health_do,
-       "folder": _open_folder, "size": _size, "bin": _bin, "clock": _clock, "city": _city, "weather": _weather, "count": _count, "find": _find}
+       "folder": _open_folder, "size": _size, "bin": _bin, "clock": _clock, "city": _city, "degrees": _set_degrees, "weather": _weather, "count": _count, "find": _find}
 
 
 # ── What she asked before ─────────────────────────────────

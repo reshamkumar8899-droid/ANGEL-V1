@@ -57,6 +57,7 @@ MINE = {
     "can you tell me if it will rain tomorrow": ("weather", "rain", "", (1, "")), "my city is Lahore": ("city", "Lahore"), "tomorrow's weather": ("weather", "weather", "", (1, "")),
     "what time is it": ("clock", "now", ""), "do you know what time it is": ("clock", "now", ""), "what's the date": ("clock", "date"), "what day is 14 February": ("clock", "day", datetime.date(2027, 2, 14), False),
     "what time is it in Tokyo": ("clock", "now", "tokyo"), "when is sunset?": ("clock", "sun", "set", "today", ""), "how long until 6 pm?": ("clock", "until", at(23, 18), "6 pm"),
+    "show the temperature in celsius": ("degrees", "C"), "switch to fahrenheit": ("degrees", "F"),
     "how many days until christmas": ("clock", "days", datetime.date(2026, 12, 25), "christmas"),
     "how much is 20 miles in km": ("count", "unit", 20, "miles", "km"), "350 F in celsius": ("count", "unit", 350, "f", "celsius"), "2 cups in ml": ("count", "unit", 2, "cups", "ml"),
     "20 dollars in rupees": ("count", "money", 20, "dollars", "rupees"), "how many rupees are 100 euros": ("count", "money", 100, "euros", "rupees"), "15% tip on 84": ("count", "tip", 15, 84),
@@ -393,7 +394,7 @@ def test_asks_which_one(me, home):
     assert ("board", {"state": "Done"}) in me.engine.sent
 
 
-@pytest.mark.parametrize("said, number", [("2", 1), ("number two", 1), ("open number 3", 2), ("the first one please", 0), ("the last one", 2), ("open the second one", 1), ("the one in Work", 2), ("the oldest", 2), ("show me the third one", 2)])
+@pytest.mark.parametrize("said, number", [("2", 1), ("number two", 1), ("open number 3", 2), ("the first one please", 0), ("the last one", 2), ("open the second one", 1), ("the one in Work", 2), ("the oldest", 2), ("show me the third one", 2), ("doosri wali kholo", 1), ("तीसरा", 2), ("پہلی والی کھولو", 0)])
 def test_ways_to_choose(me, home, said, number):
     paths = [home("Documents/letter a.pdf", 1), home("Desktop/letter b.pdf", 2), home("Documents/Work/letter c.pdf", 3)]
     me("find the pdf called letter")
@@ -631,3 +632,11 @@ def test_another_order_ends_her_question(engine, monkeypatch):  # noqa: F811
     engine._newest = 1
     began = time.time()
     assert engine._confirm("shut the computer down") is False and time.time() - began < 5
+
+
+def test_small_programs_with_a_window_count_too(monkeypatch):
+    monkeypatch.undo()                          # the real function, with pretend programs
+    some = [(i, 0, f"big{i}", 0.0, 1000 + i) for i in range(1, 20)] + [(50, 0, "small", 0.0, 1)]
+    monkeypatch.setattr(machine, "_processes", lambda: some)
+    monkeypatch.setattr(machine, "_name", lambda name, path: (name, False))
+    assert "small" not in [p["name"] for p in machine.programs((), 0)] and "small" in [p["name"] for p in machine.programs((), 0, {50})]

@@ -129,3 +129,17 @@ def order(message: str) -> tuple:
 def place(text: str) -> str:
     """'main Lahore mein rehta hoon' -> 'Lahore'"""
     return re.sub(r"\s+", " ", _LIVE.sub(" ", text)).strip()
+
+
+_ORDINALS = {word: i for i, words in enumerate(("pehla pehli pahla pahli pehle ek पहला पहली एक پہلا پہلی ایک", "doosra doosri dusra dusri do दूसरा दूसरी दो دوسرا دوسری دو", "teesra teesri tisra tisri teen तीसरा तीसरी तीन تیسرا تیسری تین",
+                                                "chautha chauthi char chaar चौथा चौथी चार چوتھا چوتھی چار", "paanchva paanchvi panchwa panchwi paanch पाँचवाँ पाँचवीं पांचवां पांचवी पाँच पांच پانچواں پانچویں پانچ",
+                                                "chhatha chhati chhathi chhe chhah छठा छठी छह छः چھٹا چھٹی چھ"), 1) for word in words.split()}
+_AROUND = re.compile(r"(?:^|(?<=\s))(?:wal[aei]|kholo|khol|number|nambar|file|do|वाला|वाली|वाले|खोलो|खोल|नंबर|फाइल|फ़ाइल|दो|والا|والی|والے|کھولو|کھول|نمبر|فائل|دو|please|haan|हाँ|ہاں)(?=\s|$)", re.I)
+
+
+def number(text: str) -> str:
+    """'doosri wali kholo' -> '2', '' when it is no choice"""
+    word = _bare(text)
+    rest = word if word in _ORDINALS else re.sub(r"\s+", " ", _AROUND.sub(" ", word)).strip()
+    known = {_bare(w): i for w, i in _ORDINALS.items()}.get(rest)
+    return str(known) if known else ""

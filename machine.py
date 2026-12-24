@@ -631,9 +631,9 @@ def _processes() -> list:
     return found
 
 
-def programs(mine=(), seconds=0.8) -> list:
+def programs(mine=(), seconds=0.8, also=()) -> list:
     """The programs with the most to do and the most memory: [{"name", "cpu" (percent of the whole computer), "memory" (bytes), "pids", "system"}].
-    mine: the process ids of Angel herself."""
+    mine: the process ids of Angel herself. also: programs with one of these process ids are in the list even when they are small."""
     import psutil
     began, before = time.perf_counter(), {(pid, name): work for pid, _, name, work, _ in _processes()}
     time.sleep(seconds)
@@ -656,7 +656,7 @@ def programs(mine=(), seconds=0.8) -> list:
         one["memory"] += size
         one["pids"].append(pid)
     some, listed = found.items(), {}
-    for key, one in [*sorted(some, key=lambda x: -x[1]["memory"])[:8], *sorted(some, key=lambda x: -x[1]["cpu"])[:8]]:
+    for key, one in [*sorted(some, key=lambda x: -x[1]["memory"])[:8], *sorted(some, key=lambda x: -x[1]["cpu"])[:8], *(x for x in some if not set(also).isdisjoint(x[1]["pids"]))]:
         one["name"], one["system"] = ("Angel", True) if key == "Angel" else _name(one["program"], path(one["pids"][0]))
         listed[key] = one
     system, rest = [o for o in listed.values() if o["system"] and "itself" in o["name"]], [o for o in listed.values() if not (o["system"] and "itself" in o["name"])]
