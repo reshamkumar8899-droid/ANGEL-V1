@@ -354,7 +354,7 @@ def windows(skip=()) -> list:
 
 
 def keyboard_back(skip=()):
-    """Linux: a window that lets go of the keyboard gives it to nobody. So it goes to the front one of the others."""
+    """Mac and Linux: a window that lets go of the keyboard gives it to nobody. So it goes to the front one of the others."""
     def give(d):
         from Xlib import X
         from Xlib.protocol import event
@@ -367,7 +367,17 @@ def keyboard_back(skip=()):
             root.send_event(wish, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
             d.flush()
     if not MAC:
-        _ask_x(give, None)
+        return _ask_x(give, None)
+    try:
+        from AppKit import NSRunningApplication
+        front = next((pid for _, pid, *_ in _all_windows()), 0)
+        if front in skip:                           # her settings
+            return
+        program = NSRunningApplication.runningApplicationWithProcessIdentifier_(front) if front else next(iter(NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.finder")), None)
+        if program:
+            program.activateWithOptions_(2)
+    except Exception as e:
+        print(f"[Angel] Keyboard: {type(e).__name__}")
 
 
 def in_game(skip=()) -> bool:

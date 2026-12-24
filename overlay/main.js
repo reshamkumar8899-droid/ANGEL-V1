@@ -30,7 +30,7 @@ let listens = chosen('LISTEN', 'on'), talks = chosen('SPEAK', 'on'), secret = ch
 function giveBack() {
   if (!win?.isFocused()) return;
   win.blur();
-  if (!MAC) tell({ type: 'keyboard_back' });                  // Windows would choose the taskbar, and Linux nobody
+  tell({ type: 'keyboard_back' });        // letting go is not enough: Windows would choose the taskbar, Linux and Mac nobody
 }
 const later = (ms, fn) => setTimeout(fn, ms);
 
