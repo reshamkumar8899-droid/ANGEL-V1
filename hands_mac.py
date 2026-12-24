@@ -187,7 +187,10 @@ def in_front():
         return 0
     program = _program(pid)
     for which in ("AXFocusedWindow", "AXMainWindow"):
-        n = _number(_get(program, which))
+        e = _get(program, which)
+        if e is not None and _get(e, "AXRole") == "AXSheet":    # "Do you want to save?" hangs on its window and belongs to it
+            e = _get(e, "AXParent")
+        n = _number(e)
         if n:
             return n
     return next((n for n, p, _, layer, *_ in listed if p == pid and layer in (0, _DESKTOP)), 0)
