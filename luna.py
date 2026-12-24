@@ -96,6 +96,7 @@ class Luna:
         with self._starting:
             if self._proc and self._proc.poll() is None:
                 return
+            self.program = self.program or find()       # the app may be installed by now
             if not self.program:
                 raise LunaError("the ChatGPT app isn't installed")
             self._folder = self._folder or tempfile.mkdtemp(prefix="angel-luna-")

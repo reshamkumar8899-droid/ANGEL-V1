@@ -97,23 +97,29 @@ _AT_HOME = {"PK": "ur hi", "IN": "hi", "BD": "bn", "NP": "ne hi", "LK": "si ta",
 _SOUTH_ASIA = {"hi", "ur", "bn", "ta", "te", "mr", "gu", "pa", "ml", "kn", "ne", "si", "sd"}     # easily mixed up with each other
 
 
-def home_languages() -> list:
-    """English, the languages of this country and the one Windows is set to."""
-    home = ["en"]
-    if os.name == "nt":
-        import ctypes
-        place, words = ctypes.create_unicode_buffer(16), ctypes.create_unicode_buffer(85)
-        try:
-            ctypes.windll.kernel32.GetUserDefaultGeoName(place, 16)
-            ctypes.windll.kernel32.GetUserDefaultLocaleName(words, 85)
-        except (AttributeError, OSError):
-            pass
-        home += _AT_HOME.get(place.value.upper(), "").split() + [w for w in [words.value.split("-")[0].lower()] if len(w) == 2]
-    else:
+def _computer() -> tuple:
+    """(country, language) this computer is set to"""
+    if os.name != "nt":
         import desk
-        country, tongue = desk.home()
-        home += _AT_HOME.get(country, "").split() + [w for w in [tongue] if len(w) == 2]
-    return list(dict.fromkeys(home))
+        return desk.home()
+    import ctypes
+    place, words = ctypes.create_unicode_buffer(16), ctypes.create_unicode_buffer(85)
+    try:
+        ctypes.windll.kernel32.GetUserDefaultGeoName(place, 16)
+        ctypes.windll.kernel32.GetUserDefaultLocaleName(words, 85)
+    except (AttributeError, OSError):
+        pass
+    return place.value.upper(), words.value.split("-")[0].lower()
+
+
+def system_language() -> str:
+    return _computer()[1]
+
+
+def home_languages() -> list:
+    """English, the languages of this country and the one the computer is set to."""
+    country, tongue = _computer()
+    return list(dict.fromkeys(["en", *_AT_HOME.get(country, "").split(), *([tongue] if len(tongue) == 2 else [])]))
 
 
 def _sources() -> list:

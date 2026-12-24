@@ -36,6 +36,7 @@ import controls
 import herself
 import languages
 import looks
+import panel     # what the settings window shows and does
 import settings
 import skills
 import soul      # her character; after .env is loaded
@@ -55,7 +56,8 @@ USE_XTTS     = os.path.exists(VOICE_SAMPLE)
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 # OpenAI-compatible settings (used when LLM_BACKEND=openai)
-OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "http://127.0.0.1:31415/v1")
+NO_ADDRESS      = "http://127.0.0.1:31415/v1"
+OPENAI_BASE_URL = settings.value("OPENAI_BASE_URL") or NO_ADDRESS
 
 LINES_FILE = os.path.join(BASE_DIR, "my_languages.json")
 
@@ -66,11 +68,11 @@ def env_key(name: str) -> str:
     return "" if re.fullmatch(r"your_\w*here", value) else value
 
 
-OPENAI_MODEL    = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+OPENAI_MODEL    = settings.value("OPENAI_MODEL")
 
 # Local AI through Ollama: free, runs on this computer, needs no key. This is the default.
 LOCAL_BASE_URL = "http://127.0.0.1:11434/v1"
-LOCAL_MODEL    = os.getenv("LOCAL_MODEL", "gemma3:4b")
+LOCAL_MODEL    = settings.value("LOCAL_MODEL")
 
 
 def choose_backend() -> str:
@@ -83,10 +85,9 @@ def choose_backend() -> str:
 
 LLM_BACKEND = choose_backend()
 # Luna (GPT-6 Luna through your own ChatGPT login) as her main brain, with the local AI as the backup.
-# Off unless .env says LUNA=on, because questions then go to OpenAI.
-LUNA_ON = os.getenv("LUNA", "off").strip().lower() == "on" and LLM_BACKEND == "local"
-# Also let Luna see a picture of the window she is working in (.env: LUNA_EYES=on)
-LUNA_EYES = os.getenv("LUNA_EYES", "off").strip().lower() == "on"
+# Off unless the user switched her on, because questions then go to OpenAI: see AngelEngine.use_luna.
+# Also let Luna see a picture of the window she is working in
+LUNA_EYES = settings.on("LUNA_EYES")
 AGENT_TURNS = 12        # how many times she looks at the screen for one request
 LUNA_TURNS = 30         # Luna can keep an eye on a longer job
 
@@ -204,6 +205,7 @@ WHERE_RE = re.compile(r"^(?:point (?:at|to)|where(?:'s| is| are)|show me where) 
 
 NO_AI_REPLY = ("I can't answer questions yet, Daddy, because my brain isn't running on this computer. "
                "I can still open apps, control your music and set reminders.")
+SERVICE_REPLY = "Your AI service didn't answer, Daddy. Open my settings, page Brain, and press Test: it says what is wrong."
 
 MAX_HISTORY           = 40            # conversation turns kept in memory
 MAX_MESSAGE_CHARS     = 2000          # longest message accepted from the UI
@@ -912,7 +914,10 @@ class AngelMemory:
                     at      REAL NOT NULL
                 )
             """)
+            self._conn.execute("PRAGMA secure_delete = ON")     # what the user deletes is really gone
             self._conn.commit()
+
+    changed = staticmethod(lambda: None)        # called after every change: the settings window shows it at once
 
     def save(self, role: str, content: str):
         ts = datetime.datetime.now().isoformat()
@@ -938,7 +943,15 @@ class AngelMemory:
         with self._lock:
             cur = self._conn.execute("INSERT INTO kept (kind, name, text, at) VALUES (?, ?, ?, ?)", (kind, name, text, time.time()))
             self._conn.commit()
-            return cur.lastrowid
+        self.changed()
+        return cur.lastrowid
+
+    def reword(self, kid: int, text: str, name=None):
+        """The user corrected it in the settings window."""
+        with self._lock:
+            self._conn.execute("UPDATE kept SET text = ?, name = coalesce(?, name) WHERE id = ?", (text, name, kid))
+            self._conn.commit()
+        self.changed()
 
     def kept(self, kind: str, name=None) -> list:
         """[(id, name, text, done, at)], oldest first"""
@@ -949,11 +962,13 @@ class AngelMemory:
         with self._lock:
             self._conn.execute("UPDATE kept SET done = ? WHERE id = ?", (int(done), kid))
             self._conn.commit()
+        self.changed()
 
     def drop(self, *kids):
         with self._lock:
             self._conn.executemany("DELETE FROM kept WHERE id = ?", [(k,) for k in kids])
             self._conn.commit()
+        self.changed()
 
     def clear(self):
         with self._lock:
@@ -966,6 +981,7 @@ class AngelMemory:
         with self._lock:
             self._conn.execute("UPDATE reminders SET fire_at = ? WHERE id = ?", (fire_at, rid))
             self._conn.commit()
+        self.changed()
 
     def add_reminder(self, fire_at: float, label: str, repeat="") -> int:
         with self._lock:
@@ -973,12 +989,14 @@ class AngelMemory:
                 "INSERT INTO reminders (fire_at, label, repeat) VALUES (?, ?, ?)", (fire_at, label, repeat)
             )
             self._conn.commit()
-            return cur.lastrowid
+        self.changed()
+        return cur.lastrowid
 
     def complete_reminder(self, rid: int):
         with self._lock:
             self._conn.execute("UPDATE reminders SET done = 1 WHERE id = ?", (rid,))
             self._conn.commit()
+        self.changed()
 
     def pending_reminders(self) -> list:
         with self._lock:
@@ -1020,6 +1038,7 @@ class AngelEngine:
         self._edge_tts_ok = False
         self._eleven_ok   = False
         self._ears        = None
+        self._ears_tried  = False               # they don't work on this computer
         self._mood        = soul.Mood()
         self._awake_until = 0.0                 # until then she listens without hearing her name first
         self._by_voice    = False               # the current request was spoken
@@ -1078,17 +1097,18 @@ class AngelEngine:
         self._known_lines, self._learning = None, set()
         self._last_open   = ""                  # the program she opened last
         self._last_app    = None                # (file, time) of the app she made last
+        self._luna_problem = None               # why Luna can't answer
+        self._lines_turn  = 0                   # a new voice was chosen: fetch the sound of her quick answers again
+        self._journal     = panel.Journal(self._memory)     # what she did on the computer
         if autostart:
             threading.Thread(target=self._init_all, daemon=True).start()
 
     def _init_all(self):
+        settings.begin()
         if LLM_BACKEND == "local":
             threading.Thread(target=self._wake_local_ai, daemon=True).start()
         self._init_gemini()
-        if LUNA_ON:
-            import luna
-            self._luna = luna.make()
-            threading.Thread(target=self._wake_luna, daemon=True).start()
+        self.use_luna(settings.on("LUNA"))
         self._init_tts()
         threading.Thread(target=self._init_ears, daemon=True).start()
         threading.Thread(target=installed_apps, daemon=True).start()        # takes a second or two, so not at the first "open ..."
@@ -1141,7 +1161,58 @@ class AngelEngine:
             while self._history and role(self._history[0]) != "user":
                 self._history.pop(0)
 
+    # ── What the user can choose while she is running ─────
+    def use_luna(self, on: bool):
+        if on and LLM_BACKEND != "gemini":
+            if not self._luna:
+                import luna
+                self._luna_rest, self._luna_problem, self._luna = 0, None, luna.make()
+                threading.Thread(target=self._wake_luna, daemon=True).start()
+        elif self._luna:
+            old, self._luna = self._luna, None
+            old.close()
+
+    def use_eyes(self, on: bool):
+        global LUNA_EYES
+        LUNA_EYES = on
+
+    def use_backend(self):
+        """Another backup brain: the free one, or a service with an address"""
+        global LLM_BACKEND, LOCAL_MODEL, OPENAI_BASE_URL, OPENAI_MODEL
+        LLM_BACKEND, LOCAL_MODEL = choose_backend(), settings.value("LOCAL_MODEL")
+        OPENAI_BASE_URL, OPENAI_MODEL = settings.value("OPENAI_BASE_URL") or NO_ADDRESS, settings.value("OPENAI_MODEL")
+        self._api_key = env_key("OPENAI_API_KEY" if LLM_BACKEND == "openai" else "GEMINI_API_KEY")
+        self._current_model = {"openai": OPENAI_MODEL, "gemini": GEMINI_MODEL}.get(LLM_BACKEND, LOCAL_MODEL)
+        self._init_gemini()
+        self.use_luna(settings.on("LUNA"))
+        if LLM_BACKEND == "local":
+            threading.Thread(target=self._wake_local_ai, daemon=True).start()
+
+    def use_eleven(self):
+        self._eleven_ok = bool(env_key("ELEVENLABS_API_KEY"))
+
+    def new_lines(self):
+        """Her voice, her manner or the name for the user changed: the sound of her quick answers has to be fetched again."""
+        self._lines_turn += 1
+        if self._edge_tts_ok:
+            threading.Thread(target=self._prepare_lines, args=(self._lines_turn, 4), daemon=True).start()
+
+    def other_ears(self):
+        """Bigger or smaller ears. Getting them can take minutes, and until then she listens with the old ones."""
+        def change():
+            self._emit("ears", {"state": "loading"})
+            try:
+                if self._ears and hasattr(self._ears, "write"):
+                    self._ears.another_writer()
+                else:
+                    self._init_ears()
+            except Exception as e:
+                print(f"[Angel] Other ears: {type(e).__name__}: {str(e)[:120]}")
+            self._emit("ears", {"state": panel.ears_state(self)})
+        threading.Thread(target=change, daemon=True).start()
+
     def _init_gemini(self):
+        self._openai_mode = False
         if LLM_BACKEND != "gemini":
             self._init_openai_compat()
             return
@@ -1210,7 +1281,7 @@ class AngelEngine:
 
     def _luna_failed(self, error):
         """Rest Luna for a while: longer when her free amount is used up. She is tried again by herself after that."""
-        first = not self._luna_rest
+        first, self._luna_problem = not self._luna_rest, error
         self._luna_rest = time.time() + (900 if getattr(error, "limit", False) else 60)
         print(f"[Angel] Luna can't answer ({error}). Using the local AI for now.")
         if first:
@@ -1218,7 +1289,7 @@ class AngelEngine:
 
     def _luna_works(self):
         if self._luna_rest:
-            self._luna_rest = 0
+            self._luna_rest, self._luna_problem = 0, None
             print("[Angel] Luna is back.")
             self._emit("notice", {"text": "Luna is back"})
 
@@ -1258,10 +1329,11 @@ class AngelEngine:
             return with_local()
 
     def which_brain(self) -> str:
+        little = "Gemma" if self._current_model.startswith("gemma") else self._current_model
         if self._luna_ready():
-            return "I'm using Luna right now, Daddy, with Gemma as my backup."
+            return f"I'm using Luna right now, Daddy, with {little} as my backup."
         if self._luna:
-            return "Luna is resting, so I'm using Gemma, my little brain. I'll try Luna again by myself."
+            return f"Luna is resting, so I'm using {little}, my little brain. I'll try Luna again by myself."
         return f"I'm using {self._current_model}, Daddy."
 
     # ── Making small apps ─────────────────────────────────
@@ -1480,17 +1552,29 @@ class AngelEngine:
     # Voice options:  en-US-AvaMultilingualNeural  (warm, natural)
     #                 en-US-JennyNeural            (clear, friendly)
     #                 en-US-AriaNeural             (expressive, slightly playful)
-    VOICE_STYLE = {"rate": "+8%", "pitch": "+12Hz"}     # light and lively
-    EDGE_VOICE = os.getenv("ANGEL_VOICE") or "en-US-AvaMultilingualNeural"
+    EDGE_VOICE = property(lambda self: settings.value("ANGEL_VOICE"))
+
+    @property
+    def VOICE_STYLE(self) -> dict:
+        """Light and lively, or as the user and her manner want it"""
+        speed = settings.number("VOICE_SPEED") + {"calm": -4, "professional": 2}.get(soul.manner(), 8)
+        pitch = settings.number("VOICE_PITCH") + (0 if settings.man() else {"calm": 4, "professional": 0}.get(soul.manner(), 12))
+        return {"rate": f"{speed:+d}%", "pitch": f"{pitch:+d}Hz"}
+
+    def _voice_for(self, text: str) -> str:
+        """Her own voice speaks most languages. Some sound better with a voice from there."""
+        native = {} if languages.english(text) else languages.MEN if settings.man() else languages.VOICES
+        return native.get(self._tongue) or self.EDGE_VOICE
 
     def _make_pyttsx3(self):
         import pyttsx3
         engine = pyttsx3.init()
         for v in engine.getProperty("voices"):
-            if any(k in (v.name or "").lower() for k in ("zira", "hazel", "female", "woman")):
+            if any(k in (v.name or "").lower() for k in (("david", "mark", "george") if settings.man() else ("zira", "hazel", "female", "woman"))):
                 engine.setProperty("voice", v.id)
                 break
-        engine.setProperty("rate", 170)
+        engine.setProperty("rate", round(170 * (1 + settings.number("VOICE_SPEED") / 100)))
+        engine.setProperty("volume", settings.number("VOICE_VOLUME") / 100)
         return engine
 
     def _init_tts(self):
@@ -1512,14 +1596,7 @@ class AngelEngine:
         except ImportError:
             print("[Angel] edge-tts not installed")
 
-        # ElevenLabs (most realistic, needs an API key + internet)
-        if env_key("ELEVENLABS_API_KEY"):
-            try:
-                from elevenlabs.client import ElevenLabs as ElevenLabsClient  # noqa: F401
-                self._eleven_ok = True
-                print("[Angel] ElevenLabs TTS ready (voice: Rachel)")
-            except Exception as e:
-                print(f"[Angel] ElevenLabs failed: {e}")
+        self.use_eleven()                       # ElevenLabs (most realistic, needs an API key + internet)
 
         # XTTS (your own recorded voice, needs a GPU)
         if USE_XTTS:
@@ -1546,10 +1623,10 @@ class AngelEngine:
             key = "Ctrl+Space" if os.name == "nt" else desk.TALK_KEY
             print('[Angel] Listening. Say "Angel, ..."' + (f" or hold {key} and talk." if key else ""))
         except Exception as e:
-            self._ears = None
+            self._ears, self._ears_tried = None, True
             print(f"[Angel] No ears: {type(e).__name__}: {str(e)[:120]}")
             return
-        if key and os.getenv("TALK_KEY", "on").lower() != "off":
+        if key:
             threading.Thread(target=self._talk_key, daemon=True).start()
 
     def _trouble(self, text: str):
@@ -1567,7 +1644,7 @@ class AngelEngine:
         playing, wait = False, 0.03 if os.name == "nt" else 0.06
         while True:
             time.sleep(wait)
-            both = keys()
+            both = settings.on("TALK_KEY") and keys()
             if not both:
                 playing = False
             elif not self._ears.holding and not playing:
@@ -1715,7 +1792,7 @@ class AngelEngine:
         while True:
             time.sleep(30)
             quiet = time.time() - max(self._last_seen, self._last_spoke)
-            if (self._chatty and self._mate and quiet > wait and not self._working and not self._speaking.is_set()
+            if (self._chatty and soul.manner() != "professional" and self._mate and quiet > wait and not self._working and not self._speaking.is_set()
                     and self._user_idle() < 120 and not self._locked() and not self._full_screen()):
                 wait = random.uniform(25, 40) * 60
                 self._mood.change(-0.3)
@@ -1890,7 +1967,7 @@ class AngelEngine:
     def _handle_reaction(self, state: str, reply: str) -> str:
         """Trigger an avatar state + return the reaction reply."""
         self._emit("status", {"state": state})      # _speak() puts it back to LISTENING
-        return reply
+        return soul.reaction(reply)
 
     def _handle_spotify(self, cmd: str) -> str:
         query = spotify_query(cmd)
@@ -2026,6 +2103,7 @@ class AngelEngine:
             self._send_thread(message)
         elif words:
             self._memory.save("user", message)
+            self._journal.step(f"You said: {message[:120]}")
             self._emit("doing", {"text": f"You: {message[:120]}", "step": True, "note": True})
             self._say_aside(self._local(soul.line("change"), wait=False))
 
@@ -2064,6 +2142,7 @@ class AngelEngine:
             problem = self.hands().do(step, asked, element) if asked else self.hands().do(step, element=element)
             return problem
         finally:
+            self._journal.step(doing(step, element), step.get("text", ""), not problem)
             self._emit("did", {"ok": not problem})
 
     # ── Using the PC with her hands ───────────────────────
@@ -2206,6 +2285,8 @@ class AngelEngine:
         hands.begin(message)
         self._working = True
         self._emit("status", {"state": "WORKING"})
+        self._journal.begin(self._said or message)
+        reply, end = "", "problem"
         try:
             if self._cancelled:
                 raise Stopped()
@@ -2221,6 +2302,7 @@ class AngelEngine:
                     reply = self._step(step, asked=message)
                     if reply:
                         break
+                end = "problem" if reply else "done"
                 self._last_scroll = (time.time(), steps[0]) if len(steps) == 1 and steps[0]["do"] == "scroll" else None
                 reply = reply or hands.note or soul.line("done")
                 self._mood.change(0.1)
@@ -2228,11 +2310,14 @@ class AngelEngine:
                 self._board("Working", kind="steps", title=(self._said or message)[:120])
                 reply = self._agent(message)
                 self._board("Done")
+            if not steps:
+                end = "problem" if reply.startswith("[gesture:sad]") else "done"
         except Playing:
             reply = "You're in your game, Daddy, so I keep my hands off the mouse. Ask me again when you're out of it."
         except Stopped:
-            reply = soul.line("stopped")
+            reply, end = soul.line("stopped"), "stopped"
         finally:
+            self._journal.end(self._parse_gestures(soul.named(reply, self._said))[0], end)
             with self._notes_lock:
                 self._working = self._steering = False
                 missed, self._notes = self._notes, []
@@ -2607,6 +2692,7 @@ class AngelEngine:
         line = soul.line("hello_" + soul.part_of_day())
         self._emit("message", {"role": "assistant", "content": line})
         self._speak(line)
+        settings.show_welcome(self)             # only the first time she is on this computer
 
     def watch_windows(self, client):
         """Tell the desktop window where other windows are, so she can sit on them."""
@@ -2651,7 +2737,7 @@ class AngelEngine:
     def _emit_with_gestures(self, reply: str):
         """Emit a message with gesture tags parsed out and sent separately."""
         clean_text, gestures = self._parse_gestures(reply)
-        clean_text = soul.plain(clean_text)
+        clean_text, gestures = soul.plain(clean_text), soul.moves(gestures)
         if clean_text:
             self._emit("message", {"role": "assistant", "content": clean_text})
         if gestures:
@@ -2766,16 +2852,16 @@ class AngelEngine:
     def _learn_lines(self, tongue: str):
         known = self._lines()
         texts = sorted({self._parse_gestures(t)[0] for kind in ("called", "start", "task", "done", "change", "later", "yours", "stopped", "missed", "unsure", "thinking", "pat", "dropped", "bored", "bored_night")
-                        for t in soul.LINES[kind]} | {"Right here!"})
+                        for t in soul.lines(kind)} | {"Right here!"})
         if tongue in self._learning or all(t in known.get(tongue, {}) for t in texts):      # an update can bring new lines
             return
         self._learning.add(tongue)
         try:
-            answer = self._luna.ask(languages.ANSWERS.format(language=tongue), "\n".join(f"{i}. {t}" for i, t in enumerate(texts, 1)), timeout=60)
+            answer = self._luna.ask(soul.who_speaks(languages.ANSWERS).format(language=tongue), "\n".join(f"{i}. {t}" for i, t in enumerate(texts, 1)), timeout=60)
             found = {int(n): t.strip() for n, t in re.findall(r"^\s*(\d+)[.):]\s*(.+)$", answer, re.M)}
             if len(found) < len(texts):
                 raise ValueError("some lines are missing")
-            known[tongue] = {t: found[i] for i, t in enumerate(texts, 1)}
+            known[tongue] = {**known.get(tongue, {}), **{t: found[i] for i, t in enumerate(texts, 1)}}     # the lines of her other manners stay
             with open(LINES_FILE, "w", encoding="utf-8") as f:
                 json.dump(known, f, ensure_ascii=False, indent=1)
         except Exception as e:
@@ -2797,7 +2883,7 @@ class AngelEngine:
         if not self._luna_ready():
             return text
         try:
-            return self._luna.ask(languages.ANSWER.format(language=tongue), text, timeout=12).strip() or text
+            return self._luna.ask(soul.who_speaks(languages.ANSWER).format(language=tongue), text, timeout=12).strip() or text
         except Exception as e:
             print(f"[Angel] Saying it in {tongue}: {type(e).__name__}")
             return text
@@ -2807,9 +2893,7 @@ class AngelEngine:
         if codes and "en" not in codes:
             codes = [*codes, "en"]                  # her name and her commands
         wish = ",".join(codes) or "auto"
-        settings.save("SPEECH_LANGUAGE", wish)
-        if self._ears and hasattr(self._ears, "write"):
-            self._ears.write.listen_in(wish)
+        settings.change(self, "SPEECH_LANGUAGE", wish)
         if not codes:
             return "[gesture:nod] Okay, Daddy! I'll listen for every language."
         names = [next(name for name, code in languages.CODES.items() if code == c).title() for c in codes]
@@ -2922,6 +3006,8 @@ class AngelEngine:
         # 2. PC control (local — only exact, allow-listed commands)
         result = self._handle_pc_command(message)
         if result:
+            if parse_pc_command(message)[0] != "reaction":
+                self._journal.note(self._said or message, soul.named(result, self._said))
             self._reply_local(message, result)
             return
 
@@ -2995,12 +3081,14 @@ class AngelEngine:
         self._speak(clean_text)
 
     def _local_ai_down(self, error) -> bool:
-        """True (and tells the user) when Ollama isn't running or the model isn't downloaded."""
-        if LLM_BACKEND != "local" or type(error).__name__ not in ("APIConnectionError", "NotFoundError"):
+        """True (and tells the user) when Ollama isn't running or the model isn't downloaded, or the service of the user can't be used."""
+        kind = type(error).__name__
+        if LLM_BACKEND == "gemini" or kind not in ("APIConnectionError", "NotFoundError", *(("APITimeoutError", "AuthenticationError", "PermissionDeniedError", "RateLimitError", "InternalServerError") if LLM_BACKEND == "openai" else ())):
             return False
-        print(f"[Angel] Local AI unavailable: {type(error).__name__}")
-        self._emit("message", {"role": "assistant", "content": NO_AI_REPLY})
-        self._speak(NO_AI_REPLY)
+        print(f"[Angel] {'Local AI' if LLM_BACKEND == 'local' else 'AI service'} unavailable: {kind}")
+        reply = NO_AI_REPLY if LLM_BACKEND == "local" else SERVICE_REPLY
+        self._emit("message", {"role": "assistant", "content": reply})
+        self._speak(reply)
         return True
 
     def _process_openai(self, message: str, prompt: str):
@@ -3081,50 +3169,28 @@ class AngelEngine:
         return not kept_quiet
 
     def _speak_eleven(self, text: str) -> bool:
-        """ElevenLabs neural TTS — most realistic female voice."""
-        tmp = None
+        """ElevenLabs: very lifelike, with the user's own key."""
+        fd, tmp = tempfile.mkstemp(suffix=".mp3")
+        os.close(fd)
         try:
-            from elevenlabs.client import ElevenLabs as ElevenLabsClient
-            eleven_key = env_key("ELEVENLABS_API_KEY")
-            client = ElevenLabsClient(api_key=eleven_key)
-
-            # Rachel — warm, natural female voice (works on free tier)
-            # Other good free voices: "Sarah", "Laura", "Charlotte"
-            VOICE_ID = "21m00Tcm4TlvDq8ikWAM"   # Rachel
-
-            audio = client.text_to_speech.convert(
-                voice_id=VOICE_ID,
-                text=text,
-                model_id="eleven_multilingual_v2",
-                output_format="mp3_44100_128",
-            )
-
-            # Write audio bytes to temp file
-            fd, tmp = tempfile.mkstemp(suffix=".mp3")
-            with os.fdopen(fd, "wb") as f:
-                for chunk in audio:
-                    if chunk:
-                        f.write(chunk)
-
-            self._play(tmp)
+            panel.eleven_to_file(text, tmp, stop=self._interrupt.is_set)
+            if not self._interrupt.is_set():
+                self._play(tmp)
         except Exception as e:
-            print(f"[Angel] ElevenLabs speak error: {e}")
+            print(f"[Angel] ElevenLabs: {type(e).__name__}: {str(e)[:120]}")
             return False
         finally:
-            if tmp:
-                try:
-                    time.sleep(0.2)
-                    os.remove(tmp)
-                except OSError:
-                    pass
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
         return True
 
     VOICE_WAIT = 4      # seconds of silence from the voice service before giving up
 
-    async def _edge_to_file(self, text: str, path: str):
+    async def _edge_to_file(self, text: str, path: str, voice=""):
         import edge_tts
-        voice = languages.VOICES.get(self._tongue) if not languages.english(text) else None
-        stream = edge_tts.Communicate(text, voice or self.EDGE_VOICE, **self.VOICE_STYLE).stream()
+        stream = edge_tts.Communicate(text, voice or self._voice_for(text), **self.VOICE_STYLE).stream()
         with open(path, "wb") as f:
             while True:
                 chunk = asyncio.ensure_future(anext(stream, None))
@@ -3149,9 +3215,12 @@ class AngelEngine:
         key = hashlib.md5(f"{self.EDGE_VOICE}|{self.VOICE_STYLE}|{text}".encode()).hexdigest()
         return os.path.join(folder, key + ".mp3")
 
-    def _prepare_lines(self):
-        """Fetch the sound of her quick answers in advance, so she reacts at once."""
+    def _prepare_lines(self, turn=0, wait=0):
+        """Fetch the sound of her quick answers in advance, so she reacts at once. wait: maybe the user is still trying voices."""
+        time.sleep(wait)
         for text in soul.spoken():
+            if turn != self._lines_turn:                # something else was chosen meanwhile
+                return
             path = self._kept_line(text)
             if not path or os.path.exists(path):        # "": she calls the user something else now
                 continue
@@ -3182,12 +3251,13 @@ class AngelEngine:
     def _play(self, path: str):
         if sys.platform == "darwin":            # stopping pygame's sound can lock up the whole program on a Mac
             self._emit("status", {"state": "SPEAKING"})
-            return desk.play(path, self._interrupt.is_set)
+            return desk.play(path, self._interrupt.is_set, settings.number("VOICE_VOLUME") / 100)
         try:
             import pygame
             if not pygame.mixer.get_init():
                 pygame.mixer.init()
             pygame.mixer.music.load(path)
+            pygame.mixer.music.set_volume(settings.number("VOICE_VOLUME") / 100)
             self._emit("status", {"state": "SPEAKING"})
             pygame.mixer.music.play()
             while pygame.mixer.music.get_busy():
@@ -3198,7 +3268,7 @@ class AngelEngine:
         except ImportError:
             if os.name != "nt":
                 self._emit("status", {"state": "SPEAKING"})
-                desk.play(path, self._interrupt.is_set)
+                desk.play(path, self._interrupt.is_set, settings.number("VOICE_VOLUME") / 100)
                 return
             safe = path.replace("'", "''")
             self._emit("status", {"state": "SPEAKING"})
@@ -3206,7 +3276,7 @@ class AngelEngine:
                 ["powershell", "-NoProfile", "-c",
                  f"Add-Type -AssemblyName PresentationCore; "
                  f"$p = New-Object System.Windows.Media.MediaPlayer; "
-                 f"$p.Open([uri]'{safe}'); "
+                 f"$p.Open([uri]'{safe}'); $p.Volume = {settings.number('VOICE_VOLUME') / 100}; "
                  f"$p.Play(); Start-Sleep -Milliseconds 500; "
                  f"while ($p.Position -lt $p.NaturalDuration.TimeSpan) {{ Start-Sleep -Milliseconds 100 }}; "
                  f"$p.Close()"],
@@ -3290,7 +3360,7 @@ class AngelEngine:
     def _speak_pyttsx3(self, text: str) -> bool:
         if os.name != "nt":
             self._emit("status", {"state": "SPEAKING"})
-            return desk.say(text, self._interrupt.is_set)
+            return desk.say(text, self._interrupt.is_set, 1 + settings.number("VOICE_SPEED") / 100, settings.number("VOICE_VOLUME") / 100)
         # A fresh engine per phrase: pyttsx3 hangs or goes silent on Windows when one
         # engine is reused from different threads (reply thread, reminder timer, battery).
         try:
@@ -3414,8 +3484,9 @@ async def ws_handler(websocket):
                     engine.stop_hands()
                 elif t in ("pat", "dropped", "picked", "seated"):           # may take a while in other languages
                     threading.Thread(target=getattr(engine, t), daemon=True).start()
-                elif t == "settings":                # the settings window
-                    await websocket.send(json.dumps(settings.view(engine)))
+                elif t in settings.MESSAGES:         # the settings window
+                    tell = lambda data, loop=engine._loop: asyncio.run_coroutine_threadsafe(websocket.send(json.dumps(data)), loop)  # noqa: E731
+                    threading.Thread(target=settings.message, args=(engine, msg, tell), daemon=True).start()
                 elif t == "set":
                     threading.Thread(target=settings.change, args=(engine, msg.get("name"), msg.get("value")), daemon=True).start()
                 elif t in update.MESSAGES:

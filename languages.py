@@ -228,3 +228,9 @@ VOICES = {"Bengali": "bn-IN-TanishaaNeural", "Tamil": "ta-IN-PallaviNeural", "Te
           "Nepali": "ne-NP-HemkalaNeural", "Sinhala": "si-LK-ThiliniNeural", "Burmese": "my-MM-NilarNeural", "Khmer": "km-KH-SreymomNeural",
           "Amharic": "am-ET-MekdesNeural", "Georgian": "ka-GE-EkaNeural", "Ukrainian": "uk-UA-PolinaNeural", "Persian": "fa-IR-DilaraNeural",
           "Turkish": "tr-TR-EmelNeural", "Indonesian": "id-ID-GadisNeural", "Italian": "it-IT-ElsaNeural", "Swahili": "sw-KE-ZuriNeural"}
+# The same when the user chose the voice of a man
+MEN = {"Bengali": "bn-IN-BashkarNeural", "Tamil": "ta-IN-ValluvarNeural", "Telugu": "te-IN-MohanNeural", "Marathi": "mr-IN-ManoharNeural",
+       "Gujarati": "gu-IN-NiranjanNeural", "Kannada": "kn-IN-GaganNeural", "Malayalam": "ml-IN-MidhunNeural", "Urdu": "ur-PK-AsadNeural",
+       "Nepali": "ne-NP-SagarNeural", "Sinhala": "si-LK-SameeraNeural", "Burmese": "my-MM-ThihaNeural", "Khmer": "km-KH-PisethNeural",
+       "Amharic": "am-ET-AmehaNeural", "Georgian": "ka-GE-GiorgiNeural", "Ukrainian": "uk-UA-OstapNeural", "Persian": "fa-IR-FaridNeural",
+       "Turkish": "tr-TR-AhmetNeural", "Indonesian": "id-ID-ArdiNeural", "Italian": "it-IT-DiegoNeural", "Swahili": "sw-KE-RafikiNeural"}

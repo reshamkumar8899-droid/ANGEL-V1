@@ -282,6 +282,220 @@ def change(engine, name: str, text: str):
         return False
 
 
+# ── The settings window ───────────────────────────────────
+MESSAGES = {"settings": lambda engine, msg, tell: tell(view(engine)), "welcomed": lambda engine, msg, tell: change(engine, "WELCOMED", "on"),
+            **{name: name for name in ("listen_to", "level", "look_for_microphones", "brain", "get_model", "try_service", "permissions", "ask_permission", "memory", "remember", "tick", "forget",
+                                       "chats", "forget_chats", "save_chats", "jobs", "forget_jobs", "show_file", "licences")}}
+
+
+def message(engine, msg: dict, tell):
+    """One of MESSAGES from the settings window, in a thread of its own. tell(data) answers this window only."""
+    kind = msg["type"]
+    try:
+        do = MESSAGES[kind]
+        if isinstance(do, str):
+            import panel
+            do = getattr(panel, do)
+        do(engine, msg, tell)
+    except ValueError as e:                         # said in words for the user
+        tell({"type": "trouble", "of": kind, "text": str(e)})
+    except Exception as e:
+        print(f"[Angel] Settings window, {kind}: {type(e).__name__}: {str(e)[:160]}")
+        tell({"type": "trouble", "of": kind, "text": "That didn't work. Try it once more."})
+
+
+# ── The first time ────────────────────────────────────────
+def begin():
+    """Who had her before the settings window existed has no line CALL_ME in .env: they know her, so no welcome, also not after an update."""
+    if "CALL_ME" not in os.environ and value("WELCOMED") != "on":
+        try:
+            save("WELCOMED", "on")
+        except OSError:
+            os.environ["WELCOMED"] = "on"
+
+
+def welcome_due() -> bool:
+    """New here, and not seen to the end yet. After two times she doesn't insist."""
+    return "CALL_ME" in os.environ and value("WELCOMED") in ("", "1")
+
+
+def show_welcome(engine):
+    if welcome_due():
+        try:
+            save("WELCOMED", "2" if value("WELCOMED") else "1")
+        except OSError:
+            return
+        engine._emit("open_settings", {"page": "welcome"})
+
+
+# ── "call me Sam", "talk slower" ──────────────────────────
+def man(voice="") -> bool:
+    """Is it the voice of a man?"""
+    return (voice or value("ANGEL_VOICE")) in [v[0] for v in MEN]
+
+
+_NAME = r"(?P<name>[^\W\d_][\w'’.-]*(?: [^\W\d_][\w'’.-]*){0,2})"
+# "call me later", "call me a taxi", "call me when you're done"
+_NO_NAME = re.compile(r"(?:a|an|the|my|your|when|if|once|as|after|before|until|later|back|again|now|soon|today|tonight|tomorrow|at|in|on|by|from|to|for|with|about|every|maybe|please|or|and|because|but|so|not|anything|something|"
+                      r"crazy|old|stupid|names?|whatever|what|that|this|it|up|over|out|right|sometime|anytime|whenever|first|next|any|some|one|asap|immediately|mom|instead|is|was|are|spelled|wrong|misspelled|on|unknown|secret)", re.I)
+_LEAD = r"(?:(?:please|angel|hey|ok(?:ay)?|from now on|so|and|no|can you|could you|will you|you (?:can|may|should)|i(?: want|'d like| would like) you to|just)[ ,]+)*"
+_CALL_ME = re.compile(_LEAD + r"(?:call me|(?:always )?address me as|refer to me as) (?:by the name )?[\"“']?" + _NAME + r"[\"”']?(?: (?:from now on|please|instead|always|now|okay))*", re.I)
+_MY_NAME = re.compile(r"(?:(?:hi|hello|hey|angel|by the way|btw|well|so|and|no)[ ,]+)*(?:my (?:first |real )?name(?:'s| is)|i am called|i'm called|people call me|everyone calls me|my friends call me) " + _NAME, re.I)
+_NO_CALL = re.compile(_LEAD + r"(?:don['’]?t|do not|stop|never|quit)(?: ever)? (?:call(?:ing)?|us(?:e|ing)|say(?:ing)?) (?:me )?(?P<name>[\w'’ .-]{1,40}?)(?: (?:any ?more|again|please|all the time|so often|now))*", re.I)
+_WHO_AM_I = re.compile(r"(?:what(?:'s| is) my name|do you (?:know|remember) my name|what do you call me|who am i)", re.I)
+
+_A_BIT = r"(?: (?:a (?:little|bit|little bit|lot|tiny bit)|much|even|way|far|some|too|so))*"
+_VOICE = r"(?:your (?:speech|speaking|talking|own )?(?: ?voice)|your voice(?:'s)?(?: volume| speed| pitch)?|your (?:speech|speaking|talking))"
+_WAYS = {"faster": ("VOICE_SPEED", 1), "quicker": ("VOICE_SPEED", 1), "slower": ("VOICE_SPEED", -1), "louder": ("VOICE_VOLUME", 1), "quieter": ("VOICE_VOLUME", -1), "softer": ("VOICE_VOLUME", -1), "lower": ("VOICE_PITCH", -1),
+         "higher": ("VOICE_PITCH", 1), "deeper": ("VOICE_PITCH", -1), "fast": ("VOICE_SPEED", -1), "slow": ("VOICE_SPEED", 1), "slowly": ("VOICE_SPEED", -1), "quickly": ("VOICE_SPEED", 1), "loudly": ("VOICE_VOLUME", 1), "loud": ("VOICE_VOLUME", -1),
+         "quiet": ("VOICE_VOLUME", 1), "quietly": ("VOICE_VOLUME", -1), "softly": ("VOICE_VOLUME", -1), "high": ("VOICE_PITCH", -1), "low": ("VOICE_PITCH", 1), "deep": ("VOICE_PITCH", 1)}
+_MORE = r"faster|quicker|slower|louder|quieter|softer|lower|higher|deeper"
+_SO = r"(?: (?:please|now|to me|for me|from now on|than that|next time|angel|when you (?:talk|speak)))*"
+_TALK = re.compile(_LEAD + r"(?:(?:talk|speak)(?: up)?(?: to me)?" + _A_BIT + rf"(?: more)? (?P<a>{_MORE}|slowly|quickly|loudly|quietly|softly)|(?:make|turn|set|change|put) {_VOICE}{_A_BIT} (?:to be )?(?P<b>{_MORE}|up|down)"
+                   rf"|(?:raise|increase|lower|decrease) {_VOICE}(?P<c>)|(?:turn (?P<d>up|down) {_VOICE}){_A_BIT})" + _SO, re.I)
+_TOO = re.compile(rf"(?:angel[ ,]+)?(?:you(?:'re| are)? (?:talk(?:ing)?|speak(?:ing)?)|your voice is|you sound|you are|you're)(?: (?:way|much|a bit|a little))? too (?P<a>fast|slow|loud|quiet|high|low|deep)(?:ly)?{_SO}", re.I)
+_NORMAL = re.compile(_LEAD + r"(?:(?:talk|speak) (?:normal(?:ly)?|at (?:a )?normal (?:speed|volume)|like before|as before)(?: again)?|reset your voice|(?:use|give me) your (?:normal|old|usual|first) voice(?: again| back)?)" + _SO, re.I)
+_MUTE = re.compile(_LEAD + r"(?:be (?:quiet|silent)|mute (?:yourself|your voice|your own voice)|(?:don['’]?t|do not|stop) (?:talk(?:ing)?|speak(?:ing)?) out ?loud|(?:stay|keep|go) (?:quiet|silent)|turn (?:off your voice|your voice off)|only (?:write|text)|just (?:write|text) back)" + _SO, re.I)
+_UNMUTE = re.compile(_LEAD + r"(?:(?:you (?:can|may) )?(?:talk|speak)(?: out ?loud)? again|unmute(?: yourself| your voice)|(?:talk|speak) out ?loud(?: again)?|turn (?:on your voice|your voice (?:back )?on)(?: again)?|use your voice(?: again)?)" + _SO, re.I)
+_USE_VOICE = re.compile(_LEAD + r"(?:(?:use|take|try|have|get|switch to|change to|change your voice to|give yourself|i want|talk (?:in|with)|speak (?:in|with)) (?:an? |the )?(?:other |different )?(?P<who>male|man|men|boy|guy|female|woman|women|girl|lady)(?:['’]?s)?(?:['’])?(?: voice)"
+                        r"|(?:use|take|try|switch to|change to|change your voice to|talk (?:in|with)|speak (?:in|with)|sound like) (?:the voice (?:of )?)?(?P<name>ava|emma|andrew|brian|william)(?:['’]s)?(?: voice)?)" + _SO, re.I)
+_BE = re.compile(_LEAD + r"(?:be|act|talk|speak|sound|become)(?: (?:a (?:bit|little)|much|more|less))* (?P<how>professional(?:ly)?|serious(?:ly)?|formal(?:ly)?|business-?like|calm(?:er|ly)?|gentle(?:r)?|relaxed|playful(?:ly)?|cheerful|cute|funny|silly|yourself|normal)(?: again)?" + _SO, re.I)
+_BE_NOT = re.compile(_LEAD + r"(?:(?:stop|no more|quit|don['’]?t|enough) (?:teas(?:e|ing)|pout(?:ing)?|flirt(?:ing)?|giggl(?:e|ing)|being (?:silly|cute|childish|playful))(?: me| with me)?|(?:be|act) less (?:silly|cute|playful|childish))" + _SO, re.I)
+_BRAIN = re.compile(_LEAD + r"(?:(?:use|switch (?:back )?to|change to|go back to|turn on|activate) (?:the )?(?:your )?(?P<a>luna|gemma|(?:free|little|small|local) (?:brain|ai|model)|smart (?:brain|ai|model)|big brain)(?: (?:brain|again|instead|now|ai|model))*|(?:turn off|switch off|stop using|don['’]?t use|deactivate) (?P<b>luna))" + _SO, re.I)
+_DEAF = re.compile(_LEAD + r"(?:stop listening(?: to me| for your name| for \"?angel\"?)?|don['’]?t listen(?: to me)?(?: any ?more)?|close your ears|turn (?:off your ears|your ears off))" + _SO, re.I)
+_HEAR = re.compile(_LEAD + r"(?:(?:start listening|listen(?: to me)? again|open your ears|turn (?:on your ears|your ears (?:back )?on))(?: again| to me)*)" + _SO, re.I)
+_ALONE = re.compile(_LEAD + r"(?:(?P<off>(?:stop|don['’]?t|quit) (?:talk(?:ing)?|speak(?:ing)?) (?:by yourself|to yourself|on your own|when i (?:didn['’]?t|don['’]?t) ask)|only (?:talk|speak) when (?:i (?:ask|talk|speak)(?: to)?(?: you)?|spoken to))|(?:you (?:can|may) )?(?:talk|speak) (?:by yourself|on your own)(?: again)?)" + _SO, re.I)
+
+
+def _nice(name: str) -> str:
+    """'sam lee' -> 'Sam Lee', but 'SAM' and 'McLee' stay"""
+    name = _name(name.strip(" .,!\"'"))
+    return name.title() if name == name.lower() and name.isascii() and "'" not in name else name[:1].upper() + name[1:]
+
+
+def _call(angel, name: str) -> str:
+    if not change(angel, "CALL_ME", name):
+        return "[gesture:sad] I can't write that down right now, Daddy. Is the disk full?"
+    return {"professional": f"[gesture:nod] Understood, {name}.", "calm": f"[gesture:nod] All right, {name}. That's a nice name."}.get(soul.manner(), f"[gesture:excited] Okay, {name}! I like that name.")
+
+
+def _louder(name: str, way: int, much: int) -> tuple:
+    """(the new value or "", what to say) for more or less speed, volume or pitch"""
+    low, high, *_ = row(name).choices
+    now = number(name)
+    new = max(low, min(high, now + way * {"VOICE_SPEED": 10, "VOICE_VOLUME": 20, "VOICE_PITCH": 10}[name] * much))
+    if new == now:
+        return "", ("This is as loud as my own voice goes, Daddy. Say \"volume up\" for the whole computer." if name == "VOICE_VOLUME" and way > 0
+                    else "That's as far as my voice goes, Daddy.")
+    return str(new), {("VOICE_SPEED", 1): "[gesture:nod] Okay, I'll talk faster.", ("VOICE_SPEED", -1): "[gesture:nod] Okay, I'll talk slower.", ("VOICE_VOLUME", 1): "[gesture:nod] Okay, I'll talk louder.",
+                      ("VOICE_VOLUME", -1): "[gesture:nod] Okay, I'll talk more quietly.", ("VOICE_PITCH", 1): "[gesture:nod] Okay, a little higher.", ("VOICE_PITCH", -1): "[gesture:nod] Okay, a little lower."}[name, way]
+
+
+def _set(angel, name: str, new: str, said: str) -> str:
+    return said if change(angel, name, new) else "[gesture:sad] I couldn't change that, Daddy. Try it in my settings."
+
+
+def _brain(angel, luna: bool) -> str:
+    if not luna:
+        if not on("LUNA"):
+            return "Luna is off already, Daddy. I'm using my free brain."
+        return _set(angel, "LUNA", "off", "[gesture:nod] Okay, Luna is off. From now on nothing you ask goes to OpenAI.")
+    import luna as mind
+    if not mind.find():
+        angel._emit("open_settings", {"page": "brain"})
+        return "For Luna I need the ChatGPT app on this computer, Daddy, and you signed in to it. I opened my settings: they show you how."
+    if on("LUNA"):
+        return "[gesture:nod] I'm using Luna already, Daddy." if angel._luna_ready() else "Luna is on, Daddy, but she is resting right now. I'll try her again by myself."
+    return _set(angel, "LUNA", "on", "[gesture:excited] Okay, Luna is my brain now. What you ask me goes to OpenAI from now on, and it uses your ChatGPT plan.")
+
+
 def answer(angel, message: str):
     """What she says to a message about her settings ("call me Sam"), or None. `angel` is the AngelEngine."""
+    text = re.sub(r"\s+", " ", message.replace("’", "'")).strip(" .!")
+    if len(text) > 90:
+        return None
+    if _WHO_AM_I.fullmatch(text.rstrip("?")) and "who am i" not in text.lower():
+        who = soul.name()
+        return f"[gesture:nod] {who}! I call you {who}." if who and who != "Daddy" else "You haven't told me yet. Say \"call me\" and your name." if not who else "I call you Daddy. Say \"call me\" and your name if you want another one."
+    if text.endswith("?") and not re.match(r"(?:can|could|will|would) you\b", text, re.I):
+        return None
+    text = text.rstrip("? ")
+    m = _CALL_ME.fullmatch(text)
+    if m and not _NO_NAME.fullmatch(m["name"].split()[0]) and not (m["name"] == m["name"].lower() and len(m["name"].split()) > 2):
+        name = _nice(m["name"])
+        return f"I do that already, {name}." if name == soul.name() else _call(angel, name)
+    m = _NO_CALL.fullmatch(text)
+    if m:
+        what = m["name"].strip().lower()
+        if soul.name() and (what in (soul.name().lower(), "that", "by my name", "my name", "a name", "by name", "names", "anything", "by any name") or what == "daddy" == soul.name().lower()):
+            return _set(angel, "CALL_ME", "", {"professional": "[gesture:nod] Understood."}.get(soul.manner(), "[gesture:nod] Okay, I won't any more. Say \"call me\" and a name if you want one."))
+        return None
+    m = _MY_NAME.fullmatch(text)
+    if m and not _NO_NAME.fullmatch(m["name"].split()[0]):
+        return _my_name(angel, _nice(m["name"]))
+    if _NORMAL.fullmatch(text):
+        for name in ("VOICE_SPEED", "VOICE_PITCH", "VOICE_VOLUME"):
+            change(angel, name, row(name).default)
+        return "[gesture:nod] Okay, my normal voice."
+    m = _TALK.fullmatch(text)
+    if m:
+        word = (m["a"] or m["b"] or m["d"] or ("louder" if re.search(r"\b(?:raise|increase)\b", text, re.I) else "quieter")).lower()
+        name, way = _WAYS.get({"up": "louder", "down": "quieter"}.get(word, word))
+        new, said = _louder(name, way, 2 if re.search(r"\b(?:a lot|much|way|far)\b", text, re.I) else 1)
+        return _set(angel, name, new, said) if new else said
+    m = _TOO.fullmatch(text)
+    if m:
+        if re.match(r"(?:angel[ ,]+)?you(?:'re| are) too", text, re.I) and m["a"].lower() not in ("loud", "quiet"):
+            return None                             # "you are too slow" is about her work
+        name, way = _WAYS[m["a"].lower()]
+        new, said = _louder(name, way, 1)
+        return _set(angel, name, new, said) if new else said
+    if _MUTE.fullmatch(text):
+        return _set(angel, "SPEAK", "off", "[gesture:nod] Okay, I only write from now on. Say \"you can talk again\" when you miss my voice.")
+    if _UNMUTE.fullmatch(text):
+        return _set(angel, "SPEAK", "on", "[gesture:excited] I can talk again! Did you miss me?" if soul.manner() == "playful" else "[gesture:nod] Okay, I'm talking again.")
+    m = _USE_VOICE.fullmatch(text)
+    if m:
+        want = (m["name"] or m["who"]).lower()
+        new = next((v for v in (*WOMEN, *MEN) if v[1].lower() == want), None) or (MEN if want in ("male", "man", "men", "boy", "guy") else WOMEN)[0]
+        if value("ELEVENLABS_API_KEY"):
+            angel._emit("open_settings", {"page": "voice"})
+            return "My voice comes from your ElevenLabs account, Daddy. I opened my settings, so you can pick another one there."
+        return _set(angel, "ANGEL_VOICE", new[0], f"[gesture:nod] Okay, this is my {new[1]} voice. How do I sound?")
+    m = _BE.fullmatch(text)
+    if m or _BE_NOT.fullmatch(text):
+        how = m["how"].lower() if m else "calm"
+        less = bool(m) and re.search(r"\bless\b", text, re.I) is not None
+        new = "professional" if re.match(r"prof|seri|form|busi", how) else "calm" if re.match(r"calm|gent|relax", how) else "playful"
+        if less:
+            new = "playful" if new == "professional" else "calm"
+        if new == soul.manner():
+            return "[gesture:nod] That's how I am already, Daddy."
+        return change(angel, "MANNER", new) and {"professional": "[gesture:nod] Understood. I'll keep it short and professional.", "calm": "[gesture:nod] All right. I'll be calm and gentle.",
+                                                 "playful": "[gesture:excited] Yay, I'm myself again!"}[new] or None
+    m = _BRAIN.fullmatch(text)
+    if m:
+        return _brain(angel, bool(m["a"]) and re.match(r"luna|smart|big", m["a"], re.I) is not None)
+    if _DEAF.fullmatch(text):
+        key = talk_key()
+        return _set(angel, "LISTEN", "off", "[gesture:nod] Okay, my ears are closed. " + (f"Hold {key} to talk to me, or press the microphone." if key and on("TALK_KEY") else "Press the microphone to talk to me."))
+    if _HEAR.fullmatch(text):
+        return _set(angel, "LISTEN", "on", "[gesture:nod] I'm listening again, Daddy. Just say my name.")
+    m = _ALONE.fullmatch(text)
+    if m:
+        return _set(angel, "CHATTY", "off" if m["off"] else "on", "[gesture:nod] Okay, I only talk when you talk to me." if m["off"] else "[gesture:nod] Okay! Now and then I'll say something by myself.")
     return None
+
+
+def _my_name(angel, name: str) -> str:
+    """"my name is Sam": she keeps it, and asks once whether to use it."""
+    if soul.name() == name:
+        return f"[gesture:nod] I know, {name}!"
+    fact, known = f"The user's name is {name}.", [text for _, _, text, *_ in angel._memory.kept("fact")]
+    if fact not in known:
+        angel._memory.drop(*(i for i, _, text, *_ in angel._memory.kept("fact") if text.startswith("The user's name is ")))
+        angel._memory.keep("fact", fact)
+        if angel._confirm(f"call you {name} from now on"):
+            return _call(angel, name)
+        return "[gesture:nod] Okay. I'll remember your name, and call you what I always do." if soul.name() else "[gesture:nod] Okay. I'll remember it."
+    return f"[gesture:nod] I remember. Say \"call me {name}\" if I should use it."
