@@ -124,7 +124,7 @@ def _app(name: str) -> str:
 
 def _friendly(name: str) -> str:
     """'Files' for org.gnome.Nautilus"""
-    low = name.lower()
+    low = {"soffice": "libreoffice"}.get(name.lower(), name.lower())
     return _known().get(low, ("",))[0] or _known().get(low.split(".")[-1], ("",))[0] or re.sub(r"[-_.]+", " ", name).strip().title()
 
 
@@ -465,7 +465,7 @@ _ROLES = {43: "button", 62: "button", 129: "button", 7: "checkbox", 130: "checkb
           88: "link", 35: "menu item", 8: "menu item", 45: "menu item", 33: "menu item", 44: "option", 51: "slider", 37: "tab", 13: "item", 26: "item", 32: "item", 56: "item",
           90: "item", 91: "item", 82: "document", 95: "document", 10: "header", 57: "header", 58: "header", 47: "header"}
 _ACTIVE, _CHECKED, _EDITABLE, _ENABLED, _FOCUSABLE, _FOCUSED, _PRESSED, _SELECTABLE, _SELECTED, _SENSITIVE, _SHOWING = 1, 4, 7, 8, 11, 12, 20, 22, 23, 24, 25
-_MENU, _MENU_BAR, _POPUP, _SCROLLER, _PAGE, _PASSWORD, _TERMINAL, _SCROLL_BAR = 33, 34, 41, (49, 68), 95, 40, 60, 48
+_MENU, _MENU_BAR, _POPUP, _SCROLLER, _PAGE, _PASSWORD, _TERMINAL, _SCROLL_BAR, _ROOT_PANE = 33, 34, 41, (49, 68), 95, 40, 60, 48, 46
 _LABELS = (29, 73, 83, 116)
 _HIDDEN_TEXT = re.compile(r"[•●∙·*]+")
 
@@ -485,11 +485,11 @@ class _Thing:
         return self.kind == _PASSWORD or secret(self.name, self.role)
 
     def twin(self) -> bool:
-        """Is it the inside of something with the same name? GTK 4 has some buttons and files twice"""
+        """Is it the inside of something with the same name? GTK 4 has some buttons and files twice, LibreOffice its menus"""
         up = self.above
         while up and not up.role:
             up = up.above
-        return bool(up and self.name == up.name and self.name and self.role in ("button", "item") and up.role in (self.role, "dropdown"))
+        return bool(up and self.name == up.name and self.name and self.role in ("button", "item", "menu item") and up.role in (self.role, "dropdown"))
 
 
 def _words(value) -> str:
@@ -573,7 +573,7 @@ def _see(hwnd, limit=6000) -> tuple:
     scale = (w.inner[2] - w.inner[0]) / (size[2] - size[0]) if size else 1
     scale = scale if scale > 1.2 or scale < 0.8 else 1      # a sharp screen: some programs count in bigger points
     base = (w.inner[0], w.inner[1]) if gtk4 else (0, 0)
-    floor, seen = [(top, None, w.rect, base, 0)] + [(t, None, None, base, 0) for t in others if menus and not gtk4], {top, *others}
+    floor, seen = [(top, None, w.rect, base, 0)] + [(t, None, None, base, 0) for t in others if menus and not gtk4], {top}
     while floor and asked < limit and time.time() < until:
         got = _many([q for node, *_ in floor for q in ((*node, _A, "GetRole"), (*node, _A, "GetState"), _get(node, _A, "Name"), (*node, _C, "GetExtents", "u", (int(gtk4),)),
                                                       _get(node, _A, "ChildCount"))], until - time.time())
@@ -598,6 +598,9 @@ def _see(hwnd, limit=6000) -> tuple:
             if area is None:                                # another window of this program
                 continue
             rect = box and tuple(round(v * scale) + base[j % 2] for j, v in enumerate(box))
+            if kind == _ROOT_PANE and rect and above and above.rect:        # LibreOffice forgets how high its menu bar is
+                base = tuple(b + a - c for b, a, c in zip(base, above.rect, rect))
+                rect = tuple(round(v * scale) + base[j % 2] for j, v in enumerate(box))
             thing = _Thing(node, kind, _words(_plain(name)), bits, rect, menu, above, kit)
             thing.role = _role(kind, bits, above, chrome)
             if kind in _LABELS and thing.name:
@@ -612,7 +615,7 @@ def _see(hwnd, limit=6000) -> tuple:
             empty = empty or kind == _PAGE and not count
             if thing.role or thing.is_(_FOCUSED):
                 found.append(thing)
-            if count and kind != _SCROLL_BAR:
+            if count and kind != _SCROLL_BAR and (rect or kind != _MENU_BAR):
                 go_on.append((thing, area, base, menu, count))
         floor = []
         answers = _many([(*t.node, _A, "GetChildren") if count <= 1500 else (*t.node, _A, "GetRole") for t, *_, count in go_on], max(0.05, until - time.time()))
@@ -667,13 +670,13 @@ def _details(found, gtk4):
             t.state = "on" if t.is_(_CHECKED) or t.is_(_PRESSED) else "off"
         elif t.role in ("tab", "option", "item") and (t.is_(_SELECTED) or t.role == "option" and t.is_(_CHECKED)):
             t.state = "selected"
-    boxes = [t for t in found if t.role in ("text box", "dropdown") and not t.password and t.kind != _TERMINAL and t.rect]
+    boxes = [t for t in found if (t.role in ("text box", "dropdown") and not t.password and t.kind != _TERMINAL or t.role == "item" and re.fullmatch(r"[A-Z]{1,3}\d{1,7}", t.name)) and t.rect]
     long = [_plain(n) or 0 for n in _many([_get(t.node, _T, "CharacterCount") for t in boxes])]
     for t, said in zip(boxes, _many([(*t.node, _T, "GetText", "ii", (0, min(n, 60))) for t, n in zip(boxes, long)])):
         said = _words(said)
         if _HIDDEN_TEXT.fullmatch(said):                    # only dots: a password box that doesn't say so
             t.kind, said = _PASSWORD, ""
-        t.state = said[:60] or (_chosen(t) if t.role == "dropdown" else "")
+        t.state = said[:60] or t.state or (_chosen(t) if t.role == "dropdown" else "")
         t.name = t.name or (t.state if t.role == "dropdown" else "")
 
 
@@ -737,7 +740,7 @@ def quiet_way(hwnd, element) -> tuple:
     if not t:
         return "", None
     if element.role == "text box":                          # text in it: a click decides where the typing goes
-        if element.state or t.kind == _TERMINAL:
+        if element.state or t.kind == _TERMINAL or t.kit == "gtk4":        # GTK 4 can't do it
             return "", None
         call, way = (*t.node, _C, "GrabFocus"), "GrabFocus"
     else:
