@@ -196,7 +196,7 @@ def _wmi_screens(comtypes, kind: str) -> list:
     from comtypes.client import CoGetObject
     try:
         return list(CoGetObject(r"winmgmts:\\.\root\wmi", dynamic=True).ExecQuery(f"SELECT * FROM {kind}"))
-    except (comtypes.COMError, OSError, AttributeError, TypeError):
+    except (comtypes.COMError, OSError, AttributeError, TypeError, NameError):
         return []
 
 
@@ -280,7 +280,7 @@ def brightness() -> int:
     if WINDOWS:
         with _com() as comtypes:
             for screen in _wmi_screens(comtypes, "WmiMonitorBrightness"):
-                return int(screen.CurrentBrightness)
+                return int(next(p.Value for p in screen.Properties_ if p.Name == "CurrentBrightness"))
         with _monitors() as (_, found):
             for _, low, now, high in found:
                 return round((now - low) * 100 / (high - low))
@@ -303,9 +303,12 @@ def set_brightness(level: int):
         with _com() as comtypes:
             for screen in _wmi_screens(comtypes, "WmiMonitorBrightnessMethods"):
                 try:
-                    screen.WmiSetBrightness(1, level)
+                    ask = screen.Methods_("WmiSetBrightness").InParameters.SpawnInstance_()
+                    for p in ask.Properties_:
+                        p.Value = {"Timeout": 1, "Brightness": level}[p.Name]
+                    screen.ExecMethod_("WmiSetBrightness", ask)
                     done = True
-                except (comtypes.COMError, OSError, AttributeError, TypeError):
+                except (comtypes.COMError, OSError, AttributeError, TypeError, NameError, KeyError):
                     done = _run("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightnessMethods | "
                                 f"Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=[uint32]1;Brightness=[byte]{level}}}", timeout=15)[0]
         with _monitors() as (dxva, found):
@@ -578,15 +581,13 @@ _OF_LINUX = {"systemd", "xorg", "xwayland", "gnome-shell", "kwin_x11", "kwin_way
 _SPECIAL = {"msmpeng.exe": "the Windows virus scanner", "explorer.exe": "Windows Explorer", "mds_stores": "Spotlight, which is making its list of your files"}
 
 
-def _name(process) -> tuple:
+def _name(name: str, path: str) -> tuple:
     """(what the user calls it, is it a part of the system?)"""
-    name = process.info["name"] or ""
     low = name.lower()
     if low in _SPECIAL:
         return _SPECIAL[low], True
     if low in (_OF_WINDOWS if WINDOWS else _OF_MAC if MAC else _OF_LINUX):
         return ("Windows itself" if WINDOWS else "macOS itself" if MAC else "the system itself"), True
-    path = process.info.get("exe") or ""
     if MAC:
         app = re.search(r"/([^/]+)\.app/", path)                # its helpers belong to it
         return (app[1] if app else name), path.startswith(("/System/", "/usr/")) and not app
@@ -597,31 +598,71 @@ def _name(process) -> tuple:
     return name.replace("-", " ").strip().capitalize(), False
 
 
-def programs(mine=(), seconds=0.8) -> list:
-    """What is running: [{"name", "cpu" (percent of the whole computer), "memory" (bytes), "pids", "system"}]. mine: the process ids of Angel herself."""
+def _windows_processes() -> list:
+    """Everything Windows knows about all programs, in one question: [(pid, parent, name, seconds of work, bytes of its own)]"""
+    ask, size, need = ctypes.WinDLL("ntdll").NtQuerySystemInformation, 1 << 20, ctypes.c_ulong()
+    while True:
+        data = ctypes.create_string_buffer(size)
+        status = ask(5, data, size, ctypes.byref(need)) & 0xFFFFFFFF
+        if status != 0xC0000004:                # too small: there are more than fit in
+            break
+        size = need.value + (1 << 16)
+    found, at, raw, start = [], 0, memoryview(data), ctypes.addressof(data)
+    number = lambda place, n: int.from_bytes(raw[place:place + n], "little")        # noqa: E731
+    while not status:
+        letters, place = number(at + 56, 2), number(at + 64, 8)
+        name = ctypes.string_at(place, letters).decode("utf-16-le", "replace") if start <= place < start + size else ""
+        found.append((number(at + 80, 8), number(at + 88, 8), name, (number(at + 40, 8) + number(at + 48, 8)) / 1e7, number(at + 8, 8)))
+        step = number(at, 4)
+        if not step:
+            break
+        at += step
+    return found
+
+
+def _processes() -> list:
+    if WINDOWS and ctypes.sizeof(ctypes.c_void_p) == 8:
+        return _windows_processes()
     import psutil
-    fields = ["pid", "name", "exe", "memory_info", "ppid"]
-    running = [p for p in psutil.process_iter(fields) if p.pid not in (0,) and p.info["name"]]
-    for p in running:
-        with contextlib.suppress(psutil.Error):
-            p.cpu_percent(None)
+    found = []
+    for p in psutil.process_iter(["pid", "ppid", "name", "cpu_times", "memory_info"]):
+        i = p.info
+        found.append((i["pid"], i["ppid"], i["name"] or "", sum(i["cpu_times"][:2]) if i["cpu_times"] else 0.0, i["memory_info"].rss - getattr(i["memory_info"], "shared", 0) if i["memory_info"] else 0))
+    return found
+
+
+def programs(mine=(), seconds=0.8) -> list:
+    """The programs with the most to do and the most memory: [{"name", "cpu" (percent of the whole computer), "memory" (bytes), "pids", "system"}].
+    mine: the process ids of Angel herself."""
+    import psutil
+    began, before = time.perf_counter(), {(pid, name): work for pid, _, name, work, _ in _processes()}
     time.sleep(seconds)
+    now, passed = _processes(), time.perf_counter() - began
     mine, cores, found = set(mine), psutil.cpu_count() or 1, {}
-    for _ in range(3):                          # her helpers, and their helpers
-        mine |= {p.pid for p in running if p.info["ppid"] in mine}
-    for p in running:
+    for _ in range(4):                          # her helpers, and their helpers
+        mine |= {pid for pid, parent, *_ in now if parent in mine}
+
+    def path(pid):
         try:
-            cpu = p.cpu_percent(None) / cores
-        except psutil.Error:
+            return psutil.Process(pid).exe()
+        except (psutil.Error, OSError):
+            return ""
+    for pid, _, name, work, size in now:
+        if not pid or not name:                 # doing nothing is a program too, on Windows
             continue
-        name, system = ("Angel", True) if p.pid in mine else _name(p)
-        use = p.info["memory_info"]
-        size = min(use.rss, getattr(use, "private", use.rss)) if use else 0         # not what programs share
-        one = found.setdefault(name, {"name": name, "cpu": 0.0, "memory": 0, "pids": [], "system": system})
-        one["cpu"] += cpu
+        app = re.search(r"/([^/]+)\.app/", path(pid)) if MAC and pid not in mine else None
+        one = found.setdefault("Angel" if pid in mine else app[1] if app else name, {"program": name, "cpu": 0.0, "memory": 0, "pids": []})
+        one["cpu"] += max(0.0, work - before.get((pid, name), work)) * 100 / passed / cores
         one["memory"] += size
-        one["pids"].append(p.pid)
-    return list(found.values())
+        one["pids"].append(pid)
+    some, listed = found.items(), {}
+    for key, one in [*sorted(some, key=lambda x: -x[1]["memory"])[:8], *sorted(some, key=lambda x: -x[1]["cpu"])[:8]]:
+        one["name"], one["system"] = ("Angel", True) if key == "Angel" else _name(one["program"], path(one["pids"][0]))
+        listed[key] = one
+    system, rest = [o for o in listed.values() if o["system"] and "itself" in o["name"]], [o for o in listed.values() if not (o["system"] and "itself" in o["name"])]
+    if system:                                  # all its parts together
+        rest.append({**system[0], "cpu": sum(o["cpu"] for o in system), "memory": sum(o["memory"] for o in system), "pids": [p for o in system for p in o["pids"]]})
+    return rest
 
 
 def with_windows() -> set:
