@@ -1617,11 +1617,14 @@ def finish(engine):
 
 
 def test_stop_while_thinking_means_no_answer(talker):
+    stopped = angel.threading.Event()
+    talker.brain = lambda **k: stopped.wait(10) and "the old answer"      # still thinking when "stop" comes, on a slow computer too
     talker.send_message("tell me a joke")
     angel.time.sleep(0.1)
     talker.send_message("tell me a story")          # waits for the first
     angel.time.sleep(0.1)
     talker.send_message("stop")
+    stopped.set()
     finish(talker)
     angel.time.sleep(0.6)
     assert talker.said == [] and talker._history == [] and talker.sent[-1] == ("status", {"state": "LISTENING"})

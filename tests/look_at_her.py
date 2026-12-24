@@ -41,6 +41,9 @@ async def main():
 
             async def run(js):
                 return (await ask("Runtime.evaluate", expression=js, returnByValue=True, awaitPromise=True)).get("result", {}).get("value")
+            if not await run("!!document.createElement('canvas').getContext('webgl2')"):
+                print("NOT CHECKED: this computer has no graphics card, so nothing 3D can be drawn here")
+                return
             state = None
             for _ in range(40):
                 state = await run("window.angelReady && window.mateDebug && JSON.stringify((({mode,x,y,H})=>({mode,x,y,H}))(mateDebug()))")

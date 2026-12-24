@@ -34,6 +34,8 @@ curl -fsSL https://raw.githubusercontent.com/reshamkumar8899-droid/ANGEL-V1/mast
 
 It brings its own Python, puts Angel in one folder (`~/.angel`) and starts her. Next time, open **Angel** on your Mac's desktop or in the app menu of Linux. Run it again to update her. Linux may ask for your password once or twice, for the microphone package and the safe window she runs in.
 
+<img src="docs/mac.png" alt="Angel on a Mac, next to the calculator she just opened" width="560"/>
+
 | | Windows | Mac and Linux |
 |---|---|---|
 | Lives on your desktop, sits on windows, moods | ✅ | ✅ |
