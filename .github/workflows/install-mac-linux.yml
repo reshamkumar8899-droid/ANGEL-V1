@@ -30,10 +30,12 @@ jobs:
       if: startsWith(matrix.os, 'ubuntu')
       run: |
         sudo apt-get update -q >/dev/null
-        sudo apt-get install -y -q xvfb openbox picom xdotool x11-apps x11-utils gnome-calculator scrot xterm hsetroot dbus-x11 libgtk-3-0* libnss3 libgbm1 >/dev/null
+        sudo apt-get install -y -q xvfb openbox picom xdotool x11-apps x11-utils gnome-calculator scrot xterm hsetroot dbus-x11 pulseaudio libgtk-3-0* libnss3 libgbm1 >/dev/null
         (Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &) ; sleep 2
         (openbox >/dev/null 2>&1 &) ; (picom --backend xrender >/dev/null 2>&1 &) ; sleep 1
         hsetroot -solid "#4a7a9c"
+        pulseaudio --start --exit-idle-time=-1 && pactl load-module module-null-sink >/dev/null      # a speaker and a microphone that only pretend
+        echo "PULSE_SERVER=unix:$(ls -d /run/user/$(id -u)/pulse/native ~/.config/pulse/*/native /tmp/pulse-*/native 2>/dev/null | head -1)" >> "$GITHUB_ENV"
         dbus-launch --sh-syntax | grep -oE "^DBUS_SESSION_BUS_ADDRESS='[^']+" | tr -d "'" >> "$GITHUB_ENV"
 
     - name: The command from the README
@@ -61,7 +63,7 @@ jobs:
         .venv/bin/python -c "import desk; print('apps', len(desk.installed()), sorted(desk.installed())[:60]); print('windows', desk.windows()); print('idle', desk.idle(), 'locked', desk.locked(), 'game', desk.in_game(), 'talk key', desk.talk_held(), 'home', desk.home(), 'voice', desk.has_voice())"
         .venv/bin/python -c "import desk; desk.screenshot('new-computer.png')" || true
         ps ax -o command | grep -i "[e]lectron\|[C]alculator" | cut -c1-130 | head
-        grep -v ERROR:dbus run.txt; tail -20 angel.log || true
+        grep -v "ERROR:dbus\|XPC error" run.txt; tail -20 angel.log || true
         pkill -f "alculator" || true
         exit $code
 

@@ -12,8 +12,8 @@ if ! { [ -f .venv/installed.txt ] && cmp -s requirements.txt .venv/installed.txt
   [ -x .uv/uv ] || failed
   "$py" -c "" 2>/dev/null || .uv/uv venv -q --clear --managed-python --python 3.12 .venv || failed
   .uv/uv pip install -q --python "$py" -r requirements.txt || failed
-  # Optional: smoother audio
-  .uv/uv pip install -q --python "$py" --only-binary :all: pygame 2>/dev/null || echo "Using the audio player of this computer instead."
+  # Optional: smoother audio. A Mac has its own player.
+  [ "$(uname)" = Darwin ] || .uv/uv pip install -q --python "$py" --only-binary :all: pygame 2>/dev/null || echo "Using the audio player of this computer instead."
   [ -f .env ] || cp .env.example .env
   rm -rf .uv/cache
   cp requirements.txt .venv/installed.txt

@@ -3032,32 +3032,7 @@ class AngelEngine:
                     if chunk:
                         f.write(chunk)
 
-            # Play with pygame
-            try:
-                import pygame
-                if not pygame.mixer.get_init():
-                    pygame.mixer.init()
-                pygame.mixer.music.load(tmp)
-                self._emit("status", {"state": "SPEAKING"})
-                pygame.mixer.music.play()
-                while pygame.mixer.music.get_busy():
-                    if self._interrupt.is_set():
-                        pygame.mixer.music.stop()
-                    time.sleep(0.05)
-                pygame.mixer.music.unload()   # release file lock before delete
-            except ImportError:
-                # Fallback: powershell MediaPlayer (SoundPlayer only supports .wav)
-                safe = tmp.replace("'", "''")
-                subprocess.run(
-                    ["powershell", "-NoProfile", "-c",
-                     f"Add-Type -AssemblyName PresentationCore; "
-                     f"$p = New-Object System.Windows.Media.MediaPlayer; "
-                     f"$p.Open([uri]'{safe}'); "
-                     f"$p.Play(); Start-Sleep -Milliseconds 500; "
-                     f"while ($p.Position -lt $p.NaturalDuration.TimeSpan) {{ Start-Sleep -Milliseconds 100 }}; "
-                     f"$p.Close()"],
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
+            self._play(tmp)
         except Exception as e:
             print(f"[Angel] ElevenLabs speak error: {e}")
             return False
@@ -3131,6 +3106,9 @@ class AngelEngine:
         return path
 
     def _play(self, path: str):
+        if sys.platform == "darwin":            # stopping pygame's sound can lock up the whole program on a Mac
+            self._emit("status", {"state": "SPEAKING"})
+            return desk.play(path, self._interrupt.is_set)
         try:
             import pygame
             if not pygame.mixer.get_init():
