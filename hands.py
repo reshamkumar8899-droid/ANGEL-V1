@@ -524,7 +524,7 @@ def parse_line(line: str, items: list, view=None):
         return {"do": "scroll", "dir": way.group(0) if way else "down", "amount": 6}, None, ""
     if verb == "open" and re.fullmatch(r"(?:the |my )?desktop", text.strip().lower()):
         return {"do": "switch", "what": "Desktop"}, None, ""
-    if verb == "open" and re.fullmatch(r"ms-settings:[a-z-]*", text.lower()):       # one page of the Settings app
+    if verb == "open" and re.fullmatch(r"(?:ms-)?settings:[a-z-]*", text.lower()):       # one page of the Settings app
         return {"do": "open", "what": "settings", "page": text.lower()}, None, ""
     if verb == "open" and text:
         web = re.fullmatch(r"(?:https?://)?(?:[\w-]+\.)+[a-z]{2,}(?:/\S*)?", text, re.I)
@@ -589,7 +589,7 @@ def risk(step: dict, target=None, window_title="", asked="") -> str:
     the step: text on a web page could trick the AI, so there the user always decides."""
     if step["do"] == "click" and target and target.role != "text box":     # a box called "Send a message" is only a place to type
         named = re.search(rf"(?<!\S){re.escape(_plain(target.name))}(?!\S)", _plain(asked))
-        if risky(target.name, target.role) and not named:
+        if risky(target.name, target.role) and not named and (target.role, target.name.strip()) != ("menu item", "Format"):        # that menu is about letters
             return f"press \"{target.name}\""
         if _GO_ON.fullmatch(_plain(target.name)) and risky(window_title) and not named:
             return f"press \"{target.name}\" in \"{window_title[:50]}\""

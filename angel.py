@@ -33,7 +33,9 @@ load_dotenv(ENV_PATH)
 if os.name != "nt":
     import desk      # what Windows does there, on a Mac and on Linux
 import languages
+import skills
 import soul      # her character; after .env is loaded
+import writing
 
 # ── Config ───────────────────────────────────────────────
 HTTP_PORT    = 7771
@@ -911,6 +913,17 @@ class AngelMemory:
             """)
             if "repeat" not in [row[1] for row in self._conn.execute("PRAGMA table_info(reminders)")]:      # from an older Angel
                 self._conn.execute("ALTER TABLE reminders ADD COLUMN repeat TEXT NOT NULL DEFAULT ''")
+            # What the user told her to keep. kind: "fact", "item" of the list `name`, or "routine" that is called `name`
+            self._conn.execute("""
+                CREATE TABLE IF NOT EXISTS kept (
+                    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+                    kind    TEXT NOT NULL,
+                    name    TEXT NOT NULL DEFAULT '',
+                    text    TEXT NOT NULL,
+                    done    INTEGER NOT NULL DEFAULT 0,
+                    at      REAL NOT NULL
+                )
+            """)
             self._conn.commit()
 
     def save(self, role: str, content: str):
@@ -931,6 +944,28 @@ class AngelMemory:
                 "SELECT role, content FROM messages ORDER BY id DESC LIMIT ?", (limit,)
             ).fetchall()
         return [{"role": r[0], "content": r[1]} for r in reversed(rows)]
+
+    # facts, lists and routines
+    def keep(self, kind: str, text: str, name="") -> int:
+        with self._lock:
+            cur = self._conn.execute("INSERT INTO kept (kind, name, text, at) VALUES (?, ?, ?, ?)", (kind, name, text, time.time()))
+            self._conn.commit()
+            return cur.lastrowid
+
+    def kept(self, kind: str, name=None) -> list:
+        """[(id, name, text, done, at)], oldest first"""
+        with self._lock:
+            return self._conn.execute("SELECT id, name, text, done, at FROM kept WHERE kind = ? AND (? IS NULL OR name = ?) ORDER BY id", (kind, name, name)).fetchall()
+
+    def tick(self, kid: int, done=True):
+        with self._lock:
+            self._conn.execute("UPDATE kept SET done = ? WHERE id = ?", (int(done), kid))
+            self._conn.commit()
+
+    def drop(self, *kids):
+        with self._lock:
+            self._conn.executemany("DELETE FROM kept WHERE id = ?", [(k,) for k in kids])
+            self._conn.commit()
 
     def clear(self):
         with self._lock:
@@ -973,9 +1008,19 @@ def has_speaker() -> bool:
     return ctypes.windll.winmm.waveOutGetNumDevs() > 0
 
 
-def to_box(keys: str) -> bool:
-    """Shortcuts that put the keyboard in a text box: rename, new folder, address, search."""
-    return keys.lower().replace(" ", "") in ("f2", "ctrl+shift+n", "ctrl+l", "alt+d", "ctrl+f", "ctrl+e", "ctrl+k")
+def to_box(keys: str, finder=False) -> bool:
+    """Shortcuts that put the keyboard in a text box: rename, new folder, address, search. In the Finder of a Mac, Return renames."""
+    keys = keys.lower().replace(" ", "").replace("command", "cmd")
+    return keys.replace("cmd", "ctrl") in ("f2", "ctrl+shift+n", "ctrl+l", "alt+d", "ctrl+f", "ctrl+e", "ctrl+k") or keys in ("cmd+space", "cmd+shift+g") or finder and keys in ("return", "enter")
+
+
+def steps_in(message: str):
+    """'open notepad and type hello' -> steps for her hands, or None"""
+    try:
+        from hands import parse
+    except Exception:                       # her hands don't work on this computer: see _no_hands
+        return None
+    return parse(message)
 
 
 class AngelEngine:
@@ -1646,7 +1691,7 @@ class AngelEngine:
     def _hinted(self, text: str, began: float, clear=True):
         """The user takes a breath in the middle of a sentence. "Angel, open Notepad and ..." is enough to open Notepad."""
         from ears import called
-        if not clear or os.name != "nt" or self._busy.locked() or self._speaking.is_set() or began < self._last_spoke + 0.4 or self._locked():
+        if not clear or self._busy.locked() or self._speaking.is_set() or began < self._last_spoke + 0.4 or self._locked():
             return
         name, ask = called(text)
         m = (name or began < self._awake_until) and EARLY_RE.fullmatch((ask if name else text).strip())
@@ -1863,8 +1908,8 @@ class AngelEngine:
             return f"Opening Spotify web search for '{query}', Daddy."
 
     def _open_app(self, verb: str, raw_name: str) -> str:
-        if re.fullmatch(r"ms-settings:[a-z-]*", raw_name.strip().lower()):      # only a page of the Settings app
-            self._launch(raw_name.strip().lower())
+        if re.fullmatch(r"(?:ms-)?settings:[a-z-]*", raw_name.strip().lower()):      # only a page of the Settings app
+            self._launch(("ms-" if os.name == "nt" else "") + raw_name.strip().lower().removeprefix("ms-"))
             return "Opening settings for you, Daddy~"
         name, how = app_wish(raw_name)
         if not name and how == "app" and self._last_open:
@@ -2010,7 +2055,8 @@ class AngelEngine:
     def _only_selects(self, step, element) -> bool:
         """One click on a file only selects it: what she wanted to do with it can follow at once."""
         seen = getattr(self.hands(), "seen_window", None)
-        return bool(element.role == "item" and not step.get("double") and step.get("button") == "left" and seen and seen.program == "explorer")
+        from hands import FILE_PROGRAMS
+        return bool(element.role == "item" and not step.get("double") and step.get("button") == "left" and seen and seen.program in FILE_PROGRAMS)
 
     def _step(self, step: dict, asked="", element=None) -> str:
         """One step with her hands, and a line on the screen about what she is doing."""
@@ -2024,13 +2070,25 @@ class AngelEngine:
 
     # ── Using the PC with her hands ───────────────────────
     def hands(self):
-        if self._hands is None and os.name != "nt":
-            self._hands = desk.NoHands()
         if self._hands is None:
-            from hands import Hands
+            try:
+                from hands import Hands
+            except Exception as e:          # "stop" and her questions must still work
+                import desk
+                print(f"[Angel] Her hands: {type(e).__name__}: {e}")
+                self._hands = desk.NoHands()
+                return self._hands
             self._hands = Hands(self._glide, self._confirm, lambda name: self._open_app("open", name),
                                 self._launch, lambda: self._own_pids, self._point, lambda: self._playing(), self._fly)
         return self._hands
+
+    def _no_hands(self) -> str:
+        """Why she can't use this computer right now, in words, or ''. A Mac asks the user for permission first."""
+        try:
+            from hands import trouble
+            return trouble()
+        except Exception:
+            return "My hands don't work on this computer yet, Daddy. Run my installer once more, that usually fixes it."
 
     def _playing(self) -> bool:
         """Is a game in front? Then her hands stay off. A film or a page in full screen is fine."""
@@ -2141,6 +2199,10 @@ class AngelEngine:
 
     def _use_hands(self, message: str, steps=None, show=False):
         """Carry out steps from a command, or let the AI choose them one by one for a bigger task."""
+        problem = self._no_hands()
+        if problem:
+            self._reply_local(message, "[gesture:sad] " + problem)
+            return
         from hands import Playing, Stopped
         hands = self.hands()
         hands.begin(message)
@@ -2261,7 +2323,7 @@ class AngelEngine:
         view = None
         tried, in_box = set(), False        # lines carried out so far; is the keyboard in a text box she chose?
         failed, acted, sure = set(), False, bool(re.match(r"(?:what|which|who|when|where|why|how|is|are|does|did|do (?:i|you|we|they)|can i|read|tell|find|check)\b", goal, re.I))
-        self._steering, turn, hwnd, now_doing, last_key = True, -1, None, "", ""
+        self._steering, turn, hwnd, now_doing, led = True, -1, None, "", False       # led: a shortcut put the keyboard in a text box
         hands.wide = True
         while turn + 1 < (LUNA_TURNS if view else AGENT_TURNS):
             turn += 1
@@ -2317,14 +2379,15 @@ class AngelEngine:
                     if step["do"] == "wait":
                         time.sleep(1)
                         continue
-                    if step["do"] == "type" and not element and not in_box and not to_box(last_key) and any(e.role == "text box" for e in items):
+                    if step["do"] == "type" and not element and not in_box and not led and any(e.role == "text box" for e in items):
                         boxes = ", ".join(f"#{i} {e.name}" for i, e in enumerate(items, 1) if e.role == "text box")
                         done.append(f'{line.strip()} -> not typed: say which text box, like type #N "text". Text boxes: {boxes[:300]}')
                         break
                     tried.add(same(line))
-                    last_key = step["keys"] if step["do"] == "press" else ""
+                    seen = getattr(hands, "seen_window", None)
+                    led = step["do"] == "press" and to_box(step["keys"], bool(not in_box and seen and seen.program == "finder"))
                     in_box = (step["do"] in ("type", "click_at") or step["do"] == "click" and element.role == "text box"
-                              or step["do"] == "press" and (in_box or to_box(step["keys"])))
+                              or step["do"] == "press" and (in_box or led))
                     if step["do"] == "type" and element:
                         problem = self._step({"do": "click", "what": element.name, "button": "left"}, element=element)
                     closed = len(hands.closed)
@@ -2344,7 +2407,7 @@ class AngelEngine:
                         break
                     if problem or step["do"] in ("open", "goto", "google", "scroll", "click_at", "switch") or (step["do"] == "click" and element.role != "text box" and not self._only_selects(step, element)):
                         break                               # the screen is different now: look again
-                    if step["do"] == "press" and step["keys"].lower() not in ("tab", "shift+tab", "ctrl+a", "ctrl+c", "ctrl+x") and not to_box(step["keys"]):
+                    if step["do"] == "press" and step["keys"].lower().replace("cmd", "ctrl") not in ("tab", "shift+tab", "ctrl+a", "ctrl+c", "ctrl+x") and not led:
                         break
                 if lines and not fresh:                     # only repeats: remind it once, then stop without claiming success
                     repeats += 1
@@ -2359,7 +2422,7 @@ class AngelEngine:
             except (Changed, Moved) as why:
                 if now_doing:
                     done.append(f"{now_doing} -> interrupted by the user, maybe half done: check it")
-                now_doing, before, in_box, last_key = "", None, False, ""
+                now_doing, before, in_box, led = "", None, False, False
                 while isinstance(why, Moved):               # new words can also come while she waits
                     try:
                         if not self._wait_for_user(hwnd):
@@ -2391,6 +2454,9 @@ class AngelEngine:
 
     def _look(self, question: str) -> str:
         """Answer a question about the screen. A picture only leaves this computer when LUNA_EYES is on."""
+        problem = self._no_hands()
+        if problem:
+            return "[gesture:sad] " + problem
         items, _, screen = self._screen()
         view = self._see(items)
         if view:
@@ -2429,11 +2495,16 @@ class AngelEngine:
             import io
             from PIL import ImageGrab
             window = self.hands().target()
-            shot = ImageGrab.grab(window.rect if window else None, all_screens=True).convert("RGB")
-            shot.thumbnail((1120, 1120))
-            data = io.BytesIO()
-            shot.save(data, "JPEG", quality=80)
-            self._picture = "data:image/jpeg;base64," + base64.b64encode(data.getvalue()).decode()
+            if os.name == "nt":
+                shot = ImageGrab.grab(window.rect if window else None, all_screens=True).convert("RGB")
+                shot.thumbnail((1120, 1120))
+                data = io.BytesIO()
+                shot.save(data, "JPEG", quality=80)
+                jpeg = data.getvalue()
+            else:
+                from hands import picture
+                jpeg = picture(window, limit=1120).jpeg
+            self._picture = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
             return True
         except Exception as e:
             print(f"[Angel] Picture: {type(e).__name__}")
@@ -2653,11 +2724,8 @@ class AngelEngine:
     def _in_english(self, message: str):
         """Her commands are English. For other languages the brain turns a request into English,
         or answers right away when it is only talk: then this returns None."""
-        parse = (lambda text: None)
-        if os.name == "nt":
-            from hands import parse
         if (languages.english(message) and not languages.HINGLISH.search(message)) or not self._client or (
-                not languages.HINGLISH.search(message) and (parse_pc_command(message) or parse(message))):
+                not languages.HINGLISH.search(message) and (parse_pc_command(message) or steps_in(message))):
             self._tongue = ""
             return message
         if not self._luna_ready():
@@ -2799,6 +2867,13 @@ class AngelEngine:
             self._reply_local(message, self.which_brain())
             return
 
+        # 2. Text for the user (writing.py), then lists, what she knows about the user, the weather and more (skills.py)
+        for part in (writing, skills):
+            answer = part.answer(self, message)
+            if answer is not None:                                       # "": it is done, and there is nothing to say
+                self._reply_local(message, answer)
+                return
+
         # 2. A small app ("make me a calculator", then "make it pink")
         import apps
         recent = self._last_app and time.time() - self._last_app[1] < 1800 and os.path.isfile(self._last_app[0])
@@ -2836,17 +2911,15 @@ class AngelEngine:
             return
 
         # 2. Mouse and keyboard ("click search", "open notepad and type hello")
-        if os.name == "nt":
-            from hands import parse
-            steps = parse(message)
-            again = AGAIN_RE.fullmatch(message.strip())
-            if again and self._last_scroll and time.time() - self._last_scroll[0] < 20:
-                step = dict(self._last_scroll[1])
-                step["amount"] = max(2, step["amount"] // (2 if again.group(1) else 1))
-                steps = [step]
-            if steps:
-                self._use_hands(message, steps)
-                return
+        steps = steps_in(message)
+        again = AGAIN_RE.fullmatch(message.strip())
+        if again and self._last_scroll and time.time() - self._last_scroll[0] < 20:
+            step = dict(self._last_scroll[1])
+            step["amount"] = max(2, step["amount"] // (2 if again.group(1) else 1))
+            steps = [step]
+        if steps:
+            self._use_hands(message, steps)
+            return
 
         # 2. PC control (local — only exact, allow-listed commands)
         result = self._handle_pc_command(message)
@@ -2854,30 +2927,24 @@ class AngelEngine:
             self._reply_local(message, result)
             return
 
-        if os.name != "nt" and (ORDER_RE.match(message) or LOOK_RE.match(message) or TASK_RE.match(message) and SCREEN_RE.search(message)):
-            self._reply_local(message, f"[gesture:sad] I can't use the mouse or see the screen on a {desk.NAME} yet, Daddy. I can open apps and websites, play with your music, "
-                                       "set reminders and write programs for you.")
-            return
-
         # 3. Something on the screen: do it, or show how. The AI writes the steps.
-        if os.name == "nt":
-            try:
-                kind = self._sort(message)
-                if self._cancelled:
-                    self._reply_local(message, soul.line("stopped"))
-                    return
-                if self._dropped():
-                    return
-                if kind == "LOOK" and self._client:
-                    self._reply_local(message, self._look(message))
-                    return
-                if kind == "SHOW" or (kind == "DO" and self._client):
-                    self._use_hands(message, show=kind == "SHOW")
-                    return
-            except Exception as e:
-                if not self._local_ai_down(e):
-                    raise
+        try:
+            kind = self._sort(message)
+            if self._cancelled:
+                self._reply_local(message, soul.line("stopped"))
                 return
+            if self._dropped():
+                return
+            if kind == "LOOK" and self._client:
+                self._reply_local(message, self._look(message))
+                return
+            if kind == "SHOW" or (kind == "DO" and self._client):
+                self._use_hands(message, show=kind == "SHOW")
+                return
+        except Exception as e:
+            if not self._local_ai_down(e):
+                raise
+            return
 
         # 4. AI — Gemini or OpenAI-compatible
         if not self._client:

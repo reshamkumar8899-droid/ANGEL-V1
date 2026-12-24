@@ -359,7 +359,7 @@ def _what(e, got: dict) -> tuple:
             label = _get(e, "AXTitleUIElement")
             name = (_words(_get(label, "AXValue")) or _words(_get(label, "AXTitle")) if label is not None else "") or name
         name = name or ("Search" if kind == "AXSearchField" else "") or (_text_in(got.get("AXChildren")) if what in ("item", "button", "link", "tab", "option") else "")
-    name = name[:90]
+    name = re.sub(r" [-–—] Memory usage [-–—] .*$", "", name)[:90]       # Chrome adds that to its tabs
     return name, what, kind == "AXSecureTextField" or secret(name, what)
 
 
@@ -399,13 +399,50 @@ def _start(hwnd):
     return [e] if e is not None else [], rect
 
 
+_pages = {}             # windows of browsers and the like -> is what is in their page known yet?
+
+
 def things(hwnd, limit=400, want=None):
     """Things that can be clicked or typed into in a window, top to bottom. want: only the real thing behind this one, or None."""
+    found, page = _things(hwnd, limit, want)
+    if want or _pages.get(hwnd) or not _shows_pages(_owner(hwnd)[0]):
+        return found
+    until = time.time() + 2.5                               # a browser only starts to tell what is in a page when somebody asks
+    while not page and time.time() < until:
+        time.sleep(0.2)
+        found, page = _things(hwnd, limit)
+    if page:                                                # it comes in pieces: wait until there is no more
+        for _ in range(4):
+            time.sleep(0.15)
+            before, (found, page) = len(found), _things(hwnd, limit)
+            if len(found) == before:
+                break
+    if len(_pages) > 200:
+        _pages.clear()
+    _pages[hwnd] = True
+    return found
+
+
+def _shows_pages(pid) -> bool:
+    """Chrome, Edge and the programs that are made with them (Discord, VS Code, WhatsApp)"""
+    from AppKit import NSRunningApplication
+    program = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+    if not program or not program.bundleURL():
+        return False
+    parts = os.path.join(program.bundleURL().path(), "Contents", "Frameworks")
+    if os.path.isdir(os.path.join(parts, "Electron Framework.framework")):
+        _set(_program(pid), "AXManualAccessibility", True)  # they want to be asked
+        return True
+    return program_name(program.localizedName() or "") in ("chrome", "msedge", "brave", "chromium", "vivaldi", "arc", "opera")
+
+
+def _things(hwnd, limit=400, want=None) -> tuple:
+    """(the things in a window, does it have a page with something in it)"""
     tops, area = _start(hwnd)
     if area is None:
-        return None if want else []
+        return None if want else [], False
     left, top, right, bottom = area
-    out, waiting, asked, until = [], tops[::-1], 0, time.time() + 4
+    out, waiting, asked, until, page = [], tops[::-1], 0, time.time() + 4, False
     bar = None if want and want.role != "menu item" else _get(_program(_owner(hwnd)[0]), "AXMenuBar") if tops and _is_window(tops[0]) else None
     if bar is not None:
         waiting = list(_get(bar, "AXChildren") or ())[:0:-1] + waiting
@@ -417,6 +454,7 @@ def things(hwnd, limit=400, want=None):
         if not role:
             continue
         in_bar = role == "AXMenuBarItem"
+        page = page or role == "AXWebArea" and len(got.get("AXChildren") or ()) > 0
         if r and not in_bar and r[2] - r[0] > 0 and r[3] - r[1] > 0 and (r[2] <= left or r[0] >= right or r[3] <= top or r[1] >= bottom):
             continue                                        # scrolled away: so is everything in it
         name, what, hidden = _what(e, got)
@@ -424,7 +462,7 @@ def things(hwnd, limit=400, want=None):
             r = r if in_bar else (max(r[0], left), max(r[1], top), min(r[2], right), min(r[3], bottom))
             if want:
                 if (name, what, r) == (want.name, want.role, tuple(want.rect)):
-                    return e
+                    return e, page
             else:
                 out.append(Element(name, what, r, hidden, "" if hidden else _state(got, what)))
                 if len(out) >= limit:
@@ -432,7 +470,7 @@ def things(hwnd, limit=400, want=None):
         if not in_bar and role not in ("AXMenuItem", "AXButton", "AXStaticText", "AXScrollBar", "AXTextField", "AXPopUpButton"):
             inside = got.get("AXVisibleRows") if role in ("AXTable", "AXOutline") and got.get("AXVisibleRows") else got.get("AXVisibleChildren") if role in ("AXList", "AXCollection") and got.get("AXVisibleChildren") else got.get("AXChildren")
             waiting += list(inside or ())[::-1]
-    return None if want else sorted(out, key=lambda e: (e.rect[1] // 12, e.rect[0]))
+    return None if want else sorted(out, key=lambda e: (e.rect[1] // 12, e.rect[0])), page
 
 
 def _is_window(e) -> bool:

@@ -106,9 +106,39 @@ def terminal(command: list) -> list:
     return []
 
 
+# Pages of the settings: open "settings:bluetooth"
+_PAGES = ({"bluetooth": "BluetoothSettings", "wifi": "wifi-settings-extension", "network": "Network-Settings.extension", "display": "Displays-Settings.extension",
+           "appearance": "Appearance-Settings.extension", "wallpaper": "Wallpaper-Settings.extension", "battery": "Battery-Settings.extension", "sound": "Sound-Settings.extension",
+           "notifications": "Notifications-Settings.extension", "keyboard": "Keyboard-Settings.extension", "mouse": "Mouse-Settings.extension", "trackpad": "Trackpad-Settings.extension",
+           "focus": "Focus-Settings.extension", "privacy": "settings.PrivacySecurity.extension", "language": "Localization-Settings.extension", "updates": "Software-Update-Settings.extension",
+           "storage": "settings.Storage", "about": "SystemProfiler.AboutExtension", "printers": "Print-Scan-Settings.extension", "date": "Date-Time-Settings.extension"} if MAC else
+          # GNOME, KDE, Cinnamon, XFCE
+          {"bluetooth": ("bluetooth", "kcm_bluetooth", "blueberry", "blueman-manager"), "wifi": ("wifi", "kcm_networkmanagement", "network", "nm-connection-editor"),
+           "network": ("network", "kcm_networkmanagement", "network", "nm-connection-editor"), "display": ("display", "kcm_kscreen", "display", "xfce4-display-settings"),
+           "appearance": ("background", "kcm_lookandfeel", "themes", "xfce4-appearance-settings"), "wallpaper": ("background", "kcm_wallpaper", "backgrounds", "xfdesktop-settings"),
+           "battery": ("power", "kcm_powerdevilprofilesconfig", "power", "xfce4-power-manager-settings"), "sound": ("sound", "kcm_pulseaudio", "sound", "pavucontrol"),
+           "notifications": ("notifications", "kcm_notifications", "notifications", "xfce4-notifyd-config"), "keyboard": ("keyboard", "kcm_keyboard", "keyboard", "xfce4-keyboard-settings"),
+           "mouse": ("mouse", "kcm_mouse", "mouse", "xfce4-mouse-settings"), "printers": ("printers", "kcm_printer_manager", "", "system-config-printer"),
+           "date": ("system", "kcm_clock", "calendar", "time-admin"), "language": ("system", "kcm_regionandlang", "", ""), "about": ("system", "kcm_about-distro", "info", "xfce4-about"),
+           "privacy": ("privacy", "", "privacy", ""), "updates": ("system", "", "", "")})
+
+
+def _settings(page: str) -> list:
+    """How to open a page of the settings, or the settings themselves when there is no such page"""
+    if MAC:
+        return ["open", "x-apple.systempreferences:" + ("com.apple." + _PAGES[page] if page in _PAGES else "")]
+    gnome, kde, cinnamon, other = _PAGES.get(page, ("", "", "", ""))
+    for exe, name in (("gnome-control-center", gnome), ("systemsettings", kde), ("systemsettings5", kde), ("cinnamon-settings", cinnamon)):
+        if shutil.which(exe):
+            return [exe, *([name] if name else [])]
+    return [next((exe for exe in (other, "xfce4-settings-manager", "mate-control-center", "lxqt-config") if exe and shutil.which(exe)), "")]
+
+
 def launch(target: str):
     """Open an app, folder or web address, WITHOUT a shell: text can never be run as a command."""
-    if re.match(r"(?:https?|spotify|discord|trash):", target):
+    if re.fullmatch(r"settings:[a-z-]*", target):
+        opener = _settings(target[9:])
+    elif re.match(r"(?:https?|spotify|discord|trash):", target):
         opener = ["open", target] if MAC else ["xdg-open", target]
     elif target.endswith(".desktop"):
         entry = _desktop_file(target)
@@ -119,7 +149,7 @@ def launch(target: str):
         opener = ["open", target] if MAC else ["xdg-open", target]
     else:
         raise OSError("it isn't on this computer")
-    if not opener or not shutil.which(opener[0]):
+    if not opener or not opener[0] or not shutil.which(opener[0]):
         raise OSError("this computer has nothing to open it with")
     if MAC:                                     # "open" says at once whether it worked
         p = subprocess.Popen(opener, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -394,7 +424,7 @@ def home() -> tuple:
 
 
 class NoHands:
-    """She can't use the mouse and keyboard here yet. This keeps "stop" and the questions working."""
+    """When a part of her hands is missing on this computer. This keeps "stop" and the questions working."""
     stopping = changed = moved = False
     early = None
     note = ""
