@@ -382,7 +382,7 @@ function ears(after) {
   waiting.ears = m => {
     if (m.state === last) return;
     last = m.state;
-    if (m.state === 'ready') return say('good', 'Listening. The bar moves when you talk.');
+    if (m.state === 'ready') return say('good', 'Listening. The bar moves when you talk. If it doesn’t, choose another microphone.');
     if (m.state === 'no sound') {
       return say('bad', store.system === 'mac' ? 'No sound arrives. Allow Angel to use the microphone: System Settings, Privacy & Security, Microphone.' : store.system === 'windows' ? 'No sound arrives. Is a microphone plugged in? Windows also has a switch for it: Settings, Privacy & security, Microphone.' : 'No sound arrives. Is a microphone plugged in, and is it switched on in the sound settings?',
         store.system === 'mac' && button('Open that page', () => send('ask_permission', { what: 'microphone' })), button('Look again', () => { send('look_for_microphones'); last = ''; }));

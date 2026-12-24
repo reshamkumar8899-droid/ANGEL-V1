@@ -126,6 +126,19 @@ def test_voice_follows_the_settings(her):
     assert her._voice_for("آپ کیسے ہیں؟") == "ur-PK-UzmaNeural"
 
 
+def test_another_voice_helps_out_when_the_chosen_one_is_quiet(her, monkeypatch):
+    tried = []
+
+    async def quiet(text, path, voice=""):
+        tried.append(voice)
+        if not voice:
+            raise OSError("nothing came")
+    monkeypatch.setattr(her, "_edge_to_file", quiet)
+    monkeypatch.setenv("ANGEL_VOICE", settings.MEN[1][0])
+    os.remove(her._fetch_voice("How are you?"))
+    assert tried == ["", settings.MEN[0][0]]
+
+
 def test_a_man_for_every_language():
     assert languages.MEN.keys() == languages.VOICES.keys() and not set(languages.MEN.values()) & set(languages.VOICES.values())
 
@@ -138,7 +151,7 @@ def test_a_man_for_every_language():
     ("you talk too fast", "VOICE_SPEED", "-10"), ("you're talking too slow", "VOICE_SPEED", "10"), ("make your voice deeper", "VOICE_PITCH", "-10"), ("your voice is too high", "VOICE_PITCH", "-10"), ("speak slower when you talk to me", "VOICE_SPEED", "-10"),
     ("talk quieter", "VOICE_VOLUME", "80"), ("turn your voice down", "VOICE_VOLUME", "80"), ("lower your voice", "VOICE_VOLUME", "80"), ("speak softly", "VOICE_VOLUME", "80"), ("turn down your voice", "VOICE_VOLUME", "80"), ("your voice is too loud", "VOICE_VOLUME", "80"),
     ("be quiet", "SPEAK", "off"), ("mute yourself", "SPEAK", "off"), ("stop talking out loud", "SPEAK", "off"), ("please be quiet", "SPEAK", "off"), ("don't talk out loud", "SPEAK", "off"),
-    ("use a man's voice", "ANGEL_VOICE", settings.MEN[0][0]), ("use a male voice", "ANGEL_VOICE", settings.MEN[0][0]), ("talk with a man's voice please", "ANGEL_VOICE", settings.MEN[0][0]), ("change your voice to Emma", "ANGEL_VOICE", settings.WOMEN[1][0]), ("use the brian voice", "ANGEL_VOICE", settings.MEN[1][0]),
+    ("use a man's voice", "ANGEL_VOICE", settings.MEN[0][0]), ("use a male voice", "ANGEL_VOICE", settings.MEN[0][0]), ("talk with a man's voice please", "ANGEL_VOICE", settings.MEN[0][0]), ("change your voice to Emma", "ANGEL_VOICE", settings.WOMEN[1][0]), ("use the brian voice", "ANGEL_VOICE", settings.MEN[0][0]), ("use William's voice", "ANGEL_VOICE", settings.MEN[1][0]),
     ("be more professional", "MANNER", "professional"), ("be professional", "MANNER", "professional"), ("talk more formally", "MANNER", "professional"), ("be a bit more serious", "MANNER", "professional"), ("be calm", "MANNER", "calm"), ("stop teasing me", "MANNER", "calm"), ("be less silly", "MANNER", "calm"),
     ("use Luna", "LUNA", "on"), ("switch to luna please", "LUNA", "on"), ("turn on your smart brain", "LUNA", "on"),
     ("stop listening", "LISTEN", "off"), ("don't listen to me any more", "LISTEN", "off"), ("only talk when I ask", "CHATTY", "off"), ("stop talking to yourself", "CHATTY", "off"),
@@ -424,3 +437,69 @@ def test_who_knows_her_never_gets_it(her, monkeypatch):
     her.sent.clear()
     settings.show_welcome(her)
     assert her.sent == [] and not settings.welcome_due()
+
+
+# ── Services with a key, on a server of our own ───────────
+@pytest.fixture
+def service():
+    """service.answers = {"/voices": (200, {...})}; service.asked = [(path, headers, body)]"""
+    import http.server
+    import threading
+
+    class Answers(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+
+        def do_GET(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            path = self.path.split("?")[0]
+            web.asked.append((path, dict(self.headers), json.loads(body) if body else None))
+            code, data = web.answers.get(path, (404, {"error": {"message": "no"}}))
+            data = data if isinstance(data, bytes) else json.dumps(data).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        do_POST = do_GET
+    web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answers)
+    web.answers, web.asked, web.url = {}, [], f"http://127.0.0.1:{web.server_port}"
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    yield web
+    web.shutdown()
+    web.server_close()
+
+
+def test_elevenlabs(her, service, monkeypatch, tmp_path):
+    monkeypatch.setattr(panel, "ELEVEN", service.url)
+    monkeypatch.setattr(panel, "_eleven", {"key": "", "voices": []})
+    service.answers["/voices"] = 401, {"detail": {"status": "invalid_api_key"}}
+    assert not settings.change(her, "ELEVENLABS_API_KEY", "wrong-key-1") and "doesn't know this key" in her.sent[-1][1]["error"] and not her._eleven_ok
+    service.answers["/voices"] = 200, {"voices": [{"voice_id": "A" * 20, "name": "Nova", "labels": {"gender": "female"}}]}
+    assert settings.change(her, "ELEVENLABS_API_KEY", "right-key-1") and her._eleven_ok
+    assert [c[1] for c in panel.eleven_choices()] == ["Rachel", "Nova"]
+    assert settings.change(her, "ELEVENLABS_VOICE", "A" * 20)
+    service.answers["/text-to-speech/" + "A" * 20] = 200, b"sound"
+    played = []
+    monkeypatch.setattr(her, "_play", lambda path: played.append(open(path, "rb").read()))
+    monkeypatch.setenv("VOICE_SPEED", "40")
+    assert her._speak_eleven("Hello") and played == [b"sound"]
+    path, headers, body = service.asked[-1]
+    assert {k.lower(): v for k, v in headers.items()}["xi-api-key"] == "right-key-1" and body["text"] == "Hello" and body["voice_settings"]["speed"] == 1.2
+    service.answers["/text-to-speech/" + "A" * 20] = 401, {"detail": {"status": "quota_exceeded"}}
+    assert not her._speak_eleven("Hello")                  # then the free voice speaks
+    with pytest.raises(ValueError, match="credits"):
+        panel.eleven_to_file("x", str(tmp_path / "x.mp3"))
+
+
+def test_the_test_button_says_what_is_wrong(her, service):
+    assert "address first" in ask(her, type="try_service")["text"]
+    os.environ["OPENAI_BASE_URL"], os.environ["OPENAI_MODEL"] = service.url + "/v1", "tiny"
+    good = {"id": "1", "object": "chat.completion", "created": 0, "model": "tiny", "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "hi"}}]}
+    service.answers["/v1/models"] = 200, {"object": "list", "data": [{"id": "big", "object": "model"}, {"id": "a", "object": "model"}]}
+    for code, words in ((401, "key"), (404, "doesn't know the model tiny"), (429, "allowance"), (500, "don't understand"), (200, "It works")):
+        service.answers["/v1/chat/completions"] = code, good if code == 200 else {"error": {"message": "x"}}
+        got = ask(her, type="try_service")
+        assert words in got["text"] and got["ok"] == (code == 200) and got["models"] == ["a", "big"], got
+    service.shutdown()
+    service.server_close()
+    assert "Nobody answers" in ask(her, type="try_service")["text"]

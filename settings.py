@@ -32,7 +32,7 @@ class Row:
 
 # ── What can be chosen ────────────────────────────────────
 WOMEN = (("en-US-AvaMultilingualNeural", "Ava", "bright and expressive"), ("en-US-EmmaMultilingualNeural", "Emma", "cheerful and clear"))
-MEN = (("en-US-AndrewMultilingualNeural", "Andrew", "warm and confident"), ("en-US-BrianMultilingualNeural", "Brian", "relaxed and sincere"), ("en-AU-WilliamMultilingualNeural", "William", "friendly, a little Australian"))
+MEN = (("en-US-BrianMultilingualNeural", "Brian", "relaxed and sincere"), ("en-AU-WilliamMultilingualNeural", "William", "friendly, a little Australian"))
 MODEL = "gemma3:4b"
 
 
@@ -121,7 +121,7 @@ ROWS = [
         apply=lambda engine, value: setattr(engine, "_chatty", value == "on")),
 
     Row("SPEAK", "voice", "switch", "Talks out loud", "Off: her words are only in her speech bubble.", "on", apply=lambda engine, value: value == "on" or engine.hush()),
-    Row("ANGEL_VOICE", "voice", "choice", "Her voice", "Each of them speaks every language. They come from Microsoft and need the internet.", WOMEN[0][0], _voices,
+    Row("ANGEL_VOICE", "voice", "choice", "Her voice", "Each of them speaks most languages. They come from Microsoft and need the internet.", WOMEN[0][0], _voices,
         valid=r"[a-z]{2,3}-[A-Za-z-]+-\w+Neural", apply=lambda engine, value: engine.new_lines()),
     Row("VOICE_SPEED", "voice", "range", "Speed", "", "0", (-40, 40, 5, "%"), apply=lambda engine, value: engine.new_lines()),
     Row("VOICE_PITCH", "voice", "range", "Pitch", "Lower or higher.", "0", (-40, 40, 5, ""), apply=lambda engine, value: engine.new_lines()),
@@ -358,7 +358,7 @@ _NORMAL = re.compile(_LEAD + r"(?:(?:talk|speak) (?:normal(?:ly)?|at (?:a )?norm
 _MUTE = re.compile(_LEAD + r"(?:be (?:quiet|silent)|mute (?:yourself|your voice|your own voice)|(?:don['’]?t|do not|stop) (?:talk(?:ing)?|speak(?:ing)?) out ?loud|(?:stay|keep|go) (?:quiet|silent)|turn (?:off your voice|your voice off)|only (?:write|text)|just (?:write|text) back)" + _SO, re.I)
 _UNMUTE = re.compile(_LEAD + r"(?:(?:you (?:can|may) )?(?:talk|speak)(?: out ?loud)? again|unmute(?: yourself| your voice)|(?:talk|speak) out ?loud(?: again)?|turn (?:on your voice|your voice (?:back )?on)(?: again)?|use your voice(?: again)?)" + _SO, re.I)
 _USE_VOICE = re.compile(_LEAD + r"(?:(?:use|take|try|have|get|switch to|change to|change your voice to|give yourself|i want|talk (?:in|with)|speak (?:in|with)) (?:an? |the )?(?:other |different )?(?P<who>male|man|men|boy|guy|female|woman|women|girl|lady)(?:['’]?s)?(?:['’])?(?: voice)"
-                        r"|(?:use|take|try|switch to|change to|change your voice to|talk (?:in|with)|speak (?:in|with)|sound like) (?:the (?:voice (?:of )?)?)?(?P<name>ava|emma|andrew|brian|william)(?:['’]s)?(?: voice)?)" + _SO, re.I)
+                        r"|(?:use|take|try|switch to|change to|change your voice to|talk (?:in|with)|speak (?:in|with)|sound like) (?:the (?:voice (?:of )?)?)?(?P<name>ava|emma|brian|william)(?:['’]s)?(?: voice)?)" + _SO, re.I)
 _BE = re.compile(_LEAD + r"(?:be|act|talk|speak|sound|become)(?: (?:a (?:bit|little)|much|more|less))* (?P<how>professional(?:ly)?|serious(?:ly)?|formal(?:ly)?|business-?like|calm(?:er|ly)?|gentle(?:r)?|relaxed|playful(?:ly)?|cheerful|cute|funny|silly|yourself|normal)(?: again)?" + _SO, re.I)
 _BE_NOT = re.compile(_LEAD + r"(?:(?:stop|no more|quit|don['’]?t|enough) (?:teas(?:e|ing)|pout(?:ing)?|flirt(?:ing)?|giggl(?:e|ing)|being (?:silly|cute|childish|playful))(?: me| with me)?|(?:be|act) less (?:silly|cute|playful|childish))" + _SO, re.I)
 _BRAIN = re.compile(_LEAD + r"(?:(?:use|switch (?:back )?to|change to|go back to|turn on|activate) (?:the )?(?:your )?(?P<a>luna|gemma|(?:free|little|small|local) (?:brain|ai|model)|smart (?:brain|ai|model)|big brain)(?: (?:brain|again|instead|now|ai|model))*|(?:turn off|switch off|stop using|don['’]?t use|deactivate) (?P<b>luna))" + _SO, re.I)

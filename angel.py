@@ -3243,9 +3243,11 @@ class AngelEngine:
         if keep and os.path.exists(keep):           # one of her own lines: no waiting
             shutil.copyfile(keep, path)
             return path
-        for attempt in (1, 2):                      # the service sometimes goes quiet; a second try usually works
+        usual = (settings.MEN if settings.man() else settings.WOMEN)[0][0]
+        other = [usual] if self._voice_for(text) == self.EDGE_VOICE != usual else []
+        for attempt in (1, 2):                      # the service sometimes goes quiet, or one of its voices does: a second try usually works
             try:
-                asyncio.run(self._edge_to_file(text, path))
+                asyncio.run(self._edge_to_file(text, path, *(other if attempt == 2 else [])))
                 return path
             except Exception:
                 if attempt == 2 or self._interrupt.is_set():

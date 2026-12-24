@@ -93,7 +93,7 @@ SAMPLES = {
     "es": "¡Hola! Soy Angel, y así sueno.", "fr": "Salut ! Je suis Angel, et voici ma voix.", "de": "Hallo! Ich bin Angel, und so klinge ich.", "it": "Ciao! Sono Angel, e questa è la mia voce.",
     "pt": "Oi! Aqui é Angel, e esta é a minha voz.", "ru": "Привет! Я Angel, и вот так я звучу.", "uk": "Привіт! Я Angel, і ось так я звучу.", "tr": "Merhaba! Ben Angel, sesim böyle.",
     "ar": "مرحبا! أنا أنجل، وهذا صوتي.", "bn": "নমস্কার! আমি অ্যাঞ্জেল, আর আমার গলা এরকম।", "ta": "வணக்கம்! நான் ஏஞ்சல், என் குரல் இப்படித்தான் இருக்கும்.", "te": "నమస్తే! నేను ఏంజెల్, నా గొంతు ఇలా ఉంటుంది.",
-    "mr": "नमस्कार! मी एंजल आहे, आणि माझा आवाज असा आहे.", "gu": "નમસ્તે! હું એન્જલ છું, અને મારો અવાજ આવો છે.", "pa": "ਸਤ ਸ੍ਰੀ ਅਕਾਲ! ਮੈਂ ਏਂਜਲ ਹਾਂ, ਤੇ ਮੇਰੀ ਆਵਾਜ਼ ਇਹੋ ਜਿਹੀ ਹੈ।",
+    "mr": "नमस्कार! मी एंजल आहे, आणि माझा आवाज असा आहे.", "gu": "નમસ્તે! હું એન્જલ છું, અને મારો અવાજ આવો છે.",
     "ja": "こんにちは！エンジェルです。こんな声ですよ。", "ko": "안녕하세요! 저는 엔젤이에요. 제 목소리는 이래요.", "zh": "你好！我是Angel，我的声音是这样的。", "id": "Halo! Aku Angel, dan beginilah suaraku.",
     "pl": "Cześć! Jestem Angel i tak brzmię.", "nl": "Hoi! Ik ben Angel, en zo klink ik.", "vi": "Xin chào! Mình là Angel, giọng mình nghe như thế này.",
 }
@@ -143,7 +143,10 @@ def listen_to(engine, msg, tell):
             if eleven:
                 eleven_to_file(words, path, voice)
             else:
-                fetch_edge(words, path, speaker, engine.VOICE_STYLE)
+                try:
+                    fetch_edge(words, path, speaker, engine.VOICE_STYLE)
+                except Exception:               # the service sometimes goes quiet
+                    fetch_edge(words, path, speaker, engine.VOICE_STYLE)
         if engine._sample is not mine:
             return said("done")
         engine.hush()
@@ -162,7 +165,7 @@ def listen_to(engine, msg, tell):
         said("done")
     except Exception as e:
         print(f"[Angel] Voice sample: {type(e).__name__}: {str(e)[:120]}")
-        said("error", str(e) if isinstance(e, ValueError) else "I can't get this voice right now. Is the internet on?")
+        said("error", str(e) if isinstance(e, ValueError) else "This voice doesn't answer right now. Try another one, and check that the internet is on.")
     finally:
         for path in paths:
             try:
