@@ -53,6 +53,8 @@ WHAT = _whole(r"what (?:all |else |things )?(?:can|could) you (?:all )?do(?: for
 SECRET = _whole(r"(?P<off>don't |do not |stop )?(?:hide|hiding) (?:yourself |angel )?(?:from|in|during|while) (?:the |my |a )?(?:screen ?-?(?:shar(?:e|es|ing)|recordings?|captures?)|(?:video )?calls?|recordings?|meetings?|i'm sharing my screen)(?: (?:and|or) (?:screen ?-?)?(?:recordings?|sharing|calls?|meetings?))?",
                 r"(?P<on>show) yourself (?:in|during) (?:the |my )?(?:screen ?-?sharing|recordings?|(?:video )?calls?)")
 
+ORDERS = (SECRET, HIDE, SHOW, WHERE, RESTART, CLOSE, BYE, SETTINGS, VOICE, CHECK, UPDATE, VERSION, AUTOSTART, WHAT)
+
 EXAMPLES = ("remind me in ten minutes to stretch", "make me a tic-tac-toe game", "open YouTube and play lofi music", "what does this page say?", "what's 15 percent of 80?", "write a note in Notepad",
             "take a screenshot", "show me how to change my wallpaper", "every day at 8, wake me up")
 
@@ -62,6 +64,11 @@ def plain(message: str) -> list:
     text = _LEAD.sub("", re.sub(r"\s+", " ", message.replace("’", "'")).strip(" .,!?~")) or message.strip(" .,!?~")
     short = _TAIL.sub("", text).strip(" .,!?~")
     return [text, short] if short and short != text else [text]
+
+
+def meant(message: str) -> bool:
+    """Is this one of the orders below? Then it is English, and no AI has to look at it first."""
+    return len(message) <= 120 and any(p.fullmatch(w) for p in ORDERS for w in plain(message))
 
 
 def answer(angel, message: str):
@@ -170,6 +177,17 @@ def shell(angel, line, hidden: bool):
             angel._watching = False
         angel._watching = True
         threading.Thread(target=games, daemon=True).start()
+
+
+def keyboard_back(angel):
+    """Her window let go of the keyboard: it belongs to the program that is behind her."""
+    if os.name != "nt":
+        import desk
+        return desk.keyboard_back(angel._own_pids)
+    from hands import focus, windows
+    behind = windows(angel._own_pids)
+    if behind and not angel._working:
+        focus(behind[0].hwnd)
 
 
 def missed(angel) -> list:

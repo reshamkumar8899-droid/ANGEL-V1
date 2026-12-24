@@ -26,7 +26,12 @@ const ICON = art(WINDOWS ? 'angel.ico' : 'angel.png');
 const chosen = (name, otherwise) => (process.env[name] || otherwise).trim().toLowerCase() === 'on';
 let win = null, ignoring = null, working = false, leaving = false, hidden = false, typeNext = false, asked = 0;
 let listens = chosen('LISTEN', 'on'), talks = chosen('SPEAK', 'on'), secret = chosen('PRIVATE_WINDOW', 'off');
-const giveBack = () => { if (win?.isFocused()) win.blur(); };       // the keyboard goes back to the program behind
+/** The keyboard goes back to the program behind. */
+function giveBack() {
+  if (!win?.isFocused()) return;
+  win.blur();
+  if (!MAC) tell({ type: 'keyboard_back' });                  // Windows would choose the taskbar, and Linux nobody
+}
 const later = (ms, fn) => setTimeout(fn, ms);
 
 function setIgnore(ignore) {

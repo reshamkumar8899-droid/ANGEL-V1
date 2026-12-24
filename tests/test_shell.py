@@ -163,6 +163,14 @@ def test_not_about_herself(girl, message):
     assert did(girl, message) == "", message
 
 
+def test_short_orders_need_no_translation(girl, monkeypatch):
+    girl._client = object()
+    monkeypatch.setattr(girl, "_ask", lambda *a: pytest.fail("asked the AI"))
+    for order in ("hide", "Angel, hide", "come back", "restart", "goodbye"):
+        assert girl._in_english(order) == order
+    assert not herself.meant("versteck dich") and not herself.meant("chup jao")
+
+
 def test_hiding_for_some_minutes_and_ways_back(girl):
     m = herself.HIDE.fullmatch("hide for half an hour")
     assert herself._seconds(m) == 1800 and herself._seconds(herself.HIDE.fullmatch("go away for 20 minutes")) == 1200
@@ -231,3 +239,106 @@ def test_settings_open_in_the_browser_without_her_window(tmp_path, monkeypatch):
     e._shell = object()
     e._emit("open_settings", {"page": "voice"})
     assert opened == ["http://127.0.0.1:7771/settings.html?page=voice"]
+
+
+# ── The program around her window (needs Node.js, like the window itself) ──
+PROGRAM = r"""
+const path = require('path'), Module = require('module'), { EventEmitter } = require('events');
+const out = [], timers = new Set(), windows = [], ipc = new EventEmitter(), app = new EventEmitter(), sent = [];
+let line, labels, tray;
+global.setTimeout = (fn, ms) => { const t = { fn, ms }; timers.add(t); return t; };
+global.clearTimeout = t => timers.delete(t);
+global.setInterval = () => 0;
+const run = () => { for (const t of [...timers]) { timers.delete(t); t.fn(); } };
+require('fs').appendFileSync = () => {}; require('fs').writeFileSync = () => {};
+global.WebSocket = class { constructor(url, how) { line = this; out.push(url + ' ' + how.headers.origin); } send(t) { sent.push(JSON.parse(t)); } };
+class BrowserWindow extends EventEmitter {
+  static getAllWindows() { return windows; }
+  constructor(how) {
+    super(); this.how = how; this.name = how.minWidth ? 'settings' : how.width === 360 ? 'notice' : 'angel'; windows.push(this); out.push('new ' + this.name); this.focused = false;
+    this.webContents = Object.assign(new EventEmitter(), { send: (what, more) => out.push(`${this.name} gets ${what}${more?.text ? ': ' + more.text : ''}`), setWindowOpenHandler: fn => { this.link = fn; }, getURL: () => this.url, isDestroyed: () => false });
+  }
+  loadURL(url) { this.url = url; out.push(this.name + ' shows ' + url.replace('http://127.0.0.1:7771', '')); } loadFile() {}
+  destroy() { windows.splice(windows.indexOf(this), 1); out.push(this.name + ' is gone'); this.emit('closed'); if (!windows.length) app.emit('window-all-closed'); }
+  isFocused() { return this.focused; } blur() { this.focused = false; out.push('blur'); } setContentProtection(on) { this.secret = on; }
+  isMinimized() {} isMaximized() {} getNormalBounds() { return {}; } setIgnoreMouseEvents() {} setMenu() {} moveTop() {} show() {} focus() { this.focused = true; } showInactive() {} setBounds(b) { this.at = b; } setAlwaysOnTop() {} isVisible() { return true; } isDestroyed() { return false; }
+}
+class Tray extends EventEmitter { constructor() { super(); tray = this; } isDestroyed() { return false; } setContextMenu(m) { labels = m; } setToolTip(t) { this.tip = t; } }
+const area = { x: 0, y: 0, width: 1920, height: 1040 }, links = [];
+const screen = Object.assign(new EventEmitter(), { getPrimaryDisplay: () => ({ workArea: area, workAreaSize: area, scaleFactor: 1 }), getAllDisplays: () => [{ workArea: area }] });
+Object.assign(app, { whenReady: () => ({ then: fn => fn() }), setPath() {}, getPath: () => '/nowhere', setName: n => { app.name = n; }, setAppUserModelId() {}, quit: () => out.push('quit'), exit: () => out.push('exit') });
+const electron = { app, BrowserWindow, screen, Tray, shell: { openExternal: async url => links.push(url) }, ipcMain: Object.assign(ipc, { handle: (n, fn) => ipc.on('ask ' + n, fn) }), nativeImage: { createFromPath: () => ({}) }, nativeTheme: {}, powerMonitor: new EventEmitter(),
+  Menu: { buildFromTemplate: rows => rows, setApplicationMenu() {} }, session: { defaultSession: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} } }, globalShortcut: { register() { out.push('takes key'); }, unregister() { out.push('leaves key'); } } };
+const load = Module._load;
+Object.defineProperty(process, 'platform', { value: 'win32' });
+Module._load = (name, ...rest) => name === 'electron' ? electron : load(name, ...rest);
+require(path.resolve(process.argv[2]));
+const seen = () => out.splice(0).join(', '), said = () => sent.splice(0), hears = m => line.onmessage({ data: JSON.stringify(m) }), row = name => labels.find(r => r.label?.startsWith(name));
+const r = { name: app.name, start: seen() };
+line.onopen(); r.first = said();
+hears({ type: 'config', wake_on: true, settings: { SPEAK: 'off' } });
+r.menu = labels.map(m => m.label ? m.label + (m.type ? m.checked ? ' ✓' : ' –' : '') : '|').join(' '); r.tip = tray.tip;
+row('Listening').click(); hears({ type: 'setting', name: 'LISTEN', value: 'off' }); r.listening = [said(), row('Listening').checked, tray.tip];
+hears({ type: 'message', role: 'assistant', content: 'hello' }); r.shown = seen();
+hears({ type: 'hide' }); r.leaving = seen(); run(); r.hidden = [seen(), said(), row('Show').label, tray.tip];
+hears({ type: 'message', role: 'user', content: 'mine' }); hears({ type: 'message', role: 'assistant', content: '[gesture:nod] Done!' });
+const card = windows[0]; card.webContents.emit('did-finish-load'); ipc.emit('notice-size', { sender: card.webContents }, 90); r.card = [seen(), card.at, card.how.focusable];
+hears({ type: 'reminder', content: 'Tea!' }); r.reminder = seen();
+hears({ type: 'confirm', text: 'Should I?' }); r.asked = [seen(), said()];
+hears({ type: 'hide' }); hears({ type: 'come_back' }); r.quick = seen(); run(); r.stays = [seen(), windows.map(w => w.name)];
+hears({ type: 'open_settings', page: 'voice' }); hears({ type: 'open_settings', page: 'voice' }); hears({ type: 'open_settings', page: '../../x' }); hears({ type: 'open_settings', page: 'help' }); r.settings = seen();
+const book = windows.find(w => w.name === 'settings');
+const away = (w, url) => { let stopped = false; w.webContents.emit('will-navigate', { preventDefault() { stopped = true; } }, url); return stopped; };
+r.safe = [away(book, 'https://example.com/'), away(book, 'http://127.0.0.1:7771/settings.html?page=you'), away(windows[0], 'http://127.0.0.1:7771/settings.html'), book.link({ url: 'https://example.com/' }).action, book.link({ url: 'file:///etc/x' }).action, links, windows.every(w => w.how.webPreferences.sandbox && w.how.webPreferences.contextIsolation && !w.how.webPreferences.nodeIntegration)];
+hears({ type: 'setting', name: 'PRIVATE_WINDOW', value: 'on' }); r.secret = windows.map(w => w.secret);
+said(); row('Type').click(); r.type = seen(); row('Check').click(); r.updates = [seen(), said()];
+hears({ type: 'nonsense' }); hears({ type: 'constructor' }); line.onmessage({ data: 'not json' }); r.odd = seen();
+row('Close').click(); r.close = seen();
+console.log(JSON.stringify(r));
+"""
+
+
+@pytest.fixture(scope="module")
+def program(tmp_path_factory):
+    if not shutil.which("node"):
+        pytest.skip("Node.js is not installed")
+    script = tmp_path_factory.mktemp("node") / "try.js"
+    script.write_text(PROGRAM, encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k not in ("TALK_KEY", "LISTEN", "SPEAK", "PRIVATE_WINDOW", "ANGEL_SHAPE")}
+    r = subprocess.run(["node", str(script), os.path.join(HOME, "overlay", "main.js")], capture_output=True, text=True, encoding="utf-8", timeout=30, env=env)
+    assert not r.returncode, r.stderr
+    return json.loads(r.stdout.splitlines()[-1])
+
+
+def test_next_to_the_clock(program):
+    assert program["name"] == "Angel" and "ws://127.0.0.1:7772 http://127.0.0.1:7771" in program["start"]
+    assert program["first"] == [{"type": "shell", "hidden": False}]
+    assert program["menu"] == "Hide Angel | Talk to me Type a message | Listening ✓ Talks out loud – | Settings... Check for updates... | Restart Close Angel"
+    assert program["tip"] == "Angel · quiet"
+    assert program["listening"] == [[{"type": "set", "name": "LISTEN", "value": "off"}], False, "Angel · not listening · quiet"]
+    assert program["type"] == "angel gets type" and program["updates"] == ["settings shows /settings.html?page=about", [{"type": "check_updates"}]]
+    assert program["odd"] == "" and program["close"] == "quit"
+
+
+def test_hidden_she_shows_notices_and_comes_back_to_ask(program):
+    assert program["shown"] == ""                                               # her bubble says it
+    assert program["leaving"] == "angel gets leave"
+    assert program["hidden"] == ["angel is gone", [{"type": "shell", "hidden": True}], "Show Angel", "Angel · hidden · not listening · quiet"]
+    assert program["card"] == ["new notice, notice gets text: Done!", {"x": 1548, "y": 942, "width": 360, "height": 90}, False]
+    assert program["reminder"] == "notice gets text: Tea!"
+    assert program["asked"] == ["new angel, angel shows /?overlay=true, notice is gone", [{"type": "shell", "hidden": False}]]
+    assert program["quick"] == "angel gets leave, angel gets hello" and program["stays"] == ["", ["angel"]]      # called back before she was gone
+
+
+def test_her_settings_window(program):
+    assert program["settings"] == "new settings, settings shows /settings.html?page=voice, settings shows /settings.html?page=help"
+    assert program["safe"] == [True, False, True, "deny", "deny", ["https://example.com/"], True]
+    assert program["secret"] == [True, True]
+
+
+# ── Her menu ──────────────────────────────────────────────
+def test_her_menu_only_shows_text_as_text():
+    menu = read("web", "menu.js")
+    assert menu.count("innerHTML") == 1 and "ICONS[name]" in menu
+    icons = set(re.findall(r"^  (\w+): '<", menu, re.M))
+    assert set(re.findall(r"icon: '(\w+)'", read("web", "mate.js"))) <= icons

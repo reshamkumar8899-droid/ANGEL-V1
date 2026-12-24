@@ -2730,7 +2730,7 @@ class AngelEngine:
         """Her commands are English. For other languages the brain turns a request into English,
         or answers right away when it is only talk: then this returns None."""
         if (languages.english(message) and not languages.HINGLISH.search(message)) or not self._client or (
-                not languages.HINGLISH.search(message) and (parse_pc_command(message) or steps_in(message))):
+                not languages.HINGLISH.search(message) and (parse_pc_command(message) or steps_in(message) or herself.meant(message))):
             self._tongue = ""
             return message
         if not self._luna_ready():
@@ -3413,6 +3413,8 @@ async def ws_handler(websocket):
                         threading.Thread(target=engine.greet, daemon=True).start()
                 elif t == "shell":
                     herself.shell(engine, websocket, msg.get("hidden") is True)
+                elif t == "keyboard_back":
+                    threading.Thread(target=herself.keyboard_back, args=(engine,), daemon=True).start()
                 elif t == "hand_at":
                     if isinstance(msg.get("x"), int) and isinstance(msg.get("y"), int):
                         engine.hand_at(msg["x"], msg["y"])
