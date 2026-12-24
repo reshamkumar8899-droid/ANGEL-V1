@@ -3340,8 +3340,8 @@ class SilentHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=WEB_DIR, **kwargs)
 
-    # On some computers Windows calls .js files plain text, and then the page stays empty
-    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript"}
+    # On some computers Windows calls these files plain text, and then the page stays empty
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
 
     def log_message(self, *a):
         pass   # suppress request logs

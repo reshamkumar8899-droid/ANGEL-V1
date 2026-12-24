@@ -355,7 +355,14 @@ window.addEventListener('load', () => {
   if (isOverlayMode) document.body.classList.add('overlay-mode');
 });
 
-// ── Expose functions to HTML onclick handlers ─────────────
+// ── Buttons ───────────────────────────────────────────────
+for (const [id, fn] of Object.entries({ modelPickerBtn: toggleModelPicker, modelRefreshBtn: refreshModels, wakeBtn: toggleWake,
+  chatToggleBtn: toggleChat, micBtn: toggleMic, sendBtn: sendMessage })) document.getElementById(id).addEventListener('click', () => fn());
+
+// Her body comes last. When a file didn't arrive, try again
+import(isOverlayMode ? './mate.js?v=25' : './avatar.js?v=25').catch(e => { console.error(e); if (e instanceof TypeError) setTimeout(() => location.reload(), 10000); });
+
+// ── Used by mate.js ───────────────────────────────────────
 window.sendMessage      = sendMessage;
 window.toggleMic        = toggleMic;
 window.toggleChat       = toggleChat;

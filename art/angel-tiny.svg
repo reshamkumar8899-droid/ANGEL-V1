@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <title>Angel, drawn on the grid of 16 pixels</title>
+  <rect width="16" height="16" rx="3.6" fill="#4a3fd6"/>
+  <path d="M1 6H2V7H3V8H4V13H2V12H1V10H2V9H1ZM15 6H14V7H13V8H12V13H14V12H15V10H14V9H15Z" fill="#eef2ff"/>
+  <path d="M8 4C5.200 4 4 5.800 4 8.500V14H6L7 13H9L10 14H12V8.500C12 5.800 10.800 4 8 4Z" fill="#ec316d"/>
+  <path d="M5 9H7V8H9V9H11V12L10 13H6L5 12Z" fill="#ffe8de"/>
+  <path d="M6 9H7V11H6ZM9 9H10V11H9Z" fill="#2a1a80"/>
+  <path fill-rule="evenodd" d="M6 1H10V2H11V3H10V4H6V3H5V2H6ZM6 2V3H10V2Z" fill="#ffd257"/>
+</svg>
