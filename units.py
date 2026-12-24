@@ -128,8 +128,9 @@ def _coins(text: str) -> list:
     here = machine.country()
     if re.fullmatch(r"dollars?|bucks?|\$", text):
         return [_DOLLAR.get(here, "USD")]
-    if re.fullmatch(r"rupees?|rs|₨", text):
-        return [_RUPEE[here]] if here in _RUPEE else ["INR", "PKR"]
+    if re.fullmatch(r"rupees?|rs|₨", text):      # the region says Pakistan and the clock India? Then both
+        east = time.localtime().tm_gmtoff / 3600
+        return [_RUPEE[here]] if here in _RUPEE and {"PK": 5, "IN": 5.5}.get(here, east) == east else ["INR", "PKR"]
     if re.fullmatch(r"pounds?", text):
         return ["GBP"]
     return ["MXN"] if re.fullmatch(r"pesos?", text) else []
@@ -147,7 +148,7 @@ def _rates() -> dict:
 
 
 def _money(amount: float, a: str, b: str) -> str:
-    have, want = _coins(a), _coins(b) if b else [_HOME.get(machine.country(), "EUR")]
+    have, want = _coins(a), _coins(b) if b else _coins("rupees") if machine.country() in _RUPEE else [_HOME.get(machine.country(), "EUR")]
     if not b and have == want:                  # "what's the dollar rate", in America
         want = ["EUR"]
     if not have or not want:
