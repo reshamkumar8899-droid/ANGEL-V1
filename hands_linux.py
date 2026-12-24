@@ -9,6 +9,7 @@ import functools
 import glob
 import os
 import re
+import sys
 import threading
 import time
 
@@ -1051,16 +1052,33 @@ _esc = {"asked": 0.0, "pressed": False, "watching": False, "own": 0.0}
 
 
 def _watch_escape():
+    """On a line of its own, and told about every key, so that even a quick tap counts while she is busy."""
     codes = _ask_x(lambda d: [code for code, syms in _rows(d).items() if 0xFF1B in syms], [])
-
-    def look(d):
-        down = d.query_keymap()
-        if time.time() > _esc["own"] + 0.1 and any(down[c // 8] >> c % 8 & 1 for c in codes):
-            _esc["pressed"] = True
-    while time.time() - _esc["asked"] < 5:
-        _ask_x(look, None)
-        time.sleep(0.03)
-    _esc["watching"] = False
+    d = None
+    try:
+        from Xlib import display
+        from Xlib.ext import ge, xinput
+        d = display.Display()
+        with contextlib.suppress(Exception):            # without this, looking at the keys now and then must do
+            d.xinput_query_version()
+            d.screen().root.xinput_select_events([(xinput.AllMasterDevices, xinput.RawKeyPressMask)])
+        while time.time() - _esc["asked"] < 5:
+            down = d.query_keymap()
+            hit = any(down[c // 8] >> c % 8 & 1 for c in codes)
+            while d.pending_events():
+                e = d.next_event()
+                if e.type == ge.GenericEventCode and e.evtype == xinput.RawKeyPress:
+                    hit |= int.from_bytes(e.data[6:10], sys.byteorder) in codes
+            if hit and time.time() > _esc["own"] + 0.1:
+                _esc["pressed"] = True
+            time.sleep(0.02)
+    except Exception as problem:
+        print(f"[Angel] Esc: {type(problem).__name__}")
+    finally:
+        _esc["watching"] = False
+        if d:
+            with contextlib.suppress(Exception):
+                d.close()
 
 
 def escape_pressed() -> bool:
