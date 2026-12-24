@@ -451,7 +451,7 @@ class Ears:
 
     def _listening(self):
         import sounddevice as sd
-        told, failed, usual = False, 0, False
+        told, failed, usual, last = False, 0, False, ""
         while True:
             try:
                 self._other.clear()
@@ -461,7 +461,9 @@ class Ears:
                     self.sign(False)
                 usual = False
             except Exception as e:
-                print(f"[Angel] Microphone: {str(e)[:120]}")
+                if str(e) != last:              # once, not every two seconds
+                    last = str(e)
+                    print(f"[Angel] Microphone: {last[:120]}")
                 if self.hearing:
                     self.sign(False)
                 usual = bool(self.microphone) and not usual and not self.ready.is_set()     # the chosen one can't be opened

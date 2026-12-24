@@ -1038,6 +1038,7 @@ class AngelEngine:
         self._edge_tts_ok = False
         self._eleven_ok   = False
         self._ears        = None
+        self._ears_lock   = threading.Lock()
         self._ears_tried  = False               # they don't work on this computer
         self._mood        = soul.Mood()
         self._awake_until = 0.0                 # until then she listens without hearing her name first
@@ -1200,15 +1201,19 @@ class AngelEngine:
     def other_ears(self):
         """Bigger or smaller ears. Getting them can take minutes, and until then she listens with the old ones."""
         def change():
-            self._emit("ears", {"state": "loading"})
-            try:
-                if self._ears and hasattr(self._ears, "write"):
-                    self._ears.another_writer()
-                else:
-                    self._init_ears()
-            except Exception as e:
-                print(f"[Angel] Other ears: {type(e).__name__}: {str(e)[:120]}")
-            self._emit("ears", {"state": panel.ears_state(self)})
+            with self._ears_lock:                       # one after the other: the last choice counts
+                self._emit("ears", {"state": "loading"})
+                while not self._ears_tried and not hasattr(self._ears, "write"):        # the first ones are still on their way
+                    time.sleep(0.5)
+                try:
+                    if self._ears:
+                        self._ears.another_writer()
+                    else:
+                        self._init_ears()
+                except Exception as e:
+                    print(f"[Angel] Other ears: {type(e).__name__}: {str(e)[:120]}")
+                    self._emit("notice", {"text": "I couldn't get the other ears. Is the internet on? I go on with the ones I have."})
+                self._emit("ears", {"state": panel.ears_state(self)})
         threading.Thread(target=change, daemon=True).start()
 
     def _init_gemini(self):

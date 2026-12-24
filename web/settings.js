@@ -185,7 +185,7 @@ const KINDS = {
   },
   choice(r, how) {
     const all = r.choices.map(choice), long = all.some(c => c.more);
-    if (all.length > 6 || !long && (all.length > 4 || all.map(c => c.label).join('').length > 34)) return KINDS.select(r, how);
+    if (all.length < 2 || all.length > 6 || !long && (all.length > 4 || all.map(c => c.label).join('').length > 34)) return KINDS.select(r, how);
     if (long) return KINDS.options(r, how);
     const boxes = all.map(c => el('input', { type: 'radio', name: how.id, value: c.value, onchange: () => how.change(c.value) }));
     return { group: 'radiogroup', node: el('div', { class: 'segments' }, all.map((c, i) => el('label', {}, boxes[i], el('span', {}, c.label)))), set: v => boxes.forEach(b => { b.checked = b.value === v; }) };
@@ -378,7 +378,7 @@ const EARS = {
 function ears(after) {
   const bars = Array.from({ length: 24 }, () => el('i')), level = el('div', { class: 'level', role: 'img', 'aria-label': 'How loud your microphone is' }, bars), words = el('p', { class: 'help heard', role: 'status' }), box = el('div', { class: 'state' });
   let last = '';
-  const say = (kind, text, ...more) => { box.replaceChildren(el('span', { class: `dot ${kind}` }), el('p', {}, text), ...more); };
+  const say = (kind, text, ...more) => { box.replaceChildren(el('span', { class: `dot ${kind}` }), el('p', {}, text), ...more.filter(Boolean)); };
   waiting.ears = m => {
     if (m.state === last) return;
     last = m.state;
@@ -765,7 +765,7 @@ function welcome() {
   }
   function voice() {
     const v = voiceRows(), sad = el('p', { class: 'help', role: 'status' });
-    return { title: 'Can you hear me?', text: 'I just said hello. Choose the voice you like best.', next: 'I hear you',
+    return { title: 'Can you hear me?', text: 'Listen, this is me! Choose the voice you like best.', next: 'I hear you',
       stuff: [rowOf('ANGEL_VOICE', { ...v.ANGEL_VOICE, label: 'My voice' }), el('div', { class: 'do' }, button('I hear nothing', () => { sad.textContent = 'Are your speakers or headphones on, and is the volume of the computer up? My voice also needs the internet. Then press Listen again.'; send('listen_to'); }), button("Don't talk, only write", () => { change('SPEAK', 'off'); go(step + 1); }, 'plain')), sad],
       ready: () => { if (!welcome.said) { welcome.said = true; send('listen_to'); } } };
   }

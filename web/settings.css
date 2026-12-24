@@ -90,7 +90,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .small { min-height: 32px; padding: 4px 10px; font-size: 14px; }
 .tiny { min-width: 32px; min-height: 32px; padding: 5px; border: 0; border-radius: 8px; background: none; color: var(--soft); cursor: pointer; display: inline-grid; place-items: center; }
 .tiny:hover { background: var(--use-soft); color: var(--text); }
-.flush { margin-left: -15px; }
+.flush { margin-left: -16px; } .small.flush { margin-left: -11px; }
 .tiny svg.icon { width: 18px; height: 18px; }
 input[type=text], input[type=password], input[type=search], input[type=datetime-local], select, textarea { min-height: 36px; width: 100%; padding: 6px 11px; border: 1px solid var(--edge); border-radius: var(--round); background: var(--raised); }
 input[type=text], input[type=password], input[type=search], input[type=datetime-local], select { height: 38px; }
