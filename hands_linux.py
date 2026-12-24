@@ -9,6 +9,7 @@ import functools
 import glob
 import os
 import re
+import select
 import sys
 import threading
 import time
@@ -1071,7 +1072,7 @@ def _watch_escape():
                     hit |= int.from_bytes(e.data[6:10], sys.byteorder) in codes
             if hit and time.time() > _esc["own"] + 0.1:
                 _esc["pressed"] = True
-            time.sleep(0.02)
+            select.select([d], [], [], 0.02)            # wakes up as soon as a key goes down
     except Exception as problem:
         print(f"[Angel] Esc: {type(problem).__name__}")
     finally:
