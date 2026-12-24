@@ -33,7 +33,8 @@ class Window:
 
 
 TERMINALS = {"windowsterminal", "openconsole", "conhost", "cmd", "powershell", "pwsh", "wezterm-gui", "alacritty", "mintty", "putty",
-             "terminal", "iterm2", "warp", "ghostty", "kitty", "gnome-terminal", "console", "ptyxis", "konsole", "xfce4-terminal", "xterm", "tilix", "terminator", "x-terminal-emulator"}
+             "terminal", "iterm2", "warp", "ghostty", "kitty", "gnome-terminal", "console", "ptyxis", "konsole", "xfce4-terminal", "xterm", "tilix", "terminator", "x-terminal-emulator",
+             "wezterm", "foot", "st-256color", "urxvt", "tilda", "yakuake", "guake", "qterminal", "lxterminal", "mate-terminal", "deepin-terminal", "cool-retro-term", "tabby", "hyper"}
 TERMINAL = re.compile(r"powershell|command prompt|terminal|cmd\.exe|registry editor|^run$|administrator:", re.I)
 # What Macs and Linux call programs -> what Windows calls them, so that the rules about them are the same everywhere
 _SAME = {"google chrome": "chrome", "google-chrome": "chrome", "microsoft edge": "msedge", "microsoft-edge": "msedge", "brave browser": "brave", "brave-browser": "brave",

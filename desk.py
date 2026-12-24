@@ -30,8 +30,8 @@ ALSO = {
     "my files": ("finder",), "task manager": ("activity monitor",), "cmd": ("terminal",), "command prompt": ("terminal",),
     "settings": ("system settings", "system preferences"), "word": ("microsoft word",), "ms word": ("microsoft word",), "excel": ("microsoft excel",),
 } if MAC else {
-    "notepad": ("text editor", "gedit", "kate", "mousepad", "xed"), "calculator": ("gnome calculator", "kcalc", "galculator"),
-    "calc": ("calculator", "gnome calculator", "kcalc", "galculator"), "file explorer": ("files", "nautilus", "dolphin", "thunar", "nemo"),
+    "notepad": ("text editor", "gnome-text-editor", "gedit", "kate", "mousepad", "xed"), "calculator": ("gnome calculator", "gnome-calculator", "kcalc", "galculator"),
+    "calc": ("calculator", "gnome calculator", "gnome-calculator", "kcalc", "galculator"), "file explorer": ("files", "nautilus", "dolphin", "thunar", "nemo"),
     "explorer": ("files", "nautilus", "dolphin", "thunar", "nemo"), "my files": ("files", "nautilus", "dolphin", "thunar", "nemo"),
     "files": ("nautilus", "dolphin", "thunar", "thunar file manager", "nemo"), "task manager": ("system monitor", "ksysguard", "plasma system monitor"),
     "terminal": ("gnome terminal", "console", "ptyxis", "konsole", "xfce terminal", "xterm"), "cmd": ("terminal", "console", "ptyxis", "konsole", "xterm"),
@@ -72,6 +72,13 @@ def _desktop_file(path: str) -> dict:
         return {}
 
 
+def app_folders() -> list:
+    """Where Linux keeps what it knows about the installed programs"""
+    data = os.getenv("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    return [os.path.join(d, "applications") for d in (*data.split(":"), "/var/lib/flatpak/exports/share", "/var/lib/snapd/desktop",
+                                                     os.path.join(HOME, ".local/share/flatpak/exports/share"), os.path.join(HOME, ".local/share")) if d]
+
+
 def installed(folders=None) -> dict:
     """{'text editor': what to start}"""
     found = {}
@@ -81,11 +88,7 @@ def installed(folders=None) -> dict:
             for path in [folder] if folder.endswith(".app") else sorted(glob.glob(os.path.join(folder, "*.app")) + glob.glob(os.path.join(folder, "*", "*.app"))):
                 found[os.path.basename(path)[:-4].lower()] = path
         return found
-    if folders is None:
-        data = os.getenv("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
-        folders = [os.path.join(d, "applications") for d in (*data.split(":"), "/var/lib/flatpak/exports/share", "/var/lib/snapd/desktop",
-                                                            os.path.join(HOME, ".local/share/flatpak/exports/share"), os.path.join(HOME, ".local/share")) if d]
-    for folder in folders:
+    for folder in app_folders() if folders is None else folders:
         for path in sorted(glob.glob(os.path.join(folder, "**", "*.desktop"), recursive=True)):
             entry = _desktop_file(path)
             if entry.get("Type", "Application") != "Application" or not entry.get("Exec") or "true" in (entry.get("NoDisplay", "").lower(), entry.get("Hidden", "").lower()):
@@ -279,6 +282,7 @@ def _display():
         try:
             from Xlib import display
             _x["display"] = display.Display()
+            _x["display"].set_error_handler(lambda *_: None)        # a window that has just closed is no news
         except Exception as e:
             _x["failed"] = time.time()
             raise OSError("no screen") from e

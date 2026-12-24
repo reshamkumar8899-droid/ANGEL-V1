@@ -41,7 +41,12 @@ _Win = collections.namedtuple("_Win", "number pid app title rect inner kinds sta
 _NOT_WINDOWS = {"DOCK", "SPLASH", "NOTIFICATION", "TOOLTIP"}
 _PARTS = {"krunner", "ulauncher", "rofi", "albert", "synapse", "kupfer", "xfce4-appfinder", "lxqt-runner", "plasmashell", "gnome-shell", "cinnamon", "budgie-panel",
           "xfce4-panel", "mate-panel", "lxqt-panel", "wrapper-2.0"}        # menus of the system, where programs are started
-_pids = {}
+_pids, _atoms = {}, {}
+
+
+def _atom(d):
+    """What the names of X11 are called that come as numbers"""
+    return _atoms.setdefault("name", functools.lru_cache(None)(d.get_atom_name))
 
 
 def _text(d, w, name) -> str:
@@ -83,13 +88,6 @@ def _all(d) -> list:
         except (error.XError, AttributeError):                                              # it closed meanwhile
             continue
     return found
-
-
-def _atom(d):
-    return _atoms.setdefault("name", functools.lru_cache(None)(d.get_atom_name))
-
-
-_atoms = {}
 
 
 def _listed() -> list:
@@ -478,6 +476,13 @@ class _Thing:
     def password(self) -> bool:
         return self.kind == _PASSWORD or secret(self.name, self.role)
 
+    def twin(self) -> bool:
+        """Is it the inside of something with the same name? GTK 4 has some buttons and files twice"""
+        up = self.above
+        while up and not up.role:
+            up = up.above
+        return bool(up and self.name and (up.name, up.role) == (self.name, self.role) and self.role in ("button", "item"))
+
 
 def _words(value) -> str:
     value = re.sub(r"<[^<>]{1,200}>", " ", value) if isinstance(value, str) else ""         # Qt explains things with HTML
@@ -594,10 +599,10 @@ def _see(hwnd, limit=6000) -> tuple:
             if thing.role or thing.is_(_FOCUSED):
                 found.append(thing)
             if count and kind != _SCROLL_BAR:
-                go_on.append((thing, area, base, menu, count, chrome or rect))
+                go_on.append((thing, area, base, menu, count))
         floor = []
-        answers = _many([(*t.node, _A, "GetChildren") if count <= 1500 else (*t.node, _A, "GetRole") for t, *_, count, _ in go_on], max(0.05, until - time.time()))
-        for (thing, area, base, menu, count, _), children in zip(go_on, answers):
+        answers = _many([(*t.node, _A, "GetChildren") if count <= 1500 else (*t.node, _A, "GetRole") for t, *_, count in go_on], max(0.05, until - time.time()))
+        for (thing, area, base, menu, count), children in zip(go_on, answers):
             if count > 1500:
                 children = _on_screen(thing, gtk4, until)
             for child in children or ():
@@ -630,8 +635,8 @@ def _details(found, gtk4):
         if t.role == "item" and gtk4 and t.inside:          # what can be read there, not what it does
             t.name = ""
         t.name = t.name or " ".join(t.inside[:3])
-        if t.name and t.name == t.above_name():             # GTK 4 has some buttons and files twice, one in the other
-            t.role = ""
+    for t in [t for t in found if t.twin()]:
+        t.role = ""
     bare = [t for t in found if t.role and not t.name and t.rect]
     got = _many([q for t in bare for q in ((*t.node, _A, "GetRelationSet"), _get(t.node, _A, "Description"), (*t.node, _A, "GetAttributes"))])
     labels = {}
@@ -654,17 +659,6 @@ def _details(found, gtk4):
         if _HIDDEN_TEXT.fullmatch(said):                    # only dots: a password box that doesn't say so
             t.kind, said = _PASSWORD, ""
         t.state = said[:60]
-
-
-def _above_name(self) -> str:
-    """The name of the thing around it, when it is of the same sort"""
-    up = self.above
-    while up and not up.role:
-        up = up.above
-    return up.name if up and up.role == self.role and self.role in ("button", "item") else ""
-
-
-_Thing.above_name = _above_name
 
 
 def _useful(t) -> bool:
@@ -749,11 +743,293 @@ def writing_in():
 
 def name_at(x, y):
     """(name, role, is a password box) of what is at a point on the screen, or None."""
-    number, pid, _ = _ask_x(lambda d: _at(d, int(x), int(y)), (0, 0, False))
-    if not number:
-        return None
-    w = _ask_x(lambda d: next((w.number for w in _all(d) if w.here and w.pid == pid and _outermost(d, d.create_resource_object("window", w.number)).id == number), number), number)
-    found = [t for t in _see(w)[0] if t.role and t.rect and t.menu == (number if number != w or any(t.menu == w for t in [t]) else 0) or t.menu == number]
-    here = [t for t in found if t.role and t.rect and t.rect[0] <= x < t.rect[2] and t.rect[1] <= y < t.rect[3]]
+    def ask(d):
+        top, pid, menu = _at(d, int(x), int(y))
+        if not top or menu:
+            return top, top
+        return next((w.number for w in _all(d) if w.pid == pid and w.here and _outermost(d, d.create_resource_object("window", w.number)).id == top), 0), 0
+    number, menu = _ask_x(ask, (0, 0))
+    here = [t for t in _see(number)[0] if t.menu == menu and t.role and t.rect and t.rect[0] <= x < t.rect[2] and t.rect[1] <= y < t.rect[3]] if number else []
     t = min(here, key=lambda t: (t.role == "document", (t.rect[2] - t.rect[0]) * (t.rect[3] - t.rect[1])), default=None)
     return (t.name, t.role, t.password) if t else None
+
+
+# ── A picture of one window ───────────────────────────────
+def snapshot(window):
+    """(picture of only this window, where its corner is on the screen, points of the picture per point of the screen), or None"""
+    from PIL import Image, ImageGrab
+
+    def draw(d):
+        from Xlib import X
+        d.composite_query_version()
+        w = _outermost(d, d.create_resource_object("window", window.hwnd))
+        g = w.get_geometry()
+        if g.depth not in (24, 32):
+            return None
+        kept = w.composite_name_window_pixmap()             # what the window looks like without the ones in front of it
+        try:
+            got = kept.get_image(0, 0, g.width, g.height, X.ZPixmap, 0xFFFFFFFF)
+        finally:
+            kept.free()
+        return Image.frombytes("RGB", (g.width, g.height), got.data, "raw", "BGRX"), (g.x, g.y), 1
+    taken = _ask_x(draw, None) if window.pid else None      # the empty desktop has no picture of its own
+    if taken or not _alone(window):
+        return taken
+    try:
+        return ImageGrab.grab(tuple(window.rect), xdisplay=os.getenv("DISPLAY")).convert("RGB"), tuple(window.rect[:2]), 1
+    except Exception:
+        return None
+
+
+def _alone(window) -> bool:
+    """Is no part of another window in front of it?"""
+    for w in _listed():
+        if w.number == window.hwnd:
+            return True
+        if w.here and w.pid not in _own and _overlap(w.rect, window.rect):
+            return False
+    return not window.pid
+
+
+# ── Mouse and keyboard ────────────────────────────────────
+# hands.py names keys by their Windows numbers. Here they are the numbers X11 has for what is on a key
+_KEYS = {13: 0xFF0D, 27: 0xFF1B, 9: 0xFF09, 32: 0x20, 8: 0xFF08, 46: 0xFFFF, 45: 0xFF63, 36: 0xFF50, 35: 0xFF57, 33: 0xFF55, 34: 0xFF56, 37: 0xFF51, 38: 0xFF52, 39: 0xFF53, 40: 0xFF54,
+         17: 0xFFE3, 162: 0xFFE3, 16: 0xFFE1, 18: 0xFFE9, 91: 0xFFEB, **{111 + i: 0xFFBD + i for i in range(1, 13)}}
+_SIGNS = {187: "+=", 189: "-", 188: ",", 190: ".", 191: "/", 186: ";", 222: "'", 219: "[", 221: "]", 220: "\\", 192: "`"}
+_ON_A_US_KEYBOARD = {ch: start + i for start, row in ((10, "1234567890-="), (24, "qwertyuiop[]"), (38, "asdfghjkl;'`"), (51, "\\zxcvbnm,./")) for i, ch in enumerate(row)}
+_SHIFT, _ALTGR, _CAPS = 0xFFE1, 0xFE03, 2
+_LEVELS = ((), (_SHIFT,), (_ALTGR,), (_ALTGR, _SHIFT))      # the four things that can be on a key, and what to hold for them
+
+
+def _char(sym: int) -> str:
+    return "\t" if sym == 0xFF09 else chr(sym) if 0x20 <= sym <= 0x7E or 0xA0 <= sym <= 0xFF else chr(sym - 0x1000000) if 0x1000100 <= sym <= 0x110FFFF else ""
+
+
+def _sym(ch: str) -> int:
+    return 0xFF09 if ch == "\t" else ord(ch) if ord(ch) <= 0xFF else 0x1000000 + ord(ch)
+
+
+def _where(rows: dict, group: int) -> dict:
+    """{letter: (key, which of the four things on it)} for one layout. rows: {key: what is on it}, as X11 tells it."""
+    found = {}
+    for level, at in enumerate((2 * group, 2 * group + 1, 4 + 2 * group, 5 + 2 * group)):
+        for code, syms in rows.items():
+            ch = _char(syms[at]) if at < len(syms) else ""
+            if ch:
+                found.setdefault(ch, (code, level))
+    return found
+
+
+def _key_of(rows: dict, sym: int) -> int:
+    return next((code for code, syms in rows.items() if sym in syms), 0)
+
+
+def _shortcut_key(rows: dict, code: int, group=0) -> int:
+    """The key for one of the Windows numbers. For ctrl+c it is the key with a C on it, also when it writes Hindi or Russian letters now."""
+    if code in _KEYS:
+        return _key_of(rows, _KEYS[code])
+    chars = _SIGNS.get(code) or chr(code).lower()
+    for wanted in (lambda at: at[1] == 0, lambda at: True):
+        for g in dict.fromkeys((group, 0, 1)):
+            letters = _where(rows, g)
+            for ch in chars:
+                if ch in letters and wanted(letters[ch]):
+                    return letters[ch][0]
+    return _ON_A_US_KEYBOARD.get(chars[-1], 0)
+
+
+def _rows(d) -> dict:
+    first, last = d.display.info.min_keycode, d.display.info.max_keycode
+    return {first + i: list(syms) for i, syms in enumerate(d.get_keyboard_mapping(first, last - first + 1))}
+
+
+def _state(d) -> tuple:
+    """(which layout is used now, is Caps Lock on)"""
+    mask = d.screen().root.query_pointer().mask
+    return mask >> 13 & 3, bool(mask & _CAPS)
+
+
+def _lock(d, group: int, caps: bool):
+    """Choose a layout and switch Caps Lock. python-xlib doesn't know this part of X11, so the two requests are written out here."""
+    from Xlib.protocol import rq
+    major = d.query_extension("XKEYBOARD").major_opcode
+
+    class Use(rq.ReplyRequest):
+        _request = rq.Struct(rq.Card8("opcode"), rq.Opcode(0), rq.RequestLength(), rq.Card16("major"), rq.Card16("minor"))
+        _reply = rq.Struct(rq.ReplyCode(), rq.Card8("supported"), rq.Card16("sequence_number"), rq.ReplyLength(), rq.Card16("server_major"), rq.Card16("server_minor"), rq.Pad(20))
+
+    class Lock(rq.Request):
+        _request = rq.Struct(rq.Card8("opcode"), rq.Opcode(5), rq.RequestLength(), rq.Card16("device"), rq.Card8("affect"), rq.Card8("mods"), rq.Card8("lock_group"), rq.Card8("group"),
+                             rq.Card8("affect_latches"), rq.Card8("latches"), rq.Pad(1), rq.Card8("latch_group"), rq.Int16("group_latch"))
+    Use(display=d.display, opcode=major, major=1, minor=0)
+    Lock(display=d.display, opcode=major, device=0x100, affect=_CAPS, mods=_CAPS * caps, lock_group=1, group=group, affect_latches=0, latches=0, latch_group=0, group_latch=0)
+    d.sync()
+
+
+# Letters that aren't on this keyboard (Hindi, an emoji, é) are put on keys that nothing is on, for as long as she types.
+_typing = {"text": "", "at": 0, "letters": {}, "hold": {}, "before": None, "borrowed": set(), "until": 0.0}
+
+
+def _borrow(d, rows: dict, letters: dict, missing: list, taken=()) -> int:
+    """Put letters on empty keys: two on each, four when there are many. Returns how many found a place."""
+    free = [code for code, syms in rows.items() if not any(syms) or code in taken]
+    each = 4 if len(missing) > 2 * len(free) and _key_of(rows, _ALTGR) else 2
+    for n, code in enumerate(free):
+        four = missing[n * each:(n + 1) * each]
+        if not four:
+            break
+        a, b, c, e = ([_sym(ch) for ch in four] + [0] * 4)[:4]
+        d.change_keyboard_mapping(code, [[a, b, a, b, c, e, c, e] if each == 4 else [a, b, a, b]])
+        _typing["borrowed"].add(code)
+        letters.update({ch: (code, level) for level, ch in enumerate(four)})
+    d.sync()
+    return min(len(missing), each * len(free))
+
+
+def _prepare(d, text: str, again=False):
+    while d.pending_events():                               # news about the keyboard, for nobody
+        d.next_event()
+    rows, (group, caps) = _rows(d), _state(d)
+    _typing["before"] = _typing["before"] or (group, caps)
+    wanted = [ch for ch in dict.fromkeys(text) if ch.isprintable() or ch in "\t\u200c\u200d\ufe0f"]
+    layouts = {g: _where(rows, g) for g in dict.fromkeys((min(group, 1), 0, 1))}
+    best = max(layouts, key=lambda g: sum(ch in layouts[g] for ch in wanted))
+    letters = layouts[best]
+    if not _key_of(rows, _ALTGR):
+        letters = {ch: at for ch, at in letters.items() if at[1] < 2}
+    if (best, False) != (group, caps):
+        _lock(d, best, False)
+    missing = [ch for ch in wanted if ch not in letters]
+    # letters from the last time may go when there is no room. The programs must have read them by then
+    old = {code for code in _typing["borrowed"] if any(rows.get(code, ()))}
+    needed = {letters[ch][0] for ch in wanted if ch in letters}
+    if missing:
+        tight = again or len(missing) > 2 * sum(not any(syms) for syms in rows.values())
+        if tight and old:
+            time.sleep(0.4)
+        _borrow(d, rows, letters, missing, old - needed if tight else ())
+        time.sleep(0.15)
+    _typing.update(text=text, at=0, letters=letters, hold={sym: _key_of(rows, sym) for sym in (_SHIFT, _ALTGR)})
+
+
+def ready_to_type(text):
+    """Before typing: Caps Lock off, the right layout, and a place for every letter that isn't on the keyboard."""
+    _typing["until"] = 0.0
+    _ask_x(lambda d: _prepare(d, text), None)
+
+
+def letter(ch):
+    """Type one character, whatever the keyboard looks like."""
+    def push(d):
+        from Xlib import X
+        if ch not in _typing["letters"]:                    # there were too many for the empty keys: now the next ones
+            _prepare(d, _typing["text"][_typing["at"]:] if ch in _typing["text"][_typing["at"]:] else ch, again=True)
+        _typing["at"] += 1
+        if ch not in _typing["letters"]:
+            return
+        code, level = _typing["letters"][ch]
+        keys = [_typing["hold"][sym] for sym in _LEVELS[level]] + [code]
+        for k in keys:
+            d.xtest_fake_input(X.KeyPress, k)
+        for k in reversed(keys):
+            d.xtest_fake_input(X.KeyRelease, k)
+        d.sync()
+    _ask_x(push, None)
+
+
+def done_typing():
+    """The keyboard as it was. The borrowed keys are emptied a little later: a slow program may still be reading what was on them."""
+    before, _typing["before"] = _typing["before"], None
+
+    def back(d):
+        if before and before != _state(d):
+            _lock(d, *before)
+    _ask_x(back, None)
+    if _typing["borrowed"]:
+        _typing["until"] = until = time.time() + 3
+        t = threading.Timer(3, _give_back, (until,))
+        t.daemon = True
+        t.start()
+
+
+def _give_back(until):
+    def ask(d):
+        if _typing["until"] == until:                       # not when she is typing again
+            for code in _typing["borrowed"]:
+                d.change_keyboard_mapping(code, [[0, 0]])
+            d.sync()
+            _typing["borrowed"].clear()
+    _ask_x(ask, None)
+
+
+def key(code, up=False):
+    def push(d):
+        from Xlib import X
+        real = _shortcut_key(_rows(d), code, _state(d)[0])
+        if real:
+            if code == 27:
+                _esc["own"] = time.time() if up else time.time() + 60
+            d.xtest_fake_input(X.KeyRelease if up else X.KeyPress, real)
+            d.sync()
+    _ask_x(push, None)
+
+
+def cursor():
+    def ask(d):
+        p = d.screen().root.query_pointer()
+        return p.root_x, p.root_y
+    return _ask_x(ask, (0, 0))
+
+
+def _fake(kind, detail=0, **where):
+    def ask(d):
+        from Xlib import X
+        d.xtest_fake_input(getattr(X, kind), detail, **where)
+        d.sync()
+    _ask_x(ask, None)
+
+
+def move_mouse(x, y):
+    _fake("MotionNotify", x=int(x), y=int(y))
+
+
+def mouse_button(down: bool, button="left", count=1):
+    which = {"left": 1, "right": 3}[button]
+    order = _ask_x(lambda d: list(d.get_pointer_mapping()), [])
+    _fake("ButtonPress" if down else "ButtonRelease", order.index(which) + 1 if which in order else which)      # left-handed people swap them
+
+
+def wheel(direction: str):
+    which = {"up": 4, "down": 5, "left": 6, "right": 7}[direction]
+    _fake("ButtonPress", which)
+    _fake("ButtonRelease", which)
+
+
+# X11 only tells which keys are down right now, so somebody has to look all the time while she works. Her own Esc doesn't count.
+_esc = {"asked": 0.0, "pressed": False, "watching": False, "own": 0.0}
+
+
+def _watch_escape():
+    codes = _ask_x(lambda d: [code for code, syms in _rows(d).items() if 0xFF1B in syms], [])
+
+    def look(d):
+        down = d.query_keymap()
+        if time.time() > _esc["own"] + 0.1 and any(down[c // 8] >> c % 8 & 1 for c in codes):
+            _esc["pressed"] = True
+    while time.time() - _esc["asked"] < 5:
+        _ask_x(look, None)
+        time.sleep(0.03)
+    _esc["watching"] = False
+
+
+def escape_pressed() -> bool:
+    """Has the user pressed Esc since the last time somebody asked?"""
+    _esc["asked"] = time.time()
+    if not _esc["watching"]:
+        _esc["watching"] = True
+        threading.Thread(target=_watch_escape, daemon=True).start()
+    was, _esc["pressed"] = _esc["pressed"], False
+    return was
+
+
+forget_escape = escape_pressed
