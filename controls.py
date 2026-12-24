@@ -37,7 +37,7 @@ def _state(angel) -> State:
 
 # ── A clean sentence ──────────────────────────────────────
 _START = re.compile(r"^(?:(?:hey|hi|ok(?:ay)?|so|well|and|now|then|um+|uh+|oh|yo|hmm+|please|pls|angel|daddy|quickly|just|kindly|also|(?:can|could|would|will) you(?: please)?|i (?:want|need) you to|i'd like you to|i would like you to|"
-                    r"(?:can|could) you tell me|(?:please )?tell me|do you know|let me know|i (?:want|need) to know|check|i wonder)(?:[\s,.!:-]+))(?=\S)", re.I)
+                    r"(?:can|could) you tell me|(?:please )?tell me|do you know|let me know|i (?:want|need) to know|check(?= (?:how|if|whether|what)\b)|i wonder)(?:[\s,.!:-]+))(?=\S)", re.I)
 _END = re.compile(r"[\s,]+(?:please|pls|for me|angel|daddy|thanks|thank you|quickly|right away|real quick|okay|ok|bro|yaar|na|jaldi)[\s.!?]*$", re.I)
 
 
@@ -49,7 +49,7 @@ def _clean(message: str) -> str:
             break
         text = new
     # "tell me what the weather is like", "if it will rain tomorrow", "how much battery I have left"
-    text = re.sub(r"^(what|how loud|how bright|how big|how full) (the|my) ((?:[\w'-]+ ){0,3}?[\w'-]+) is( like)?\b", lambda m: f"{'what is' if m[1].lower() == 'what' else m[1] + ' is'} {m[2]} {m[3]}{m[4] or ''}", text, flags=re.I)
+    text = re.sub(r"^(what|how loud|how bright|how big|how large|how full|how slow) (the|my) ((?:[\w'-]+ ){0,3}?[\w'-]+) is( like)?\b", lambda m: f"{'what is' if m[1].lower() == 'what' else m[1] + ' is'} {m[2]} {m[3]}{m[4] or ''}", text, flags=re.I)
     text = re.sub(r"^(?:if|whether) (it|there|my \w+|the \w+) (will|is|does)\b", r"\2 \1", text, flags=re.I)
     text = re.sub(r"^(how (?:much|many|long) .*?)\bi (have|do)\b", r"\1do i \2", text, flags=re.I) if not re.search(r"\b(?:do|can|should|will|did|have) i\b", text, re.I) else text
     return re.sub(r"^(what time) it is\b", r"\1 is it", text, flags=re.I)
@@ -192,6 +192,9 @@ def _power(t: str):
         return ("call off",)
     if _WHEN_OFF.fullmatch(t):
         return ("when off",)
+    t = re.sub(r"^(?:schedule|plan|set)(?: up)? (?:an? |the )?(shut ?down|restart|reboot)(?: of (?:my|the) (?:computer|pc|laptop|mac))? (?=in|at|for|after|tonight|tomorrow)(?:for (?=\d))?", lambda m: f"{m[1]} the computer ", t)
+    t = re.sub(rf"^(?:schedule|set) ({_PC}) to (shut ?down|restart|reboot|sleep|lock|turn off|go to sleep)\b", lambda m: f"put {m[1]} to sleep" if "sleep" in m[2] else f"{m[2]} {m[1]}", t)
+    t = re.sub(r"(?<=\w) (?:right now|now|immediately|at once)$", "", t) if t != "sleep now" else t
     now = what(t)
     if now:
         return "power", now, None
@@ -212,18 +215,18 @@ def _power(t: str):
 _MINE = rf"(?:{_PC}|(?:the|my) (?:hard ?(?:drive|disk)|ssd|disk|drive|disks|drives)|here|(?:drive )?([a-z])(?: drive|:)?|(?:the |my )?([a-z]) drive)"
 _HEALTH = tuple((name, re.compile(pattern)) for name, pattern in (
     ("battery", rf"(?:(?:what(?:'s| is)|how(?:'s| is)|show me|how (?:full|much|low|high) is) )?(?:the |my )?(?:(?:computer|laptop|pc|mac)(?:'s)? )?battery(?: (?:level|status|percentage|percent|life|charge|left|health|at|doing|like|now|right now))*|how much (?:battery|charge|power|juice)(?: life)?(?: (?:do (?:i|we) have|is|does (?:{_PC}) have|have i got|i have))?(?: (?:left|there|remaining))?|"
-                rf"what percent(?:age)? is (?:my|the) battery(?: at)?|how long (?:will|does|can) (?:my |the )?(?:laptop |computer )?battery (?:last|hold|be good for)|(?:is|am) (?:{_PC}|i|it|(?:my|the) battery) (?:charging|plugged in|charged|full|low|on battery)(?: (?:now|right now|yet))?|how much longer (?:will|does) (?:my |the )battery last"),
-    ("disk", rf"(?:how much|how many (?:gb|gigabytes)(?: of)?)(?: (?:free|empty|disk|storage|hard drive|drive|available))*(?: (?:space|storage|room))(?: (?:do (?:i|we) have|is|have i got|does (?:{_PC}) have|are))?(?: (?:left|free|available|there|remaining|empty|still))*(?: on {_MINE})?|(?:is|are) (?:my |the )(?:disks?|drives?|hard drives?|hard disks?|storage|ssd|c drive) (?:almost |nearly |getting )?full|"
+                rf"what percent(?:age)? is (?:my|the) battery(?: at)?|how long (?:will|does|can) (?:my |the )?(?:laptop |computer )?battery (?:last|hold|be good for)|(?:is|am) (?:{_PC}|i|it|(?:my|the) battery) (?:charging|plugged in|charged|full|low|on battery)(?: (?:now|right now|yet))?|how much longer (?:will|does) (?:my |the )battery last|how much time (?:is left|do i have)(?: left)? on (?:my |the )?battery|(?:what(?:'s| is) )?the battery (?:level|percentage|status|charge) (?:of|on) {_PC}"),
+    ("disk", rf"(?:how much|how many (?:gb|gigabytes)(?: of)?)(?: (?:free|empty|disk|storage|hard drive|drive|available))*(?: (?:space|storage|room))(?: (?:do (?:i|we) have|is|have i got|does (?:{_PC}) have|are))?(?: (?:left|free|available|there|remaining|empty|still))*(?: on {_MINE})?|do i have (?:enough|any|much) (?:free |disk )?(?:space|storage)(?: left)?|(?:the |my )?available (?:disk )?(?:space|storage)|(?:is|are) (?:my |the )(?:disks?|drives?|hard drives?|hard disks?|storage|ssd|c drive) (?:almost |nearly |getting )?full|"
              rf"how full (?:is|are) (?:my |the )(?:disks?|drives?|hard drives?|storage|ssd|c drive|{_PC})|(?:my |the )?(?:free|disk|storage) (?:disk )?(?:space|usage)(?: (?:left|on {_MINE}))?|(?:what(?:'s| is) )?(?:my |the )storage(?: (?:left|like|space|status))?"),
     ("memory", rf"how much (?:free )?(?:ram|memory)(?: (?:do (?:i|we) have|is(?: being)?|does (?:{_PC}) have|have i got|am i using|is (?:{_PC}) using))?(?: (?:left|free|available|used|in use|there))*(?: (?:on|in) (?:{_PC}))?|(?:what(?:'s| is) )?(?:my |the )?(?:ram|memory) (?:usage|use)|(?:is|how full is) (?:my |the )?(?:ram|memory)(?: full)?"),
     ("busy", rf"(?:why is|why's) (?:{_PC}|everything|windows|it all) (?:(?:being|running|getting|going) )?(?:so |this |very |really |such |that )?(?:slow(?:ly)?|laggy|lagging|sluggish|hot|loud|noisy)(?: (?:today|now|right now|lately|again))?|(?:{_PC}) (?:is|'s|runs|feels|has been|has become) (?:being |running |so |very |really |super |too |getting |a bit |extremely )*(?:slow|laggy|lagging|sluggish)(?: (?:today|now|right now|lately|again))?|"
-             rf"what(?:'s| is) (?:slowing (?:down )?(?:{_PC})(?: down)?|making (?:{_PC}) (?:so )?(?:slow|laggy)|using (?:up )?(?:so much |all |all of |the most |most of )?(?:my |the )?(?:cpu|ram|memory|processor))|(?:which|what) (?:program|app|apps|programs|application|process)(?:s|es)? (?:is |are )?(?:uses?|using|takes?|taking|eats?|eating)(?: up)? (?:the most|most of|all|so much|the least)(?: of)?(?: my| the)? ?(?:cpu|ram|memory|processor|power|battery)?|(?:what(?:'s| is) )?(?:my |the )?(?:cpu|processor) (?:usage|load|use)|how busy is (?:my |the )?(?:cpu|processor|{_PC})"),
+             rf"what(?:'s| is) (?:slowing (?:down )?(?:{_PC})(?: down)?|making (?:{_PC}) (?:so )?(?:slow|laggy)|(?:using|taking|eating) (?:up )?(?:so much |all |all of |the most |most of )?(?:my |the )?(?:cpu|ram|memory|processor))|(?:which|what) (?:program|app|apps|programs|application|process)(?:s|es)? (?:is |are )?(?:uses?|using|takes?|taking|eats?|eating)(?: up)? (?:the most|most of|all|so much|the least)(?: of)?(?: my| the)? ?(?:cpu|ram|memory|processor|power|battery)?|(?:what(?:'s| is) )?(?:my |the )?(?:cpu|processor) (?:usage|load|use)|how busy is (?:my |the )?(?:cpu|processor|{_PC})"),
     ("close biggest", r"(?:close|quit|end|kill|stop) (?:the |that )?(?:program|app|application|one|thing|process)(?: that(?:'s| is)?| which(?: is)?)? ?(?:using|uses|taking|takes|eating|eats|with|slowing)(?: up)? ?(?:the most|most|all|so much|the)(?: of)?(?: my| the)? ?(?:ram|memory|cpu|processor)|close the (?:biggest|heaviest|hungriest) (?:program|app)"),
     ("uptime", rf"(?:what(?:'s| is) (?:my |the )?)?(?:system |computer )?uptime|how long (?:has|have|is) (?:{_PC}) (?:been )?(?:on|running|up|awake|turned on)(?: for)?|when (?:did i (?:last )?(?:start|restart|turn on|switch on|boot|reboot)|was) (?:{_PC})(?: (?:last )?(?:started|restarted|turned on|on|up))?(?: last)?"),
     ("address", r"(?:what(?:'s| is) )?(?:my |the |this computer's )?(?:local |private |internal )?ip(?: address)?(?: (?:of|on) (?:my|this|the) (?:computer|pc|laptop|mac))?|what ip (?:address )?do i have"),
     ("public address", r"(?:what(?:'s| is) )?(?:my |the )?(?:public|external|outside|internet) ip(?: address)?"),
-    ("wifi", r"(?:what(?:'s| is) )(?:the |my )?(?:name of (?:my|the|this) )?(?:wi-?fi|wireless|network|wlan)(?: network)?(?:'s)?(?: (?:name|called|ssid))?|(?:which|what) (?:wi-?fi|network|wireless network)(?: network)? (?:am i|are we|is this|is my (?:computer|pc|laptop)|is it)(?: (?:on|using|connected to|in))?|am i (?:on|connected to|using) (?:the )?wi-?fi|(?:is|what is) (?:my |the )?wi-?fi (?:connected|on)(?: to)?"),
-    ("internet", r"(?:is|are) (?:the |my |our )?(?:internet|wi-?fi|connection|internet connection|network|web) (?:connection )?(?:working|on|up|down|okay|ok|back|alive|dead|there|back up|slow|connected)(?: (?:again|now|right now|or not))?|am i (?:online|offline|connected(?: to the internet)?)|(?:do i|do we) have (?:an? )?(?:internet|connection|internet connection)|(?:test |is there )?(?:my |the |any )?(?:internet|connection|internet connection)(?: (?:check|status|test))|"
+    ("wifi", r"(?:the |my )?wi-?fi(?: network)?(?:'s)? name|(?:the )?name of (?:my|the|this) (?:wi-?fi|network|wireless network)|(?:what(?:'s| is) )(?:the |my )?(?:name of (?:my|the|this) )?(?:wi-?fi|wireless|network|wlan)(?: network)?(?:'s)?(?: (?:name|called|ssid))?|(?:which|what) (?:wi-?fi|network|wireless network)(?: network)? (?:am i|are we|is this|is my (?:computer|pc|laptop)|is it)(?: (?:on|using|connected to|in))?|am i (?:on|connected to|using) (?:the )?wi-?fi|(?:is|what is) (?:my |the )?wi-?fi (?:connected|on)(?: to)?"),
+    ("internet", rf"(?:is|are) (?:the |my |our )?(?:internet|wi-?fi|connection|internet connection|network|web) (?:connection )?(?:working|on|up|down|okay|ok|back|alive|dead|there|back up|slow|connected)(?: (?:again|now|right now|or not))?|is {_PC} (?:online|connected to the internet)|(?:my |the )internet connection|am i (?:online|offline|connected(?: to the internet)?)|(?:do i|do we) have (?:an? )?(?:internet|connection|internet connection)|(?:test |is there )?(?:my |the |any )?(?:internet|connection|internet connection)(?: (?:check|status|test))|"
                  r"is there (?:any )?(?:internet|connection)|test (?:my |the )?(?:internet|connection|internet connection)"),
     ("system", rf"(?:what|which) (?:version of )?(?:windows|mac ?os|linux|ubuntu|operating system|os|system)(?: version)?(?: (?:do i have|is this|am i (?:on|using|running)|is (?:{_PC}) (?:running|on|using)|is (?:it|installed)|does (?:{_PC}) (?:have|run|use)))|(?:what(?:'s| is) )?(?:my |the )(?:windows|mac ?os|os|system|operating system) version|(?:am i on|is this|do i have) windows (?:10|11|ten|eleven)(?: or (?:windows )?(?:10|11|ten|eleven))?|what(?:'s| is) my (?:os|operating system)|(?:windows|mac ?os) version"),
     ("all", rf"how(?:'s| is) (?:{_PC})(?: (?:doing|feeling|today|right now|running))*|(?:{_PC}|system) (?:status|health|check|check ?up)|(?:run a |do a )?(?:health check|check ?up)(?: (?:on|of|for) (?:{_PC}))?|is (?:{_PC}) (?:okay|ok|healthy|fine|doing (?:okay|fine|well))"),
@@ -252,9 +255,10 @@ _BIN = r"(?:(?:the|my) )?(?:recycl(?:e|ing) ?bin|trash(?: ?can| bin)?|bin|waste 
 
 
 def _folder(t: str):
-    m = re.fullmatch(rf"(?:open|show me|show|go to|open up) (?:(?:the|my) )?{_KNOWN} folder|open (?:the )?folder (?:called |named )?{_KNOWN}", t)
+    m = re.fullmatch(rf"(?:open|show me|show|go to|open up) (?:(?:the|my) )?{_KNOWN} folder|open (?:the )?folder (?:called |named )?{_KNOWN}|open (?:my |the )?(documents|downloads)", t)
     if m:
-        return "folder", files._PLACES.get(m[1] or m[2], (m[1] or m[2]))
+        name = m[1] or m[2] or m[3]
+        return "folder", files._PLACES.get(name, name)
     m = re.fullmatch(rf"(?:how (?:big|large|full) is|how much (?:space|storage|room) (?:does|is)|what(?:'s| is) the size of|size of) (?:(?:the|my) )?(?:folder (?:called |named )?)?(.+?)(?: folder)?(?: (?:take(?: up)?|use|using|taking(?: up)?|need|have|has))?", t)
     if m:
         name = m[1]
@@ -289,6 +293,8 @@ def parse(message: str):
     asked = clock.parse(low)
     if asked:
         return "clock", *asked
+    if re.fullmatch(r"(?:what(?:'s| is|'re| are) )?(?:the )?(?:current )?(?:time and (?:the )?date|date and (?:the )?time)(?: today| now| right now)?", low):
+        return "both", [("clock", "now", ""), ("clock", "date")]
     m = _CITY.fullmatch(raw)
     if m and (not low.startswith("use ") or low.endswith("weather")) and not re.match(r"(?:an?|the|my|so|very|really|not|too|another|called|near|far|full|on|in|at|his|her|their|our|that|this|this|where|what) |(?:beautiful|big|small|great|nice|cold|hot|old|new|amazing|awesome|boring|safe|"
                                                                                     r"dangerous|dirty|clean|huge|tiny|ugly|pretty|cool|lovely|crowded|busy|noisy|quiet|rich|poor|famous|bad|good|here|there|burning|sleeping|flooded|growing|dead|ok|okay|fine)\b", m[1], re.I):
@@ -303,6 +309,10 @@ def parse(message: str):
     want = files.parse(raw)
     if want:
         return "find", want
+    asked = re.sub(r"^(?:show(?: me)?|give me|get(?: me)?|display|check|look up|find out)(?: if| whether)? ", "", raw, flags=re.I)
+    if asked != raw:                            # "show me the battery level", "check the time in Tokyo"
+        found = parse(asked)
+        return found if found and found[0] in ("health", "clock", "weather") and found[1] != "close biggest" else None
     return _both(raw)
 
 
@@ -480,7 +490,7 @@ def _power_do(angel, state, what, at):
     action = _ACTION[what]
     if at is None:
         if what != "lock":
-            careful = ". This desktop doesn't ask programs to save, so save your work first" if what in ("off", "restart", "log out") and not machine.asks_programs() else ""
+            careful = "? Please save your work first, because your programs can't ask you about it. Do it" if what in ("off", "restart", "log out") and not machine.asks_programs() else ""
             if not _sure(angel, action + careful):
                 return "[gesture:nod] Okay, I leave it on."
         if state.plan:

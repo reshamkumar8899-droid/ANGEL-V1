@@ -606,3 +606,28 @@ def test_the_engine_asks_controls_first(me):
 
 def test_settings_have_the_city():
     assert settings.row("PLACE").page == "you" and settings.row("DEGREES").default == "Auto"
+
+
+# ── More ways to say it (also how the brain writes orders from other languages) ──
+@pytest.mark.parametrize("said, kind", [
+    ("show the battery level", "health"), ("check the internet connection", "health"), ("show my IP address", "health"), ("what's my laptop's battery level", "health"), ("check how much disk space is left", "health"),
+    ("why is my computer running so slowly?", "health"), ("is my computer connected to the internet", "health"), ("schedule a shutdown in 30 minutes", "power"), ("shut down my computer now", "power"),
+    ("check how large the Downloads folder is", "size"), ("what's the sunset time in Karachi", "clock"), ("tell me the current time", "clock"), ("what's the time and date", "both"), ("show the weather forecast for tomorrow", "weather"),
+    ("set system volume to 40%", "volume"), ("lower the volume a little", "volume"), ("set the screen brightness to 80%", "brightness"), ("put the computer in sleep mode", "power"), ("open yesterday's photo", "find"),
+    ("show me today's screenshots", "find"), ("open the most recently downloaded file", "find"), ("find a file named budget", "find"), ("search my computer for budget", "find"), ("show me the pdfs in my downloads", "find")])
+def test_other_words_for_it(said, kind):
+    assert controls.parse(said)[0] == kind
+
+
+@pytest.mark.parametrize("said", ["get the milk", "check the oven", "show me the way", "find a video called sunrise", "find the file", "schedule a meeting in 30 minutes", "sleep now, my dear", "get me the news", "show me the door",
+                                  "check the program that uses the most memory in the review"])
+def test_other_words_that_are_not(said):
+    assert controls.parse(said) is None
+
+
+def test_another_order_ends_her_question(engine, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(engine, "_say_aside", lambda text: None)
+    engine._hands = types.SimpleNamespace(check=lambda: setattr(engine, "_newest", 2), playing=lambda: False)
+    engine._newest = 1
+    began = time.time()
+    assert engine._confirm("shut the computer down") is False and time.time() - began < 5

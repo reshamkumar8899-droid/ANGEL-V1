@@ -269,6 +269,11 @@ def _gesture(code, feels) -> str:
     return "[gesture:shake] " if code >= 95 else "[gesture:sad] " if 50 < code < 70 or 79 < code < 83 else "[gesture:excited] " if code > 70 or code < 2 and 15 < feels < 31 else "[gesture:nod] "
 
 
+def _a(number: int) -> str:
+    """'a 60', 'an 85'"""
+    return f"{'an' if number in (8, 11, 18) or 80 <= number < 90 else 'a'} {number}"
+
+
 def say(kind: str, when, place: dict, data: dict, fahrenheit=False, home=True) -> str:
     """One or two spoken sentences"""
     now, there = data["current"], clock.there(data["utc_offset_seconds"])
@@ -308,10 +313,10 @@ def say(kind: str, when, place: dict, data: dict, fahrenheit=False, home=True) -
             return f"[gesture:shake] No snow in {name} {called}. It gets {deg(s.low)} to {deg(s.high)}."
         peak = f", most likely around {_hour(s.rain_at)}" if len(s.rain_hours) < end - start - 1 else ""
         if s.rain >= 60:
-            return f"[gesture:sad] Yes, probably: there's a {s.rain}% chance of {wet} in {name} {called}{peak}." + ("" if wet == "snow" else " Take an umbrella!")
+            return f"[gesture:sad] Yes, probably: there's {_a(s.rain)}% chance of {wet} in {name} {called}{peak}." + ("" if wet == "snow" else " Take an umbrella!")
         if s.rain >= 30:
-            return f"[gesture:think] Maybe. There's a {s.rain}% chance of {wet} in {name} {called}{peak}." + ("" if wet == "snow" else " A small umbrella can't hurt.")
-        return f"[gesture:nod] No, it looks dry in {name} {called}" + (f", only a {s.rain}% chance of {wet}." if s.rain else ".")
+            return f"[gesture:think] Maybe. There's {_a(s.rain)}% chance of {wet} in {name} {called}{peak}." + ("" if wet == "snow" else " A small umbrella can't hurt.")
+        return f"[gesture:nod] No, it looks dry in {name} {called}" + (f", only {_a(s.rain)}% chance of {wet}." if s.rain else ".")
     if kind == "wear":
         return _wear(s, name, called, deg)
     if kind in ("wind", "windy"):
@@ -329,9 +334,9 @@ def say(kind: str, when, place: dict, data: dict, fahrenheit=False, home=True) -
     if is_now:
         text = f"{_gesture(code, feels)}It's {deg(now['temperature_2m'])} and {_now_words(code, now.get('is_day', 1))} in {name} right now{felt}."
         more = f"up to {deg(s.high)}" if hour < 14 and s.high - now["temperature_2m"] >= 2 else f"down to {deg(s.low)} tonight" if hour >= 14 and now["temperature_2m"] - s.low >= 3 else ""
-        chance = f"a {s.rain}% chance of {wet} around {_hour(s.rain_at)}" if s.rain >= 30 and not wet_now else ""
+        chance = f"{_a(s.rain)}% chance of {wet} around {_hour(s.rain_at)}" if s.rain >= 30 and not wet_now else ""
         return text + (f" It goes {more}{f', with {chance}' if chance else ''}." if more else f" There's {chance}." if chance else "")
-    chance = f", and a {s.rain}% chance of {wet}" if s.rain >= 30 else ""
+    chance = f", and {_a(s.rain)}% chance of {wet}" if s.rain >= 30 else ""
     return f"{_gesture(s.code, s.feels_high)}{called[0].upper() + called[1:]} in {name}: {_NOUNS.get(sky, sky)}, {deg(s.low)} to {deg(s.high)}{chance}."
 
 

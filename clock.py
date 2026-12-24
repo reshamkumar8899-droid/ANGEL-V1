@@ -173,7 +173,7 @@ def places(name: str) -> list:
 
 # ── The sentences ─────────────────────────────────────────
 _PLACE = r"([^\W\d_][^\d,?!]{1,40}?)"
-_NOW = re.compile(rf"(?:what(?:'s| is) the (?:current )?time|what time is it|what time(?:'s it| it is)|the time|(?:current|local) time|what(?:'s| is) the local time|have you got the time|do you have the time)(?: (?:right )?now)?(?: (?:in|at) {_PLACE})?(?: (?:right )?now)?")
+_NOW = re.compile(rf"(?:what(?:'s| is) the (?:current )?time|what time is it|what time(?:'s it| it is)|the (?:current |exact )?time|(?:current|local) time|what(?:'s| is) the local time|have you got the time|do you have the time)(?: (?:right )?now)?(?: (?:in|at) {_PLACE})?(?: (?:right )?now)?")
 _DATE = re.compile(r"(?:what(?:'s| is) )?(?:the |today's |the current |the exact )date(?: (?:is it )?(?:today|now|right now))?|what(?:'s| is) today|what (?:date|day|day of the week|day and date|weekday) (?:is it|is today|do we have)(?: (?:today|now))?|what(?:'s| is) the day(?: today)?|what day of the month is it")
 _PART = re.compile(r"(?:what|which) (month|year|week|week number|season) (?:is it|is this|are we in|do we have)(?: now| right now)?|what(?:'s| is) the (?:current )?(week number|year|month)")
 _OF = re.compile(r"(?:what|which) (?:day|date|weekday|day of the week)(?:'s| is| was| will)(?: it)?(?: be)?(?: on)? (.+?)(?: (?:fall|falls|be) on)?|(?:what|which) (?:day|weekday) (?:does|did|will) (.+?) (?:fall|be|land)(?: on)?|what(?:'s| is| was) the date(?: on| of)? (.+)|(?:when|what date) is (christmas(?: eve| day)?|halloween|new year'?s(?: eve| day)?|valentine'?s day)")
@@ -181,6 +181,7 @@ _UNTIL = re.compile(r"how (?:long|much time|many minutes|many hours|much longer)
 _APART = re.compile(rf"(?:what(?:'s| is) )?(?:the )?time (?:zone )?difference (?:between|with|to) {_PLACE}(?: (?:and|to) {_PLACE})?|how (?:many hours|far) (?:ahead|behind) is {_PLACE}")
 _SUN = re.compile(rf"(?:when(?:'s| is| will| does| do)?|what time(?:'s| is| does| will)?) (?:the )?(?:(sunset|sunrise)|sun (?:going to )?(set|rise|go(?:es)? down|come up|comes up|sets|rises)|(?:it )?(?:get|be) (dark|light))(?: be)?"
                   rf"(?: (?:on |in )?(today|tomorrow|{'|'.join(_WEEK)}))?(?: (?:in|at) {_PLACE})?(?: (?:on )?(today|tomorrow|{'|'.join(_WEEK)}))?")
+_SUNTIME = re.compile(rf"what(?:'s| is) (?:the |today's |tomorrow's )?(sunset|sunrise)(?: time)?(?: (?:for )?(today|tomorrow))?(?: (?:in|at) {_PLACE})?(?: (?:for )?(today|tomorrow))?|(sunset|sunrise)(?: time)?(?: (?:for )?(today|tomorrow))?(?: (?:in|at) {_PLACE})?")
 _HERE = re.compile(r"(?:here|my (?:city|town|area|country|place)|the (?:morning|evening|afternoon|world|game|movie|video|picture|story)|this .+|your .+|my .+|space|heaven|minecraft)")
 
 
@@ -211,6 +212,10 @@ def parse(low: str):
     if m and not (m[2] and _HERE.fullmatch(m[2]) and m[2] != "here"):
         a, b = m[1] or m[3], m[2] or ""
         return ("apart", b if a == "here" else a, "" if b == "here" or a == "here" else b) if a != b else None
+    m = _SUNTIME.fullmatch(low)
+    if m and (m[1] or "time" in low or m[6] or m[7]):
+        place = m[3] or m[7] or ""
+        return ("sun", "rise" if (m[1] or m[5]) == "sunrise" else "set", m[2] or m[4] or m[6] or ("tomorrow" if "tomorrow" in low else "today"), place) if not _HERE.fullmatch(place) else None
     m = _SUN.fullmatch(low)
     if m and not (m[5] and _HERE.fullmatch(m[5]) and m[5] != "here"):
         rise = m[1] == "sunrise" or (m[2] or "").startswith(("rise", "come")) or m[3] == "light"

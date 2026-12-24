@@ -105,7 +105,7 @@ def risky(path: str) -> bool:
 
 # ── Understanding the sentence ────────────────────────────
 _FIND = r"(?:find|look for|search for|locate|get|bring up|pull up|where(?:'s| is| are)|where (?:did|have) i (?:save|saved|put|store|stored|keep|kept|leave|left)|do i have)"
-_OPEN = r"(?:open(?: up)?|show|show me|view|let me see|launch)"
+_OPEN = r"(?:open(?: up)?|show(?: me)?|view|let me see|launch)"
 _LEAD = re.compile(rf"(?:({_FIND})(?: me)?|({_OPEN}))\s+", re.I)
 _NOT_HERE = re.compile(r"\b(?:on|in|from|at|to) (?:the |my |a )?(?:google(?: drive)?|youtube|internet|web|website|online|page|screen|spotify|whatsapp|discord|telegram|instagram|gmail|e-?mails?|inbox|chat|cloud|browser|chrome|edge|phone|iphone|mobile|"
                        r"tv|vs ?code|notepad|paint|word|excel|photoshop|vlc|editor|minecraft|game|gallery|this|settings|store|amazon|netflix)\b|\bonline\b|\btab\b|\bwindow\b", re.I)
@@ -115,7 +115,7 @@ _HERE = re.compile(r",? ?\b(?:on|in) (?:my|the|this) (?:computer|pc|laptop|mac|m
 _DID = r"(?:(?:that |which )?(?:i|we) (?:just )?(?:have )?(?:downloaded|saved|made|took|got|received|edited|created|wrote|changed|scanned|opened|used|worked on)|(?:downloaded|saved|made|taken|created|edited|changed|modified|scanned))"
 _WHEN = re.compile(rf"\b(?:(?:{_DID} )?(?:from |of |on )?(?:(today|yesterday|this morning|last night)|(?:the )?(this|last|past) (week|month|year|weekend)|(?:last |on |this )?({'|'.join(clock._WEEK)})|"
                    rf"((?:\d{{1,2}}(?:st|nd|rd|th)?(?: of)? (?:{clock._MONTH})|(?:{clock._MONTH}) \d{{1,2}}(?:st|nd|rd|th)?)(?:,? \d{{4}})?)|(?:in )?((?:{clock._MONTH})(?= \d{{4}}|\b)(?: \d{{4}})?|(?:19|20)\d\d))|{_DID}$)", re.I)
-_NEWEST = re.compile(r"\b(?:latest|newest|most recent|recent|last)\b", re.I)
+_NEWEST = re.compile(r"\b(?:latest|newest|most recent(?:ly)?|recent(?:ly)?|last)\b", re.I)
 _FILL = frozenset("the my a an that this those these of for about called named titled with in on its it name i we saved downloaded made took got has have is was which from and or to file files document documents please me some all just new "
                   "where what did put store".split())
 # "Find my ..." things that are no files
@@ -167,6 +167,7 @@ def parse(message: str):
     """A Want for "find the pdf about taxes" and the like, or None. message: a clean sentence in its own letters (names keep their capitals)."""
     text = re.sub(r"\s+", " ", message.strip(" .!?,"))
     text, then = re.subn(r",? and (?:then )?open (?:it|that)(?: for me| up)?$", "", text, flags=re.I)
+    text = re.sub(r"^search (?:in |through )?(?:my |the )?(?:computer|pc|laptop|mac|files|folders|documents|disk) for (?:the |a )?(?:file |document )?(?:called |named )?(.+)$", r"find the file called \1", text, flags=re.I)
     lead = _LEAD.match(text)
     if not lead:
         return None
@@ -175,6 +176,7 @@ def parse(message: str):
     if want.open and re.match(r"show", lead[0], re.I) and re.search(r"\bin (?:the|its|a) folder\b|\bfolder of\b", rest, re.I):
         return None
     rest, here = _HERE.subn("", rest)
+    rest = re.sub(rf"^((?:my|the|all) )?((?:today|yesterday|last (?:week|month|year|night)|this (?:week|month|year)|{'|'.join(clock._WEEK)}))'s (.+)$", r"\1\3 from \2", rest, flags=re.I)
     if re.search(r"\byoutube\b|\bgoogle\b", rest, re.I) or _NOT_HERE.search(_IN_FOLDER.sub("", rest)) and not _FILE.search(rest) or re.search(
             r"\b(?:who|how|why|out|if|whether|when|what|installed)\b|\b(?:and|then) (?:then )?(?:send|e?-?mail|open|copy|move|delete|print|share|upload|read|play|put|attach|rename|summari[sz]e|tell|show|edit|close|write|make|remind|text)\b", rest, re.I):
         return None
@@ -193,7 +195,7 @@ def parse(message: str):
         return want
     first = re.match(r"(my|the|that|those|these|an?|some|any|all(?: of)?(?: my| the)?|this|your|our)\b ?", rest, re.I)
     how = (first[1].lower() if first else "").split(" ")[-1]
-    if how in ("your", "this") or how in ("a", "an", "some", "any") and not (here or asks_have or want.folder):
+    if how in ("your", "this") or how in ("a", "an", "some", "any") and not (here or asks_have or want.folder or re.search(r"(?<!song )(?<!video )(?<!picture )(?<!movie )\b(?:called|named)\b", rest)):
         return None                             # "find a picture of a cat" is for the internet
     rest = rest[first.end():] if first else rest
     period = _WHEN.search(rest)
@@ -205,13 +207,16 @@ def parse(message: str):
         rest = (rest[:period.start()] + " " + rest[period.end():]).strip()
         if not span:                            # "the installer I downloaded": the newest one
             want.newest, want.folder = True, want.folder or ("downloads" if "download" in period[0].lower() else "")
+    got = re.search(r"\bdownloaded\b", rest, re.I)
     rest = re.sub(rf"\b{_DID}\b", " ", rest, flags=re.I)
     newest = _NEWEST.search(rest)
+    if newest and got:
+        want.folder = want.folder or "downloads"
     if newest and not re.search(r"\blast name\b", rest, re.I):
         want.newest, rest = True, (rest[:newest.start()] + " " + rest[newest.end():]).strip()
     kind = None
     for names, ends, one, many in KINDS:
-        m = next((m for m in names.finditer(rest.lower()) if re.match(r"\s*$|\s+(?:about|called|named|titled|of|for|on|with|from|where|to)\b", rest[m.end():], re.I)), None)
+        m = next((m for m in names.finditer(rest.lower()) if re.match(r"\s*$|\s+(?:about|called|named|titled|of|for|on|with|from|where|to)\b", rest[m.end():], re.I) or one == "file" and not rest[:m.start()].strip() and re.match(r"\s+[\w-]+(?:\s+[\w-]+)?$", rest[m.end():])), None)
         if m:
             kind, want.ends, want.one, want.many = m, ends, one, many
             rest = rest[:m.start()] + " " + rest[m.end():]
@@ -225,7 +230,7 @@ def parse(message: str):
     if len(want.words) > 6 or sum(map(len, want.words)) > 60:
         return None
     if kind or here:
-        if not want.words and not want.newest and want.since is None:
+        if not want.words and not want.newest and want.since is None and not (want.folder and want.one not in ("file", "download")):
             return None                         # "open the file": which one?
         if re.search(r" in | using ", f" {rest.lower()} "):
             return None                         # "open the picture in paint"

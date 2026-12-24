@@ -1987,6 +1987,8 @@ class AngelEngine:
             return
         self._last_seen = time.time()
         if is_stop(message) and controls.stopped(self):         # the shutdown she just warned of
+            if self._answer == "waiting":
+                self.stop_hands()
             return
         if is_stop(message) and (self._working or self._busy.locked() or self._speaking.is_set()):
             self._cancelled, self._stopped = True, self._newest
@@ -2116,7 +2118,7 @@ class AngelEngine:
 
     def _confirm(self, action: str) -> bool:
         """Ask before anything that sends, deletes, pays or can't be undone."""
-        question = self._local(f"Should I {action}, Daddy?")
+        newest, question = self._newest, self._local(f"Should I {action}, Daddy?")
         self.hands().check()
         self._answered.clear()                  # first: a very quick "yes" must not be wiped out
         self._asked_at = time.time()
@@ -2127,7 +2129,7 @@ class AngelEngine:
         self._say_aside(question)
         until = time.time() + 45
         try:
-            while not self._answered.wait(0.1) and time.time() < until:
+            while not self._answered.wait(0.1) and time.time() < until and (self._working or newest == self._newest):      # another order instead of an answer: a no
                 self.hands().check()            # Esc
             yes = self._answer == "yes"
         finally:
