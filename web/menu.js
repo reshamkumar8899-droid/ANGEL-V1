@@ -8,7 +8,6 @@ const ICONS = {
   sit: '<circle cx="9" cy="5" r="2"/><path d="M9 8.5V14h6v6M5 11v6h7M9 10.5l5 1"/>',
   stand: '<circle cx="12" cy="4.5" r="2"/><path d="M12 7.5v6.5M8 11l4-2.5 4 2.5M12 14l-2.5 6.5M12 14l2.5 6.5"/>',
   size: '<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>',
-  screen: '<rect x="3" y="5" width="18" height="12" rx="1.5"/><path d="M9 20.5h6M12 17v3.5M10 8.5l3 2.5-3 2.5"/>',
   settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   hide: '<path d="M4 4l16 16M10 6.3A9.5 9.5 0 0 1 12 6c5 0 8 4 9 6a14 14 0 0 1-2.6 3.5M6.5 8A14 14 0 0 0 3 12c1 2 4 6 9 6 1.5 0 2.8-.3 4-.9M10.2 10.3a2.5 2.5 0 0 0 3.5 3.5"/>',
   close: '<path d="M12 3.5v8M7 6.5a7.5 7.5 0 1 0 10 0"/>',
