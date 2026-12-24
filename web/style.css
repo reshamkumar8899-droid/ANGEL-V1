@@ -420,7 +420,8 @@ body::before {
   border:1px solid rgba(0,212,255,0.35); border-radius:20px; padding:5px 11px;
 }
 .wake-btn.off { color:var(--dim); border-color:rgba(255,255,255,0.18); background:none; }
-@media (max-width:640px) { .wake-btn { display:none; } }
+a.wake-btn { text-decoration:none; }
+@media (max-width:640px) { button.wake-btn { display:none; } }
 
 /* Before the desktop styles apply, nothing of these shows */
 .mate-bubble, .mate-menu, .mate-yesno, .mate-heard, .mate-doing, .mate-board, .mate-ear { display:none; }
@@ -458,9 +459,18 @@ body.overlay-mode .mate-bubble.open { display:block; }
 .mate-yesno button { flex:1; padding:7px 12px; border-radius:9px; border:1px solid #2b4a63; background:#14283c; }
 #mateYes { background:var(--accent); border-color:var(--accent); color:#06121d; font-weight:600; }
 body.overlay-mode .mate-menu.open { display:block; }
-.mate-menu { min-width:210px; padding:6px; border-radius:12px; }
-.mate-menu button { display:block; width:100%; padding:8px 12px; text-align:left; border:0; border-radius:8px; background:none; }
-.mate-menu button:hover, .mate-menu button:focus-visible { background:#1b3650; outline:none; }
+.mate-menu { width:232px; max-height:calc(100vh - 16px); overflow-y:auto; padding:5px; border-radius:12px; outline:none; scrollbar-width:thin; scrollbar-color:#2b4a63 transparent; }
+.mate-menu [role=group] + [role=group] { margin-top:5px; padding-top:5px; border-top:1px solid #1f3a52; }
+.menu-row { display:flex; align-items:center; gap:10px; width:100%; min-height:34px; padding:6px 10px; text-align:left; border:0; border-radius:8px; background:none; font-size:14px; }
+.menu-icon { flex:none; display:grid; color:#8fb6d3; } .menu-label { flex:1; white-space:nowrap; }
+.menu-state { padding:1px 8px; border-radius:9px; font-size:12px; font-weight:600; color:#a9c0d1; background:#1c3247; }
+.menu-row[aria-checked=true] .menu-state { color:#06251a; background:#5fe0a8; }
+.menu-choices { display:flex; gap:3px; } .mate-menu .menu-choices button { min-width:27px; height:25px; padding:0 6px; font-size:12px; font-weight:600; border:1px solid #2b4a63; border-radius:7px; background:none; }
+.mate-menu .menu-choices button[aria-checked=true] { background:#7c7bff; border-color:#7c7bff; color:#0b1020; }
+button.menu-row:hover, .mate-menu .menu-choices button:hover { background:#1b3650; }
+.mate-menu button:focus-visible, button.menu-row:focus { outline:2px solid var(--accent); outline-offset:-2px; background:#1b3650; }
+.mate-menu .menu-choices button[aria-checked=true]:is(:hover, :focus-visible) { background:#9a99ff; }
+body.overlay-mode { transition:opacity .3s; } body.overlay-mode.gone { opacity:0; }
 #mateFx { position:fixed; inset:0; pointer-events:none; z-index:50; }
 .mate-ring {
   position:absolute; width:14px; height:14px; margin:-7px; border-radius:50%;

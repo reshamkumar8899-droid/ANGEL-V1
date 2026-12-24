@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+const on = name => fn => ipcRenderer.on(name, (_e, ...what) => fn(...what));
 contextBridge.exposeInMainWorld('angelOverlay', {
   setIgnoreMouse: ignore => ipcRenderer.send('set-ignore-mouse', ignore),
   setWorking: on => ipcRenderer.send('working', on),
@@ -7,9 +8,10 @@ contextBridge.exposeInMainWorld('angelOverlay', {
   blur: () => ipcRenderer.send('blur-overlay'),
   setGame: on => ipcRenderer.send('game', on),
   close: () => ipcRenderer.send('close-overlay'),
+  hide: () => ipcRenderer.send('hide'),
+  openSettings: page => ipcRenderer.send('open-settings', page),
   place: () => ipcRenderer.invoke('place'),
-  onHint: fn => ipcRenderer.on('hint', () => fn()),
-  onPlace: fn => ipcRenderer.on('place', (_e, p) => fn(p)),
+  onHint: on('hint'), onPlace: on('place'), onHello: on('hello'), onLeave: on('leave'), onType: on('type'),
   shape: process.env.ANGEL_SHAPE === '1' && (parts => ipcRenderer.send('shape', parts)),
-  onCursor: fn => process.env.ANGEL_SHAPE === '1' ? addEventListener('mousemove', e => fn(e.clientX, e.clientY)) : ipcRenderer.on('cursor', (_e, x, y) => fn(x, y)),
+  onCursor: process.env.ANGEL_SHAPE === '1' ? fn => addEventListener('mousemove', e => fn(e.clientX, e.clientY)) : on('cursor'),
 });

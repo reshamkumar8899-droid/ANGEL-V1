@@ -108,6 +108,9 @@ function handleEvent(msg) {
     case 'wake_state':
       showWake(msg.on);
       break;
+    case 'history':         // her window was closed for a while: what was said before
+      if (document.querySelectorAll('#chatLog .message').length < 2) msg.messages.forEach(([role, text]) => addMessage(role === 'user' ? 'user' : 'assistant', formatText(text)));
+      break;
     case 'pong':
       break;
     default:

@@ -2537,16 +2537,18 @@ Date.now = () => now;
 global.setTimeout = fn => { timers.push(fn); return fn; };
 global.clearTimeout = fn => { if (timers.includes(fn)) timers.splice(timers.indexOf(fn), 1); };
 global.setInterval = () => 0;
+global.WebSocket = class {};
 require('fs').appendFileSync = () => {};
-Object.assign(page, { send: what => out.push(what), setWindowOpenHandler() {}, getURL: () => 'http://127.0.0.1:7771/?overlay=true' });
+Object.assign(page, { send: what => out.push(what), setWindowOpenHandler() {}, isDestroyed: () => false, getURL: () => 'http://127.0.0.1:7771/?overlay=true' });
 class BrowserWindow extends EventEmitter {
   constructor() { super(); win = this; this.webContents = page; this.focused = true; }
-  setIgnoreMouseEvents() {} setMenu() {} loadURL() {} isFocused() { return this.focused; } blur() { out.push('blur'); this.focused = false; }
+  setIgnoreMouseEvents() {} setMenu() {} setContentProtection() {} loadURL() {} isFocused() { return this.focused; } blur() { out.push('blur'); this.focused = false; }
 }
 const screen = Object.assign(new EventEmitter(), { getPrimaryDisplay: () => ({ workArea: {}, scaleFactor: 1 }) });
-Object.assign(app, { whenReady: () => ({ then: fn => fn() }), quit: () => out.push('quit'), exit: () => out.push('exit') });
+class Tray extends EventEmitter { isDestroyed() { return false; } setContextMenu() {} setToolTip() {} }
+Object.assign(app, { whenReady: () => ({ then: fn => fn() }), setPath() {}, getPath: () => '', setName() {}, setAppUserModelId() {}, quit: () => out.push('quit'), exit: () => out.push('exit') });
 const permissions = {};
-const electron = { app, BrowserWindow, screen, shell: {}, ipcMain: Object.assign(ipc, { handle() {} }),
+const electron = { app, BrowserWindow, screen, shell: {}, Tray, Menu: { buildFromTemplate: rows => rows, setApplicationMenu() {} }, nativeImage: { createFromPath: () => ({}) }, nativeTheme: {}, powerMonitor: new EventEmitter(), ipcMain: Object.assign(ipc, { handle() {} }),
   session: { defaultSession: { setPermissionRequestHandler: fn => { permissions.ask = fn; }, setPermissionCheckHandler: fn => { permissions.check = fn; } } },
   globalShortcut: { register: k => out.push('takes ' + k), unregister: k => out.push('leaves ' + k) } };
 const load = Module._load;
