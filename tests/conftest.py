@@ -5,6 +5,9 @@ import types
 
 import pytest
 
+for name, usual in (("CALL_ME", "Daddy"), ("CHATTY", "on"), ("SPEAK", "on"), ("LISTEN", "on"), ("SIZE", "Medium")):      # not what somebody chose on this computer
+    os.environ[name] = usual
+
 try:
     import hands  # noqa: F401
 except ImportError:

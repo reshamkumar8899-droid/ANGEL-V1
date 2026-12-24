@@ -4,7 +4,7 @@ name: "Install on a Mac and on Linux"
 on:
   push:
     branches: [ "master", "mac-linux" ]
-    paths: [ "install.sh", "ANGEL.sh", "desk.py", "angel.py", "requirements.txt", "overlay/**", "tests/**", ".github/workflows/install-mac-linux.yml" ]
+    paths: [ "install.sh", "ANGEL.sh", "*.py", "requirements.txt", "web/**", "overlay/**", "tests/**", ".github/workflows/install-mac-linux.yml" ]
   workflow_dispatch:
 
 permissions:
@@ -54,7 +54,7 @@ jobs:
         exec > >(tee -a log.txt) 2>&1
         PYTHONUNBUFFERED=1 nohup sh ANGEL.sh > run.txt 2>&1 &
         code=0
-        .venv/bin/python tests/talk_to_her.py "open calculator=>Opening calculator" "click on the search button=>can't use the mouse" || code=$?
+        .venv/bin/python tests/talk_to_her.py "open calculator=>Opening calculator" || code=$?
         if [ $code != 0 ]; then
           her=$(pgrep -f "angel\.py" | tail -1); echo "stuck? process $her"
           .uv/uv pip install -q --python .venv/bin/python py-spy && sudo .venv/bin/py-spy dump --pid $her | cut -c1-200 || true

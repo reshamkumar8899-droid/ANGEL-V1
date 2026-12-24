@@ -2316,7 +2316,7 @@ class AngelEngine:
         """Freefall's loop: look, let the AI write a few command lines, carry them out while they are written, look again.
         Like Skydive, the user can say something new in between, or take the mouse for a moment."""
         from itertools import islice
-        from hands import Changed, Moved, parse_line
+        from hands import Changed, Moved, on_a_page, parse_line
         hands, done, before, stuck, repeats = self.hands(), [], None, 0, 0
         view = None
         tried, in_box = set(), False        # lines carried out so far; is the keyboard in a text box she chose?
@@ -2377,7 +2377,7 @@ class AngelEngine:
                     if step["do"] == "wait":
                         time.sleep(1)
                         continue
-                    if step["do"] == "type" and not element and not in_box and not led and any(e.role == "text box" for e in items):
+                    if step["do"] == "type" and not element and not in_box and not led and any(e.role == "text box" for e in items) and not on_a_page():
                         boxes = ", ".join(f"#{i} {e.name}" for i, e in enumerate(items, 1) if e.role == "text box")
                         done.append(f'{line.strip()} -> not typed: say which text box, like type #N "text". Text boxes: {boxes[:300]}')
                         break
