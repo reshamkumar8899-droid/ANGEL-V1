@@ -105,9 +105,12 @@ def _known() -> dict:
             if name and entry.get("Type", "Application") == "Application":
                 what, file = (name, "TerminalEmulator" in entry.get("Categories", "")), os.path.basename(path)[:-8].lower()
                 hidden = entry.get("NoDisplay", "").lower() == "true"
+                exe = os.path.basename((entry.get("Exec", "").split() or [""])[0].strip('"')).lower()
                 for key in (entry.get("StartupWMClass", "").lower(), file, file.split("_")[-1], file.split(".")[-1]):
                     if key and (not hidden or key not in found):
                         found[key] = what
+                if not hidden and exe not in ("", "env", "sh", "bash", "python3", "flatpak", "snap"):
+                    found.setdefault(exe, what)
     return found
 
 
@@ -481,7 +484,7 @@ class _Thing:
         up = self.above
         while up and not up.role:
             up = up.above
-        return bool(up and self.name and (up.name, up.role) == (self.name, self.role) and self.role in ("button", "item"))
+        return bool(up and self.name == up.name and self.name and self.role in ("button", "item") and up.role in (self.role, "dropdown"))
 
 
 def _words(value) -> str:
@@ -502,6 +505,8 @@ def _role(kind, bits, above, web) -> str:
     """What she calls it, or '' when it is nothing to press or to type in"""
     role = _ROLES.get(kind, "")
     if kind == _MENU and not (above and above.kind in (_MENU, _MENU_BAR, _POPUP)):          # an open menu itself; only its name in the bar can be pressed
+        return ""
+    if role == "item" and above and above.role == "text box":                                 # a little picture in it
         return ""
     if web and role == "item" and not bits & (1 << _FOCUSABLE | 1 << _SELECTABLE):          # a line of a list on a page
         return ""
@@ -658,20 +663,36 @@ def _details(found, gtk4):
         said = _words(said)
         if _HIDDEN_TEXT.fullmatch(said):                    # only dots: a password box that doesn't say so
             t.kind, said = _PASSWORD, ""
-        t.state = said[:60]
+        t.state = said[:60] or (_chosen(t) if t.role == "dropdown" else "")
+        t.name = t.name or (t.state if t.role == "dropdown" else "")
+
+
+def _chosen(t) -> str:
+    """What a list to choose from says, when only the line in it knows that"""
+    lines = _many([(*t.node, _A, "GetChildren")])[0] or ()
+    if len(lines) == 1:                                     # the list is in a menu
+        lines = _many([(*tuple(lines[0]), _A, "GetChildren")])[0] or lines
+    got = _many([q for line in lines[:60] for q in ((*tuple(line), _A, "GetState"), _get(tuple(line), _A, "Name"))])
+    on = [(_bits(state), _words(_plain(name))) for state, name in zip(got[::2], got[1::2])]
+    return next((name for bit in (_SELECTED, _SHOWING) for bits, name in on if bits >> bit & 1 and name), "")[:60]
 
 
 def _useful(t) -> bool:
     return bool(t.role and t.rect and (t.is_(_SENSITIVE) or t.is_(_ENABLED)) and t.rect[2] - t.rect[0] >= 4 and t.rect[3] - t.rect[1] >= 4 and (t.name or t.role == "text box"))
 
 
+_silent = set()
+
+
 def _patiently(hwnd) -> list:
-    """The same as _see, but a page that has just begun to tell what is in it gets a moment."""
+    """The same as _see, but a program or a page that has just started to tell what is in it gets a moment."""
     found, empty = _see(hwnd)
     until = time.time() + 1.5
-    while empty and time.time() < until:
+    while (empty or not found and hwnd not in _silent) and time.time() < until:
         time.sleep(0.15)
         found, empty = _see(hwnd)
+    if not found:                                           # xterm and many games never tell: wait only once
+        _silent.add(hwnd)
     return found
 
 
@@ -798,7 +819,6 @@ _KEYS = {13: 0xFF0D, 27: 0xFF1B, 9: 0xFF09, 32: 0x20, 8: 0xFF08, 46: 0xFFFF, 45:
 _SIGNS = {187: "+=", 189: "-", 188: ",", 190: ".", 191: "/", 186: ";", 222: "'", 219: "[", 221: "]", 220: "\\", 192: "`"}
 _ON_A_US_KEYBOARD = {ch: start + i for start, row in ((10, "1234567890-="), (24, "qwertyuiop[]"), (38, "asdfghjkl;'`"), (51, "\\zxcvbnm,./")) for i, ch in enumerate(row)}
 _SHIFT, _ALTGR, _CAPS = 0xFFE1, 0xFE03, 2
-_LEVELS = ((), (_SHIFT,), (_ALTGR,), (_ALTGR, _SHIFT))      # the four things that can be on a key, and what to hold for them
 
 
 def _char(sym: int) -> str:
@@ -810,7 +830,7 @@ def _sym(ch: str) -> int:
 
 
 def _where(rows: dict, group: int) -> dict:
-    """{letter: (key, which of the four things on it)} for one layout. rows: {key: what is on it}, as X11 tells it."""
+    """{letter: (key, 0 to 3: +1 with Shift, +2 with AltGr)} for one layout. rows: {key: what is on it}, as X11 tells it."""
     found = {}
     for level, at in enumerate((2 * group, 2 * group + 1, 4 + 2 * group, 5 + 2 * group)):
         for code, syms in rows.items():
@@ -866,50 +886,46 @@ def _lock(d, group: int, caps: bool):
     d.sync()
 
 
-# Letters that aren't on this keyboard (Hindi, an emoji, é) are put on keys that nothing is on, for as long as she types.
-_typing = {"text": "", "at": 0, "letters": {}, "hold": {}, "before": None, "borrowed": set(), "until": 0.0}
+# Letters that aren't on this keyboard (Hindi, an emoji, é) are put on keys that nothing is on, two on each, for as long as she types.
+_typing = {"text": "", "at": 0, "letters": {}, "shift": 0, "altgr": 0, "before": None, "borrowed": set(), "until": 0.0}
 
 
-def _borrow(d, rows: dict, letters: dict, missing: list, taken=()) -> int:
-    """Put letters on empty keys: two on each, four when there are many. Returns how many found a place."""
-    free = [code for code, syms in rows.items() if not any(syms) or code in taken]
-    each = 4 if len(missing) > 2 * len(free) and _key_of(rows, _ALTGR) else 2
-    for n, code in enumerate(free):
-        four = missing[n * each:(n + 1) * each]
-        if not four:
-            break
-        a, b, c, e = ([_sym(ch) for ch in four] + [0] * 4)[:4]
-        d.change_keyboard_mapping(code, [[a, b, a, b, c, e, c, e] if each == 4 else [a, b, a, b]])
-        _typing["borrowed"].add(code)
-        letters.update({ch: (code, level) for level, ch in enumerate(four)})
-    d.sync()
-    return min(len(missing), each * len(free))
+def _places(rows: dict, borrowed, odd: list) -> tuple:
+    """(the letters to put somewhere now, the keys for them, must a slow program first finish reading?). odd: letters that aren't on this keyboard."""
+    empty = [code for code, syms in rows.items() if not any(syms)]
+    lent = {code: [ch for ch in map(_char, rows[code]) if ch] for code in borrowed if any(rows.get(code, ()))}
+    missing = [ch for ch in odd if not any(ch in on for on in lent.values())]
+    if len(missing) <= 2 * len(empty):
+        return missing, empty, False
+    odd = odd[:2 * (len(empty) + len(lent))]                # not enough room: letters that aren't needed soon have to go
+    keep = {code: on for code, on in lent.items() if set(on) <= set(odd)}
+    return [ch for ch in odd if not any(ch in on for on in keep.values())], empty + [code for code in lent if code not in keep], bool(lent)
 
 
-def _prepare(d, text: str, again=False):
+def _prepare(d, text: str):
     while d.pending_events():                               # news about the keyboard, for nobody
         d.next_event()
-    rows, (group, caps) = _rows(d), _state(d)
+    rows, (group, caps), borrowed = _rows(d), _state(d), _typing["borrowed"]
     _typing["before"] = _typing["before"] or (group, caps)
+    _typing.update(text=text, at=0, shift=_key_of(rows, _SHIFT), altgr=_key_of(rows, _ALTGR))
     wanted = [ch for ch in dict.fromkeys(text) if ch.isprintable() or ch in "\t\u200c\u200d\ufe0f"]
-    layouts = {g: _where(rows, g) for g in dict.fromkeys((min(group, 1), 0, 1))}
+    own = {code: syms for code, syms in rows.items() if code not in borrowed}
+    layouts = {g: {ch: at for ch, at in _where(own, g).items() if at[1] < 2 or _typing["altgr"]} for g in dict.fromkeys((min(group, 1), 0, 1))}
     best = max(layouts, key=lambda g: sum(ch in layouts[g] for ch in wanted))
-    letters = layouts[best]
-    if not _key_of(rows, _ALTGR):
-        letters = {ch: at for ch, at in letters.items() if at[1] < 2}
     if (best, False) != (group, caps):
         _lock(d, best, False)
-    missing = [ch for ch in wanted if ch not in letters]
-    # letters from the last time may go when there is no room. The programs must have read them by then
-    old = {code for code in _typing["borrowed"] if any(rows.get(code, ()))}
-    needed = {letters[ch][0] for ch in wanted if ch in letters}
+    missing, free, wait = _places(rows, borrowed, [ch for ch in wanted if ch not in layouts[best]])
+    if wait:
+        time.sleep(0.4)
+    for n, code in enumerate(free[:(len(missing) + 1) // 2]):
+        two = ([_sym(ch) for ch in missing[2 * n:2 * n + 2]] + [0])[:2]
+        rows[code] = two * 2                                # the same in both layouts
+        d.change_keyboard_mapping(code, [rows[code]])
+        borrowed.add(code)
     if missing:
-        tight = again or len(missing) > 2 * sum(not any(syms) for syms in rows.values())
-        if tight and old:
-            time.sleep(0.4)
-        _borrow(d, rows, letters, missing, old - needed if tight else ())
+        d.sync()
         time.sleep(0.15)
-    _typing.update(text=text, at=0, letters=letters, hold={sym: _key_of(rows, sym) for sym in (_SHIFT, _ALTGR)})
+    _typing["letters"] = {**_where({code: rows[code] for code in borrowed}, best), **layouts[best]}
 
 
 def ready_to_type(text):
@@ -923,12 +939,13 @@ def letter(ch):
     def push(d):
         from Xlib import X
         if ch not in _typing["letters"]:                    # there were too many for the empty keys: now the next ones
-            _prepare(d, _typing["text"][_typing["at"]:] if ch in _typing["text"][_typing["at"]:] else ch, again=True)
+            rest = _typing["text"][_typing["at"]:]
+            _prepare(d, rest[rest.index(ch):] if ch in rest else ch)
         _typing["at"] += 1
         if ch not in _typing["letters"]:
             return
         code, level = _typing["letters"][ch]
-        keys = [_typing["hold"][sym] for sym in _LEVELS[level]] + [code]
+        keys = [*([_typing["shift"]] if level & 1 else []), *([_typing["altgr"]] if level & 2 else []), code]
         for k in keys:
             d.xtest_fake_input(X.KeyPress, k)
         for k in reversed(keys):
