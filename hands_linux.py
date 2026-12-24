@@ -324,19 +324,22 @@ def arrange(hwnd, how: str):
 def is_folder(w) -> bool:
     if w.program not in ("nautilus", "dolphin", "thunar", "nemo", "caja", "pcmanfm", "pcmanfm-qt"):
         return False
-    return w.shell == "desktop" or any(o.number == w.hwnd and "DIALOG" not in o.kinds for o in _listed())
+    return w.shell == "desktop" or any(o.number == w.hwnd and ("DIALOG" not in o.kinds or re.search(r"\b(?:new folder|rename)\b", o.title, re.I)) for o in _listed())
 
 
 _late = {}
 
 
 def frozen(hwnd) -> bool:
-    """Does its program not answer? One that can't be asked counts as well."""
+    """Does its program not answer?"""
     w = _window(hwnd)
-    if not w or time.time() - _late.get(w.pid, 0) < 1.5:
-        return bool(w)
+    if not w:
+        return False
+    late = lambda: time.time() - _late.get(w.pid, 0) < 1.5  # noqa: E731
+    apps = [] if late() else [app[:2] for app in _programs() if app[2] == w.pid]
+    if late():
+        return True
     began = time.time()
-    apps = [app[:2] for app in _programs() if app[2] == w.pid]
     if not apps or _many([(*apps[0], _A, "GetRole")], 2)[0] is not None or time.time() - began < 1.9:
         return False
     _late[w.pid] = time.time()
@@ -435,11 +438,11 @@ def _plain(got):
     return got[1] if isinstance(got, tuple) and len(got) == 2 else None
 
 
-_running = {}               # the address of a program -> (pid, GTK 4 or not, is it Chrome or made with it)
+_running = {}               # the address of a program -> (pid, what it is made with: "gtk4", "gtk", "qt", "chromium" ...)
 
 
 def _programs() -> list:
-    """Who tells about its windows: [(address, path, pid, gtk4, chrome)]"""
+    """Who tells about its windows: [(address, path, pid, what it is made with)]"""
     apps = [tuple(a) for a in _many([(*_REGISTRY, _A, "GetChildren")])[0] or ()]
     new = [a for a in apps if a[0] not in _running]
     if new:
@@ -448,8 +451,10 @@ def _programs() -> list:
                                               _get(a, about, "ToolkitName"), _get(a, about, "Version"))], 1)
         for i, a in enumerate(new):
             pid, kit, version = got[3 * i], _plain(got[3 * i + 1]), _plain(got[3 * i + 2])
-            if pid and kit is not None:
-                _running[a[0]] = pid, str(kit).lower() == "gtk" and not str(version).startswith(("2.", "3.")), kit == "Chromium"
+            if pid and kit is None:                         # it is there, but doesn't say a word
+                _late[pid] = time.time()
+            elif pid:
+                _running[a[0]] = pid, "gtk4" if str(kit).lower() == "gtk" and not str(version).startswith(("2.", "3.")) else str(kit).lower()
     if len(_running) > 500:
         _running.clear()
     return [(*a, *_running[a[0]]) for a in apps if a[0] in _running]
@@ -468,8 +473,8 @@ _HIDDEN_TEXT = re.compile(r"[•●∙·*]+")
 class _Thing:
     """One thing in a window. menu: the number of the menu it is in, or 0"""
 
-    def __init__(self, node, kind, name, bits, rect, menu, above):
-        self.node, self.kind, self.name, self.bits, self.rect, self.menu, self.above = node, kind, name, bits, rect, menu, above
+    def __init__(self, node, kind, name, bits, rect, menu, above, kit):
+        self.node, self.kind, self.name, self.bits, self.rect, self.menu, self.above, self.kit = node, kind, name, bits, rect, menu, above, kit
         self.role, self.state, self.inside = "", "", []
 
     def is_(self, bit) -> bool:
@@ -508,7 +513,7 @@ def _role(kind, bits, above, web) -> str:
         return ""
     if role == "item" and above and above.role == "text box":                                 # a little picture in it
         return ""
-    if web and role == "item" and not bits & (1 << _FOCUSABLE | 1 << _SELECTABLE):          # a line of a list on a page
+    if (web or kind == 26) and role == "item" and not bits & (1 << _FOCUSABLE | 1 << _SELECTABLE):          # a line of a list on a page, a picture
         return ""
     if not role and bits >> _EDITABLE & 1 and not (above and above.is_(_EDITABLE)):         # a page to write in
         return "text box"
@@ -524,7 +529,7 @@ def _window(hwnd):
 
 
 def _tops(w) -> tuple:
-    """(what a window is in the words of its program, other windows of that program, gtk4, chrome)"""
+    """(what a window is in the words of its program, other windows of that program, what it is made with)"""
     known = _programs()
     apps = [a for a in known if a[2] == w.pid] or ([a for a in known if a[2] not in {o.pid for o in _listed()}] if w.title else [])
     found = []
@@ -539,13 +544,13 @@ def _tops(w) -> tuple:
         if app[2] != w.pid and not same:                    # a program in a box of its own: only the title tells
             continue
         points = 8 * same + 2 * (bits >> _ACTIVE & 1) + (bits >> _SHOWING & 1)
-        points += 4 * bool(box and not app[3] and min(max(abs(a - b) for a, b in zip(box, r)) for r in (w.rect, w.inner)) < 12)
+        points += 4 * bool(box and app[3] != "gtk4" and min(max(abs(a - b) for a, b in zip(box, r)) for r in (w.rect, w.inner)) < 12)
         if points > score:
             best, score = i, points
     if best is None:
-        return None, [], False, False
+        return None, [], ""
     top, app = found[best]
-    return top, [t for t, a in found if t != top and a[0] == app[0]], app[3], app[4]
+    return top, [t for t, a in found if t != top and a[0] == app[0]], app[3]
 
 
 def _see(hwnd, limit=6000) -> tuple:
@@ -557,7 +562,8 @@ def _see(hwnd, limit=6000) -> tuple:
     if "MENU" in w.kinds and any(n == hwnd for n, _ in menus):                              # a menu: its program tells about it as a part of a window
         front = in_front()
         w = next((o for o in sorted(_listed(), key=lambda o: o.number != front) if o.pid == w.pid and o.here), w)
-    top, others, gtk4, chrome = _tops(w)
+    top, others, kit = _tops(w)
+    gtk4, chrome = kit == "gtk4", kit == "chromium"
     if not top:
         return [], False
     if chrome:
@@ -586,10 +592,13 @@ def _see(hwnd, limit=6000) -> tuple:
                     menu, area = n, r
                     if gtk4:                                # it thinks its menus are somewhere in the window
                         base = r[0] - round(box[0] * scale), r[1] - round(box[1] * scale)
+            if box and not menu and not gtk4 and above and above.kind in (_MENU, _MENU_BAR, _POPUP):         # some only tell about the lines of a menu
+                x, y = (box[0] + box[2]) * scale / 2, (box[1] + box[3]) * scale / 2
+                menu, area = next(((n, r) for n, r in menus if r[0] <= x < r[2] and r[1] <= y < r[3]), (0, area))
             if area is None:                                # another window of this program
                 continue
             rect = box and tuple(round(v * scale) + base[j % 2] for j, v in enumerate(box))
-            thing = _Thing(node, kind, _words(_plain(name)), bits, rect, menu, above)
+            thing = _Thing(node, kind, _words(_plain(name)), bits, rect, menu, above, kit)
             thing.role = _role(kind, bits, above, chrome)
             if kind in _LABELS and thing.name:
                 owner = above
@@ -649,8 +658,9 @@ def _details(found, gtk4):
         about = got[3 * i + 2] or {}
         t.name = _words(_plain(got[3 * i + 1])) or _words(about.get("placeholder-text") or about.get("placeholder")) or ("Terminal" if t.kind == _TERMINAL else "")
         labels.update({i: tuple(to[0]) for what, to in got[3 * i] or () if what == 2 and to})      # 2: "that text there is my name"
-    for i, name in zip(labels, _many([_get(node, _A, "Name") for node in labels.values()])):
-        bare[i].name = _words(_plain(name)) or bare[i].name
+    got = _many([q for node in labels.values() for q in (_get(node, _A, "Name"), (*node, _T, "GetText", "ii", (0, 90)))])
+    for n, i in enumerate(labels):
+        bare[i].name = _words(_plain(got[2 * n])) or _words(got[2 * n + 1]) or bare[i].name
     for t in found:
         t.name = re.sub(r" [-–—] Memory usage [-–—] .*$", "", t.name)[:90]                  # Chrome adds that to its tabs
         if t.role in ("checkbox", "menu item") and (t.kind not in (35, _MENU) or t.is_(_CHECKED)):
@@ -699,7 +709,7 @@ def _patiently(hwnd) -> list:
 def things(hwnd, limit=400):
     """Things that can be clicked or typed into in a window, top to bottom."""
     found = _patiently(hwnd)
-    menu = hwnd if any(t.menu == hwnd for t in found) else 0
+    menu = 0 if any(w.number == hwnd for w in _listed()) else hwnd
     out = {(t.name, t.role, t.rect): Element(t.name, t.role, t.rect, t.password, t.state) for t in found if _useful(t) and t.menu == menu}
     return sorted(list(out.values())[:limit], key=lambda e: (e.rect[1] // 12, e.rect[0]))
 
@@ -731,7 +741,7 @@ def quiet_way(hwnd, element) -> tuple:
             return "", None
         call, way = (*t.node, _C, "GrabFocus"), "GrabFocus"
     else:
-        found = _press_way(t)
+        found = _press_way(t) if t.kit != "qt" or not t.menu else None      # Qt does it, but leaves its menu open
         if not found:
             return "", None
         call, way = (*found[0], _DO, "DoAction", "i", (found[1],)), "DoAction"
