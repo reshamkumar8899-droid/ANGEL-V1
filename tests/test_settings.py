@@ -37,7 +37,6 @@ def her(tmp_path, monkeypatch):
     monkeypatch.setattr(e, "_confirm", lambda question: e.sent.append(("asked", question)) or True)
     yield e
     e._reminders.cancel_all()
-    panel._watching.clear()
 
 
 def ask(her, **msg):

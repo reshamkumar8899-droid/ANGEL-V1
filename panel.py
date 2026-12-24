@@ -27,6 +27,7 @@ OLLAMA = "http://127.0.0.1:11434"
 class Journal:
     """The last jobs: when, what the user asked, the steps in plain words, how it ended. Kept in her memory file, and only while the user wants that."""
     MOST = 500
+    changed = staticmethod(lambda: None)        # called after every change: the settings window shows it at once
 
     def __init__(self, memory):
         self._memory, self._now, self._gate = memory, None, threading.Lock()
@@ -62,6 +63,7 @@ class Journal:
                 conn.execute("INSERT INTO jobs (at, asked, steps, result, state) VALUES (?, ?, ?, ?, ?)", (job["at"], job["asked"], json.dumps(job["steps"], ensure_ascii=False), self._short(soul.plain(result), 400), state))
                 conn.execute("DELETE FROM jobs WHERE id NOT IN (SELECT id FROM jobs ORDER BY id DESC LIMIT ?)", (self.MOST,))
                 conn.commit()
+            self.changed()
         except sqlite3.Error as e:              # a full disk must not end a job
             print(f"[Angel] Couldn't write down the job: {e}")
 
@@ -82,6 +84,7 @@ class Journal:
         with self._memory._lock:
             self._memory._conn.execute("DELETE FROM jobs WHERE ? IS NULL OR id = ?", (job, job))
             self._memory._conn.commit()
+        self.changed()
 
 
 # ── Her voice ─────────────────────────────────────────────
@@ -453,15 +456,15 @@ def ask_permission(engine, msg, tell):
 
 
 # ── What she remembers ────────────────────────────────────
-_watching = threading.Event()
+def _tell_changes(engine):
+    """From now on the windows hear about every change."""
+    engine._memory.changed = lambda: engine._emit("memory_changed", {})
+    engine._journal.changed = lambda: engine._emit("jobs_changed", {})
 
 
 def memory(engine, msg, tell):
-    m = engine._memory
-    if not _watching.is_set():                  # from now on the window hears about every change
-        _watching.set()
-        m.changed = lambda: engine._emit("memory_changed", {})
-    lists = {}
+    m, lists = engine._memory, {}
+    _tell_changes(engine)
     for i, name, text, done, at in m.kept("item"):
         lists.setdefault(name, []).append({"id": i, "text": text, "done": bool(done), "at": at})
     tell({"type": "memory", "facts": [{"id": i, "text": text, "at": at} for i, _, text, _, at in m.kept("fact")][::-1],
@@ -600,13 +603,13 @@ _saved = {"path": ""}
 
 # ── Activity, files and licences ──────────────────────────
 def jobs(engine, msg, tell):
+    _tell_changes(engine)
     tell({"type": "jobs", "list": engine._journal.list()})
 
 
 def forget_jobs(engine, msg, tell):
     if msg.get("all") is True or isinstance(msg.get("id"), int):
         engine._journal.drop(None if msg.get("all") is True else msg["id"])
-        engine._emit("jobs_changed", {})
 
 
 def show_file(engine, msg, tell):
