@@ -121,7 +121,7 @@ _FILL = frozenset("the my a an that this those these of for about called named t
 # "Find my ..." things that are no files
 _NO_FILE = re.compile(r"\b(?:phone|iphone|mobile|keys?|way|friends?|wallet|glasses|mouse|cursor|pointer|keyboard|love|soul|self|purpose|car|dog|cat|location|ip|address|airpods|headphones|earbuds|remote|watch|passion|voice|name|age|girlfriend|boyfriend|wife|"
                       r"husband|mom|mum|dad|brother|sister|family|house|home|school|teacher|order|package|parcel|bag|shoes|socks|charger|settings?|apps?|application|program|game|browser|email|e-mail|mail|messages?|inbox|camera|calendar|calculator|playlist|"
-                      r"account|profile|notifications?|homepage|youtube|spotify|heart|mind|eyes|mouth|door|window|tab|page|website|channel|button|icon|menu|terminal|console|recycle bin|trash|list|notes?|reminders?|routines?|bluetooth|wi-?fi|password|"
+                      r"account|profile|notifications?|homepage|youtube|spotify|heart|mind|eyes|mouth|door|window|tab|page|website|channel|button|icon|menu|terminal|console|recycle bin|trash|list|^notes?(?:$| (?:about|on|from))|reminders?|routines?|bluetooth|wi-?fi|password|"
                       r"passwords|tabs|windows|team|server|world|hand|hands|arms|book|computer|pc|laptop|screen|music|library|lost)\b", re.I)
 
 
@@ -257,8 +257,15 @@ def _stem(word: str) -> str:
     return word[:-3] + "y" if word.endswith("ies") and len(word) > 4 else word[:-2] if word.endswith("xes") else word[:-1] if word.endswith("s") and len(word) > 3 and not word.endswith("ss") else word
 
 
+_GAPS = str.maketrans("", "", " _-.,()[]'&+")
+
+
 def _score(words: list, name: str, strict=False) -> float:
     """How well a file name fits: 0 for not at all"""
+    if name.isascii():                          # most names have nothing in common with the wish: see that quickly
+        flat = name.lower().translate(_GAPS)
+        if sum(not any(w[:max(3, len(w) - 1)] in flat for w in choices) for choices in words) > (len(words) > 2 and not strict):
+            return 0
     parts, total, missed = plain(os.path.splitext(name)[0]).split(), 0.0, 0
     joined = "".join(parts)
     for choices in words:
@@ -360,7 +367,7 @@ def search(want: Want, limit=LIMIT) -> tuple:
             score = 5 if plain(entry.name) == exact else _score([[w] for w in exact.split()[:-1]], entry.name) if len(exact.split()) > 1 else 0
         elif words:
             score = _score(words, entry.name, not want.sure)
-            if not score and len(names) < 40_000:
+            if not score and len(names) < 20_000:
                 names[entry.path] = entry
         else:
             score = 1
