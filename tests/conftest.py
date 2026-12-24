@@ -5,6 +5,31 @@ import types
 
 import pytest
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import machine  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def pretend_machine(monkeypatch):
+    """No test changes the computer it runs on, looks into its files or asks the internet. A test that needs one of these puts its own in place."""
+    def never(name):
+        def refuse(*args, **more):
+            raise AssertionError(f"a test called machine.{name}{args}")
+        return refuse
+
+    def nothing(*args, **more):
+        raise OSError("not in a test")
+    for name in machine.CHANGES:
+        monkeypatch.setattr(machine, name, never(name))
+    for name in ("fetch", "volume", "brightness", "online"):
+        monkeypatch.setattr(machine, name, nothing)
+    monkeypatch.setattr(machine, "folders", dict)
+    monkeypatch.setattr(machine, "clouds", list)
+    monkeypatch.setattr(machine, "programs", lambda *a, **k: [])
+    monkeypatch.setattr(machine, "country", lambda: "")
+    monkeypatch.setattr(machine, "fahrenheit", lambda: False)
+
+
 try:
     import hands  # noqa: F401
 except ImportError:

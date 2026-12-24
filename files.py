@@ -175,8 +175,8 @@ def parse(message: str):
     if want.open and re.match(r"show", lead[0], re.I) and re.search(r"\bin (?:the|its|a) folder\b|\bfolder of\b", rest, re.I):
         return None
     rest, here = _HERE.subn("", rest)
-    if _NOT_HERE.search(_IN_FOLDER.sub("", rest)) and not _FILE.search(rest) or re.search(
-            r"\b(?:who|how|why|out|if|whether|when|what)\b|\b(?:and|then) (?:then )?(?:send|e?-?mail|open|copy|move|delete|print|share|upload|read|play|put|attach|rename|summari[sz]e|tell|show|edit|close|write|make|remind|text)\b", rest, re.I):
+    if re.search(r"\byoutube\b|\bgoogle\b", rest, re.I) or _NOT_HERE.search(_IN_FOLDER.sub("", rest)) and not _FILE.search(rest) or re.search(
+            r"\b(?:who|how|why|out|if|whether|when|what|installed)\b|\b(?:and|then) (?:then )?(?:send|e?-?mail|open|copy|move|delete|print|share|upload|read|play|put|attach|rename|summari[sz]e|tell|show|edit|close|write|make|remind|text)\b", rest, re.I):
         return None
     rest = re.sub(r"^(?:the |my |that |this )?(?:exact )?(?:file|document) (?=\S+\.\w{2,5}$)", "", rest, flags=re.I)
     rest = re.sub(r" ?\bdot (?=(?:pdf|docx?|xlsx?|pptx?|txt|jpe?g|png|mp[34]|zip|exe|py|csv|html?)\b)", ".", rest, flags=re.I)

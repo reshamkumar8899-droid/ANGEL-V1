@@ -33,6 +33,7 @@ load_dotenv(ENV_PATH)
 if os.name != "nt":
     import desk      # what Windows does there, on a Mac and on Linux
 import controls
+import hindi
 import herself
 import languages
 import looks
@@ -1985,9 +1986,11 @@ class AngelEngine:
             self.answer(yes_or_no(message))
             return
         self._last_seen = time.time()
+        if is_stop(message) and controls.stopped(self):         # the shutdown she just warned of
+            return
         if is_stop(message) and (self._working or self._busy.locked() or self._speaking.is_set()):
             self._cancelled, self._stopped = True, self._newest
-            if self._working:
+            if self._working or self._answer == "waiting":
                 self.stop_hands()
             else:
                 threading.Thread(target=self.hush, daemon=True).start()
@@ -2722,7 +2725,13 @@ class AngelEngine:
     def _in_english(self, message: str):
         """Her commands are English. For other languages the brain turns a request into English,
         or answers right away when it is only talk: then this returns None."""
-        if (languages.english(message) and not languages.HINGLISH.search(message)) or not self._client or (
+        order, tongue = hindi.order(message)                    # "awaaz kam karo": known at once, also without the brain
+        if order:
+            self._tongue = tongue or (self._tongue if self._tongue in ("Hindi", "Urdu") else "Hindi")
+            if self._luna_ready():
+                threading.Thread(target=self._learn_lines, args=(self._tongue,), daemon=True).start()
+            return order
+        if (languages.english(message) and not languages.HINGLISH.search(message)) or not self._client or controls.mine(message) or (
                 not languages.HINGLISH.search(message) and (parse_pc_command(message) or steps_in(message))):
             self._tongue = ""
             return message
@@ -2821,6 +2830,10 @@ class AngelEngine:
         wish = languages.wanted(message)
         if wish is not None:
             self._reply_local(message, self._listen_in(wish))
+            return
+        answer = controls.follow_up(self, message)          # "Lahore", after she asked for the city
+        if answer is not None:
+            self._reply_local(message, answer)
             return
         try:
             message = self._in_english(message)

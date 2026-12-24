@@ -198,6 +198,10 @@ def parse(low: str):
     found = m and day(next(filter(None, m.groups())))
     if found:
         return "day", found, bool(m[3] or m[4])
+    m = re.fullmatch(r"(?:how (?:many days|long|many more days)(?: (?:is it|are there|are left|left|do i have))? (?:un)?(?:til|till|to|before) )(.+?)", low)
+    found = m and m[1] not in ("today", "tomorrow", "yesterday") and day(m[1])
+    if found:
+        return "days", found, m[1]
     m = _UNTIL.fullmatch(low)
     if m:
         text = m[1]
@@ -257,6 +261,10 @@ def answer(asked: tuple) -> str:
         if -1 <= far <= 1:
             return f"{('Yesterday was', 'Today is', 'Tomorrow is')[far + 1]} {written(d)}."
         return f"{f'{d:%B} {d.day}' if machine.country() == 'US' else f'{d.day} {d:%B}'}{f' {d.year}' if d.year != t.year else ''} {'is' if far >= 0 else 'was'} a {d:%A}."
+    if kind == "days":
+        far, d = (asked[1] - t.date()).days, asked[1]
+        name = asked[2].title().replace("'S", "'s") if asked[2] in _FEASTS else f"{d:%A}" if asked[2] in _WEEK else written(d, year=d.year != t.year)
+        return "[gesture:excited] That's today!" if not far else f"One more sleep until {name}!" if far == 1 else f"{far} days until {name}, Daddy." if far > 0 else f"That was {-far} days ago."
     if kind == "until":
         return f"{lasting((asked[1] - t).total_seconds()).capitalize()} until {short(asked[1])}, Daddy."
     return ""

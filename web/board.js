@@ -52,6 +52,17 @@ function say(state) {
   box().dataset.state = state === 'Done' ? 'done' : state === 'Stopped' ? 'stopped' : 'busy';
 }
 function close() { box().classList.remove('open'); kind = ''; }
+/** Files to choose from: a click on one says its number. */
+function list(items) {
+  items.forEach((item, i) => {
+    const row = document.createElement('button'), name = document.createElement('b'), place = document.createElement('small');
+    row.className = 'board-found'; row.dataset.number = i + 1;
+    name.textContent = item.name; place.textContent = item.place;
+    name.dir = place.dir = 'auto';
+    row.append(name, place); body().append(row);
+  });
+  hideIn = 180;
+}
 
 let state = '';
 export function boardEvent(msg) {
@@ -61,6 +72,7 @@ export function boardEvent(msg) {
       body().replaceChildren();
       box().className = `mate-board open ${kind}`;
       $('boardTitle').textContent = msg.title || '';
+      if (kind === 'found') list(msg.items);
     }
     if (!kind || final) return;
     if (msg.text !== undefined) {
@@ -68,7 +80,7 @@ export function boardEvent(msg) {
       goal = msg.text;
     }
     state = msg.state;
-    if (state === 'Done' || state === 'Stopped') { final = state; hideIn = state === 'Done' ? (kind === 'code' ? 14 : 7) : 4; }
+    if (state === 'Done' || state === 'Stopped') { final = state; hideIn = kind === 'found' ? 0 : state === 'Done' ? (kind === 'code' ? 14 : 7) : 4; }
     if (state !== 'Done') say(state);
   }
   if (kind !== 'steps' || final) return;
@@ -105,8 +117,8 @@ export function boardFrame(dt, at) {
     shown = calm.matches ? goal.length : Math.min(goal.length, shown + dt * pace(goal.length - shown));
     const text = goal.slice(0, wordEnd(goal, Math.floor(shown)));
     if (text !== lines.join('\n')) { write(text); if (state === 'Writing') say(state); }
-  } else if (final) {
-    if (box().dataset.state === 'busy') { say(final); body().querySelector('.now')?.classList.remove('now'); }
+  } else if (final || kind === 'found') {
+    if (final && box().dataset.state === 'busy') { say(final); body().querySelector('.now')?.classList.remove('now'); }
     hideIn -= box().matches(':hover') ? 0 : dt;                    // reading it? then it stays
     if (hideIn < 0) return close();
   }
