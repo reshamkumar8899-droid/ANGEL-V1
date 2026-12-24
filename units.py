@@ -233,7 +233,8 @@ def parse(low: str):
     m = _HOW_MANY.fullmatch(text)
     if m and (m[2] or re.search(r"\b(?:an?|one|1|the) \S+$", low) or re.match(r"how many", text)):
         return "unit", float(m[2] or 1), m[3], m[1]
-    m = _PAY.fullmatch(text)
+    m = re.fullmatch(rf"how (?:many|much) ({_ANY_MONEY}) (?:is|are|do i get for|for|make) ((?:{_N} ?)?(?:{_ANY_MONEY})|[$€£₹] ?{_N})", text)
+    m = _PAY.fullmatch(f"{m[2]} in {m[1]}" if m else text)
     if m:
         return "money", float(m[2] or m[3] or 1), m[1] or m[4], m[5]
     m = _RATE.fullmatch(text)

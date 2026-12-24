@@ -16,6 +16,7 @@ import machine
 import units
 
 LIMIT = 1.5             # seconds for a search
+PATIENCE = 4.0          # when nothing was found in that time, she looks a little longer
 MOST = 6                # files shown to choose from
 
 _IMAGE = ".jpg .jpeg .png .heic .heif .gif .webp .bmp .tif .tiff .svg .raw .cr2 .nef .dng"
@@ -260,12 +261,24 @@ def _stem(word: str) -> str:
 _GAPS = str.maketrans("", "", " _-.,()[]'&+")
 
 
+def _far(words: list, name: str, strict=False) -> bool:
+    """Most names have nothing in common with the wish: this sees it quickly."""
+    if not name.isascii():
+        return False
+    flat, missed = name.lower().translate(_GAPS), 0
+    for choices in words:
+        for w in choices:
+            if w[:max(3, len(w) - 1)] in flat:
+                break
+        else:
+            missed += 1
+    return missed > (len(words) > 2 and not strict)
+
+
 def _score(words: list, name: str, strict=False) -> float:
     """How well a file name fits: 0 for not at all"""
-    if name.isascii():                          # most names have nothing in common with the wish: see that quickly
-        flat = name.lower().translate(_GAPS)
-        if sum(not any(w[:max(3, len(w) - 1)] in flat for w in choices) for choices in words) > (len(words) > 2 and not strict):
-            return 0
+    if _far(words, name, strict):
+        return 0
     parts, total, missed = plain(os.path.splitext(name)[0]).split(), 0.0, 0
     joined = "".join(parts)
     for choices in words:
@@ -307,7 +320,7 @@ def _roots(folder="") -> list:
 
 
 def walk(roots: list, limit: float):
-    """Everything in these folders, the ones near the top first: (entry, is it a folder?). Ends with None when the time was over. Folders that may not be read are listed in walk.closed."""
+    """Everything in these folders, the ones near the top first: (entry, is it a folder?). A None now and then when the time is over. Folders that may not be read are listed in walk.closed."""
     until, waiting, seen, n = time.monotonic() + limit, collections.deque(roots), set(), 0
     walk.closed = []
     while waiting:
@@ -321,8 +334,8 @@ def walk(roots: list, limit: float):
                 for entry in entries:
                     n += 1
                     if not n % 200 and time.monotonic() > until:
-                        yield None
-                        return
+                        yield None              # go on only when nobody minds
+                        until = time.monotonic() + 0.2
                     try:
                         inside = entry.is_dir(follow_symlinks=False)
                     except OSError:
@@ -348,13 +361,17 @@ walk.closed = []
 def search(want: Want, limit=LIMIT) -> tuple:
     """([Hit, ...] the best first, was the time too short for everything?)"""
     words, hits, inside, cut, names = _choices(want), [], [], False, {}
-    exact = plain(want.exact)
+    began, exact = time.monotonic(), plain(want.exact)
     shots = want.one == "screenshot"
     for found in walk(_roots(want.folder), limit):
         if found is None:
-            cut = True
-            break
+            if hits or inside or time.monotonic() - began > max(limit, PATIENCE):
+                cut = True
+                break
+            continue
         entry, is_folder = found
+        if len(names) >= 20_000 and words and _far(words, entry.name):
+            continue
         ending = os.path.splitext(entry.name)[1].lower()
         if is_folder and want.one == "file" and words and _score(words, entry.name, True):       # "find my homework" can be a folder
             with contextlib.suppress(OSError):

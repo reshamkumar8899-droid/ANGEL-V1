@@ -59,7 +59,7 @@ MINE = {
     "what time is it in Tokyo": ("clock", "now", "tokyo"), "when is sunset?": ("clock", "sun", "set", "today", ""), "how long until 6 pm?": ("clock", "until", at(23, 18), "6 pm"),
     "how many days until christmas": ("clock", "days", datetime.date(2026, 12, 25), "christmas"),
     "how much is 20 miles in km": ("count", "unit", 20, "miles", "km"), "350 F in celsius": ("count", "unit", 350, "f", "celsius"), "2 cups in ml": ("count", "unit", 2, "cups", "ml"),
-    "20 dollars in rupees": ("count", "money", 20, "dollars", "rupees"), "15% tip on 84": ("count", "tip", 15, 84),
+    "20 dollars in rupees": ("count", "money", 20, "dollars", "rupees"), "how many rupees are 100 euros": ("count", "money", 100, "euros", "rupees"), "15% tip on 84": ("count", "tip", 15, 84),
     "set the volume to 30 and the brightness to 50": ("both", [("volume", "to", 30), ("brightness", "to", 50)]), "volume 20 and lock my computer": ("both", [("volume", "to", 20), ("power", "lock", None)]),
 }
 
