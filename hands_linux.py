@@ -1,0 +1,759 @@
+"""Angel's hands on Linux: the windows, what is in them, and the mouse and keyboard.
+Windows, mouse and keys go through X11. Buttons and text boxes come from AT-SPI, the same information the screen reader Orca reads out.
+hands.py decides what she may do; hands_windows.py and hands_mac.py have the same functions.
+
+Every family of programs tells about itself a little differently. GTK 3, Qt and Chrome give places on the screen, GTK 4 only places inside its window."""
+import collections
+import contextlib
+import functools
+import glob
+import os
+import re
+import threading
+import time
+
+import desk
+from desk import _ask_x, _value
+from screen import TERMINALS, Element, Window, program_name, secret
+
+SYSTEM = "Your computer"
+_own = set()                    # Angel's own programs. Her window lies over all others, but clicks go through it
+
+
+def trouble() -> str:
+    """Why she can't use the mouse yet, in words for the user, or ''."""
+    try:
+        import jeepney  # noqa: F401
+        import Xlib  # noqa: F401
+    except ImportError:
+        return "A small part of my hands is missing on this computer, Daddy. Run my installer once more, then ask me again."
+    if not _ask_x(lambda d: d.query_extension("XTEST").major_opcode, 0):
+        return "I can't reach the mouse and the keyboard of this computer, Daddy. Sign out, sign in again, and then ask me once more."
+    try:
+        with _line():
+            return ""
+    except OSError:
+        return "Your computer doesn't tell me what is in its windows yet, Daddy. Install the package at-spi2-core, sign out and in again, and then ask me once more."
+
+
+# ── Windows ───────────────────────────────────────────────
+_Win = collections.namedtuple("_Win", "number pid app title rect inner kinds states here")      # inner: without the frame around it
+_NOT_WINDOWS = {"DOCK", "SPLASH", "NOTIFICATION", "TOOLTIP"}
+_PARTS = {"krunner", "ulauncher", "rofi", "albert", "synapse", "kupfer", "xfce4-appfinder", "lxqt-runner", "plasmashell", "gnome-shell", "cinnamon", "budgie-panel",
+          "xfce4-panel", "mate-panel", "lxqt-panel", "wrapper-2.0"}        # menus of the system, where programs are started
+_pids = {}
+
+
+def _text(d, w, name) -> str:
+    return bytes(_value(d, w, name)).decode("utf-8", "replace")
+
+
+def _pid(d, w) -> int:
+    """The program a window belongs to. What the window says about it is wrong for a program in a box of its own (Flatpak), so the screen itself is asked."""
+    said = (_value(d, w, "_NET_WM_PID") or [0])[0]
+    if (w.id, said) not in _pids:
+        real = 0
+        with contextlib.suppress(Exception):
+            ids = d.res_query_client_ids([{"client": w.id, "mask": 2}]).ids
+            real = next((i.value[0] for i in ids if i.spec.mask & 2 and i.value), 0)
+        if len(_pids) > 2000:
+            _pids.clear()
+        _pids[w.id, said] = real or said
+    return _pids[w.id, said]
+
+
+def _all(d) -> list:
+    """Every window that has a place in the list of windows, the front one first."""
+    from Xlib import error
+    root, found = d.screen().root, []
+    now = (_value(d, root, "_NET_CURRENT_DESKTOP") or [None])[0]
+    names = lambda w, prop, start: {n[start:] for n in map(_atom(d), _value(d, w, prop))}  # noqa: E731
+    for number in reversed(_value(d, root, "_NET_CLIENT_LIST_STACKING") or _value(d, root, "_NET_CLIENT_LIST")):
+        try:
+            w = d.create_resource_object("window", number)
+            size, at = w.get_geometry(), root.translate_coords(w, 0, 0)
+            left, right, top, bottom = (_value(d, w, "_NET_FRAME_EXTENTS") + [0] * 4)[:4]
+            sl, sr, st, sb = (_value(d, w, "_GTK_FRAME_EXTENTS") + [0] * 4)[:4]             # the shadow that GTK draws itself
+            inner = (at.x + sl, at.y + st, at.x + size.width - sr, at.y + size.height - sb)
+            on = (_value(d, w, "_NET_WM_DESKTOP") or [None])[0]
+            states = names(w, "_NET_WM_STATE", 14)
+            found.append(_Win(number, _pid(d, w), _text(d, w, "WM_CLASS").strip("\0").split("\0")[-1], _text(d, w, "_NET_WM_NAME") or _text(d, w, "WM_NAME"),
+                              (inner[0] - left, inner[1] - top, inner[2] + right, inner[3] + bottom), inner, names(w, "_NET_WM_WINDOW_TYPE", 20), states,
+                              "HIDDEN" not in states and (None in (on, now) or on in (now, 0xFFFFFFFF))))
+        except (error.XError, AttributeError):                                              # it closed meanwhile
+            continue
+    return found
+
+
+def _atom(d):
+    return _atoms.setdefault("name", functools.lru_cache(None)(d.get_atom_name))
+
+
+_atoms = {}
+
+
+def _listed() -> list:
+    return _ask_x(_all, [])
+
+
+@functools.lru_cache(None)
+def _known() -> dict:
+    """What people call the programs: {'org.gnome.nautilus': ('Files', is it a terminal)}"""
+    found = {}
+    for folder in desk.app_folders():
+        for path in glob.glob(os.path.join(folder, "**", "*.desktop"), recursive=True):
+            entry = desk._desktop_file(path)
+            name = entry.get("Name", "").strip()
+            if name and entry.get("Type", "Application") == "Application":
+                what, file = (name, "TerminalEmulator" in entry.get("Categories", "")), os.path.basename(path)[:-8].lower()
+                hidden = entry.get("NoDisplay", "").lower() == "true"
+                for key in (entry.get("StartupWMClass", "").lower(), file, file.split("_")[-1], file.split(".")[-1]):
+                    if key and (not hidden or key not in found):
+                        found[key] = what
+    return found
+
+
+def _app(name: str) -> str:
+    """What the rules in hands.py call a program: 'nautilus' for org.gnome.Nautilus"""
+    low = name.lower().removesuffix("-ce")                  # the free PyCharm and IntelliJ
+    if _known().get(low, ("", False))[1] and program_name(low) not in TERMINALS:
+        return "terminal"
+    return low if program_name(low) != low or not re.match(r"(?:org|com|io|net|de|dev|app|page|me)\.", low) else low.split(".")[-1]
+
+
+def _friendly(name: str) -> str:
+    """'Files' for org.gnome.Nautilus"""
+    low = name.lower()
+    return _known().get(low, ("",))[0] or _known().get(low.split(".")[-1], ("",))[0] or re.sub(r"[-_.]+", " ", name).strip().title()
+
+
+def _title(title: str, program: str, app="") -> str:
+    """'Downloads - Files': with the name of the program at the end, like on Windows"""
+    title = re.sub(r"\s+", " ", re.sub("[\u200b-\u200f\u202a-\u202e]", "", title)).strip()
+    if not title or not program:
+        return title or program
+    parts = [p.lower() for p in re.split(r"\s[-–—|]\s", title)]
+    last = parts[-1]
+    if last == program.lower() or program.lower() in last or len(parts) > 1 and (last in program.lower() or last in (app, app.split("-")[0])):
+        return title
+    return f"{title} - {program}"
+
+
+def _normal(w) -> bool:
+    return not w.kinds & {*_NOT_WINDOWS, "DESKTOP"} and w.app.lower() not in _PARTS
+
+
+def windows(skip_pids=(), small=False) -> list:
+    """Visible windows, front to back, without the desktop, the panels and Angel herself. With small: only the minimized ones and those on another workspace."""
+    _own.update(skip_pids)
+    found = []
+    for w in _listed():
+        if w.pid in skip_pids or not _normal(w) or w.here == small or w.rect[2] - w.rect[0] < 60 or w.rect[3] - w.rect[1] < 40:
+            continue
+        app = _app(w.app)
+        found.append(Window(w.number, _title(w.title, _friendly(w.app), app), w.pid, (0, 0, 0, 0) if small else w.rect, app=app))
+    return found
+
+
+def _desktop() -> Window:
+    """The desktop: a window of its own on some systems, on others only the empty space behind the windows"""
+    for w in _listed():
+        if "DESKTOP" in w.kinds:
+            return Window(w.number, "Desktop", w.pid, w.rect, "desktop", _app(w.app) or "desktop")
+    number, size = _ask_x(lambda d: (d.screen().root.id, (0, 0, d.screen().width_in_pixels, d.screen().height_in_pixels)), (0, (0, 0, 0, 0)))
+    return Window(number, "Desktop", 0, size, "desktop", "desktop")
+
+
+def in_front():
+    """The number of the window that has the keyboard, or 0."""
+    def ask(d):
+        n = (_value(d, d.screen().root, "_NET_ACTIVE_WINDOW") or [0])[0]
+        return n, n and _pid(d, d.create_resource_object("window", n))
+    number, pid = _ask_x(ask, (0, 0))
+    if number and pid not in _own:
+        return number
+    return number if any(w.here and _normal(w) and w.pid not in _own for w in _listed()) else _desktop().hwnd
+
+
+def shell_window(hwnd):
+    """The desktop, or the menu that starts programs; None when this is an ordinary window."""
+    if not hwnd:
+        return None
+    desktop = _desktop()
+    if hwnd == desktop.hwnd:
+        return desktop
+    w = next((w for w in _listed() if w.number == hwnd and w.app.lower() in _PARTS), None)
+    return Window(hwnd, _title(w.title, _friendly(w.app)), w.pid, w.rect, "menu", _app(w.app)) if w else None
+
+
+def _tell(d, number, what: str, *data):
+    """Ask the window manager to do something with a window."""
+    from Xlib import X
+    from Xlib.protocol import event
+    root = d.screen().root
+    w = d.create_resource_object("window", number)
+    root.send_event(event.ClientMessage(window=w, client_type=d.intern_atom(what), data=(32, (list(data) + [0] * 5)[:5])),
+                    event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+    d.sync()
+
+
+def show_desktop() -> bool:
+    """Minimize all windows but Angel: the desktop switch of the system would hide her too."""
+    for _ in range(2):
+        for w in windows(_own):
+            arrange(w.hwnd, "min")
+        for _ in range(15):
+            if shell_window(in_front()):
+                return True
+            time.sleep(0.05)
+    return False
+
+
+def _popups(d) -> list:
+    """Menus and lists that are open, the front one first: [(number, pid, rect)]. The window manager doesn't know them."""
+    from Xlib import X, error
+    found = []
+    for w in reversed(d.screen().root.query_tree().children):
+        try:
+            is_ = w.get_attributes()
+            if not is_.override_redirect or is_.map_state != X.IsViewable or is_.win_class != X.InputOutput:
+                continue
+            g = w.get_geometry()
+            if g.width > 20 and g.height > 20 and not {"TOOLTIP", "NOTIFICATION", "DND"} & {_atom(d)(a)[20:] for a in _value(d, w, "_NET_WM_WINDOW_TYPE")}:
+                found.append((w.id, _pid(d, w), (g.x, g.y, g.x + g.width, g.y + g.height)))
+        except error.XError:
+            continue
+    return found
+
+
+def open_menus(pid) -> list:
+    """Menus that are open in a program. They are windows of their own."""
+    return [n for n, p, _ in _ask_x(_popups, []) if p == pid] if pid and pid not in _own else []
+
+
+def _monitors(d) -> list:
+    try:
+        return [(m.x, m.y, m.x + m.width_in_pixels, m.y + m.height_in_pixels) for m in d.screen().root.xrandr_get_monitors().monitors]
+    except Exception:
+        return [(0, 0, d.screen().width_in_pixels, d.screen().height_in_pixels)]
+
+
+def fills_screen(hwnd) -> bool:
+    """Does this window cover its whole monitor, panels too?"""
+    w = next((w for w in _listed() if w.number == hwnd), None)
+    return bool(w) and ("FULLSCREEN" in w.states or any(w.rect[0] <= m[0] and w.rect[1] <= m[1] and w.rect[2] >= m[2] and w.rect[3] >= m[3] for m in _ask_x(_monitors, [])))
+
+
+def _outermost(d, w):
+    """The window itself, or the frame that the window manager put around it"""
+    root = d.screen().root
+    while True:
+        up = w.query_tree().parent
+        if not up or up.id == root.id:
+            return w
+        w = up
+
+
+def _at(d, x, y, own=()):
+    """What a click at this point would hit: (number of the outermost window, pid, is it a menu), or (0, 0, False). Angel doesn't count."""
+    from Xlib import X, error
+    root = d.screen().root
+    top = root.translate_coords(root, x, y).child           # windows that let clicks through are left out here
+    if not top:
+        return 0, 0, False
+    order = [w.id for w in root.query_tree().children][::-1]
+    top = getattr(top, "id", top)
+    for n in order[order.index(top):] if top in order else [top]:
+        try:
+            w = d.create_resource_object("window", n)
+            is_, g = w.get_attributes(), w.get_geometry()
+            if n != top and (is_.map_state != X.IsViewable or not (g.x <= x < g.x + g.width and g.y <= y < g.y + g.height)):
+                continue
+            inside = [w, *w.query_tree().children] if not is_.override_redirect or not _value(d, w, "_NET_WM_PID") else [w]
+            pid = next((_pid(d, i) for i in inside if _value(d, i, "_NET_WM_PID")), 0) or _pid(d, w)
+            if pid not in own and pid not in _own:
+                return n, pid, bool(is_.override_redirect)
+        except error.XError:
+            continue
+    return 0, 0, False
+
+
+def covered(hwnd, x, y, own=()) -> bool:
+    """Would a click there land in another window, or next to the screen? Menus of the same program are fine, and so is Angel."""
+    def ask(d):
+        n, pid, menu = _at(d, int(x), int(y), own)
+        if hwnd == d.screen().root.id:
+            return bool(n)
+        w = d.create_resource_object("window", hwnd)
+        mine = _outermost(d, w).id
+        return not n or n != mine and not (menu and pid == _pid(d, w))
+    return _ask_x(ask, True)
+
+
+def exists(hwnd) -> bool:
+    return bool(hwnd) and _ask_x(lambda d: bool(d.create_resource_object("window", hwnd).get_attributes()), False)
+
+
+def on_top(hwnd) -> bool:
+    """Is it one of those windows that stay in front of all others?"""
+    return any(w.number == hwnd and "ABOVE" in w.states for w in _listed())
+
+
+def ask_to_close(hwnd):
+    """The same as its X button: the program may still ask to save something."""
+    _ask_x(lambda d: _tell(d, hwnd, "_NET_CLOSE_WINDOW", 0, 2), None)
+
+
+def arrange(hwnd, how: str):
+    """min, max, or res: back to its normal size"""
+    w = next((w for w in _listed() if w.number == hwnd), None)
+
+    def ask(d):
+        if how == "min":
+            _tell(d, hwnd, "WM_CHANGE_STATE", 3)
+        elif how == "res" and not w.here:
+            _tell(d, hwnd, "_NET_ACTIVE_WINDOW", 2)
+        else:
+            both = [d.intern_atom("_NET_WM_STATE_MAXIMIZED_" + way) for way in ("VERT", "HORZ")]
+            _tell(d, hwnd, "_NET_WM_STATE", int(how == "max"), *both, 2)
+    if w:
+        _ask_x(ask, None)
+
+
+def is_folder(w) -> bool:
+    if w.program not in ("nautilus", "dolphin", "thunar", "nemo", "caja", "pcmanfm", "pcmanfm-qt"):
+        return False
+    return w.shell == "desktop" or any(o.number == w.hwnd and "DIALOG" not in o.kinds for o in _listed())
+
+
+_late = {}
+
+
+def frozen(hwnd) -> bool:
+    """Does its program not answer? One that can't be asked counts as well."""
+    w = _window(hwnd)
+    if not w or time.time() - _late.get(w.pid, 0) < 1.5:
+        return bool(w)
+    began = time.time()
+    apps = [app[:2] for app in _programs() if app[2] == w.pid]
+    if not apps or _many([(*apps[0], _A, "GetRole")], 2)[0] is not None or time.time() - began < 1.9:
+        return False
+    _late[w.pid] = time.time()
+    return True
+
+
+def as_admin(pid) -> bool:
+    try:
+        return bool(pid) and os.stat(f"/proc/{pid}").st_uid == 0 != os.getuid()
+    except OSError:
+        return False
+
+
+def focus(hwnd) -> bool:
+    if in_front() == hwnd:
+        return True
+    _ask_x(lambda d: _tell(d, hwnd, "_NET_ACTIVE_WINDOW", 2), None)
+    for _ in range(30):
+        if in_front() == hwnd:
+            time.sleep(0.05)                                # the keys follow a moment later
+            return True
+        time.sleep(0.03)
+    return False
+
+
+# ── Asking programs ───────────────────────────────────────
+_A, _C, _T, _DO = ("org.a11y.atspi." + name for name in ("Accessible", "Component", "Text", "Action"))
+_REGISTRY = ("org.a11y.atspi.Registry", "/org/a11y/atspi/accessible/root")
+_free, _failed = [], [0.0]
+
+
+def _open():
+    """A new connection to the place where all programs tell what is in their windows. Many only start to tell when somebody says that it is wanted."""
+    from jeepney import DBusAddress, MessageType, new_method_call
+    from jeepney.io.blocking import open_dbus_connection
+    if time.time() - _failed[0] < 3:
+        raise OSError("nobody tells what is in the windows")
+    try:
+        os.environ.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path=/run/user/{os.getuid()}/bus")
+        with open_dbus_connection("SESSION") as session:
+            at = DBusAddress("/org/a11y/bus", "org.a11y.Bus")
+            on = new_method_call(at.with_interface("org.freedesktop.DBus.Properties"), "Set", "ssv", ("org.a11y.Status", "IsEnabled", ("b", True)))
+            session.send_and_get_reply(on, timeout=5)
+            got = session.send_and_get_reply(new_method_call(at.with_interface("org.a11y.Bus"), "GetAddress"), timeout=5)
+        if got.header.message_type == MessageType.error:
+            raise OSError(got.body)
+        return open_dbus_connection(got.body[0])
+    except Exception as e:
+        _failed[0] = time.time()
+        raise OSError("nobody tells what is in the windows") from e
+
+
+@contextlib.contextmanager
+def _line():
+    """A connection nobody else is using now: a press may have to wait for its answer, and then the others go on."""
+    conn = _free.pop() if _free else _open()
+    try:
+        yield conn
+    except BaseException:
+        conn.close()
+        raise
+    _free.append(conn)
+
+
+def _many(calls, wait=1.5) -> list:
+    """Many questions at once, that is much faster: [(program, path, interface, method, signature, arguments)]. None where there was no answer."""
+    from jeepney import DBusAddress, HeaderFields, MessageType, new_method_call
+    out, until = [None] * len(calls), time.time() + wait
+    try:
+        for start in range(0, len(calls), 400):
+            with _line() as conn:
+                waiting = {}
+                for i, (bus, path, about, method, *more) in enumerate(calls[start:start + 400], start):
+                    n = next(conn.outgoing_serial)
+                    conn.send(new_method_call(DBusAddress(path, bus, about), method, *more), serial=n)
+                    waiting[n] = i
+                while waiting and time.time() < until:
+                    try:
+                        m = conn.receive(timeout=max(0.001, until - time.time()))
+                    except TimeoutError:
+                        break
+                    i = waiting.pop(m.header.fields.get(HeaderFields.reply_serial), None)
+                    if i is not None and m.header.message_type == MessageType.method_return:
+                        out[i] = m.body[0] if m.body else ()
+    except (OSError, EOFError, ValueError):
+        _free.clear()
+    return out
+
+
+def _get(node, about, name) -> tuple:
+    return (*node, "org.freedesktop.DBus.Properties", "Get", "ss", (about, name))
+
+
+def _plain(got):
+    """The value out of an answer to _get, or None"""
+    return got[1] if isinstance(got, tuple) and len(got) == 2 else None
+
+
+_running = {}               # the address of a program -> (pid, GTK 4 or not, is it Chrome or made with it)
+
+
+def _programs() -> list:
+    """Who tells about its windows: [(address, path, pid, gtk4, chrome)]"""
+    apps = [tuple(a) for a in _many([(*_REGISTRY, _A, "GetChildren")])[0] or ()]
+    new = [a for a in apps if a[0] not in _running]
+    if new:
+        about = "org.a11y.atspi.Application"
+        got = _many([q for a in new for q in (("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixProcessID", "s", (a[0],)),
+                                              _get(a, about, "ToolkitName"), _get(a, about, "Version"))], 1)
+        for i, a in enumerate(new):
+            pid, kit, version = got[3 * i], _plain(got[3 * i + 1]), _plain(got[3 * i + 2])
+            if pid and kit is not None:
+                _running[a[0]] = pid, str(kit).lower() == "gtk" and not str(version).startswith(("2.", "3.")), kit == "Chromium"
+    if len(_running) > 500:
+        _running.clear()
+    return [(*a, *_running[a[0]]) for a in apps if a[0] in _running]
+
+
+# ── What's on screen ──────────────────────────────────────
+_ROLES = {43: "button", 62: "button", 129: "button", 7: "checkbox", 130: "checkbox", 11: "dropdown", 61: "text box", 79: "text box", 40: "text box", 52: "text box", 60: "text box",
+          88: "link", 35: "menu item", 8: "menu item", 45: "menu item", 33: "menu item", 44: "option", 51: "slider", 37: "tab", 13: "item", 26: "item", 32: "item", 56: "item",
+          90: "item", 91: "item", 82: "document", 95: "document", 10: "header", 57: "header", 58: "header", 47: "header"}
+_ACTIVE, _CHECKED, _EDITABLE, _ENABLED, _FOCUSABLE, _FOCUSED, _PRESSED, _SELECTABLE, _SELECTED, _SENSITIVE, _SHOWING = 1, 4, 7, 8, 11, 12, 20, 22, 23, 24, 25
+_MENU, _MENU_BAR, _POPUP, _SCROLLER, _PAGE, _PASSWORD, _TERMINAL, _SCROLL_BAR = 33, 34, 41, (49, 68), 95, 40, 60, 48
+_LABELS = (29, 73, 83, 116)
+_HIDDEN_TEXT = re.compile(r"[•●∙·*]+")
+
+
+class _Thing:
+    """One thing in a window. menu: the number of the menu it is in, or 0"""
+
+    def __init__(self, node, kind, name, bits, rect, menu, above):
+        self.node, self.kind, self.name, self.bits, self.rect, self.menu, self.above = node, kind, name, bits, rect, menu, above
+        self.role, self.state, self.inside = "", "", []
+
+    def is_(self, bit) -> bool:
+        return bool(self.bits >> bit & 1)
+
+    @property
+    def password(self) -> bool:
+        return self.kind == _PASSWORD or secret(self.name, self.role)
+
+
+def _words(value) -> str:
+    value = re.sub(r"<[^<>]{1,200}>", " ", value) if isinstance(value, str) else ""         # Qt explains things with HTML
+    return re.sub(r"[\s\ufffc\u200b-\u200f]+", " ", value).strip()
+
+
+def _bits(state) -> int:
+    return state[0] | state[1] << 32 if state and len(state) > 1 else 0
+
+
+def _box(e):
+    """(left, top, right, bottom), or None for something without a place"""
+    return (e[0], e[1], e[0] + e[2], e[1] + e[3]) if e and len(e) == 4 and e[2] > 0 and e[3] > 0 and e[0] > -99999 and e[1] > -99999 else None
+
+
+def _role(kind, bits, above, web) -> str:
+    """What she calls it, or '' when it is nothing to press or to type in"""
+    role = _ROLES.get(kind, "")
+    if kind == _MENU and not (above and above.kind in (_MENU, _MENU_BAR, _POPUP)):          # an open menu itself; only its name in the bar can be pressed
+        return ""
+    if web and role == "item" and not bits & (1 << _FOCUSABLE | 1 << _SELECTABLE):          # a line of a list on a page
+        return ""
+    if not role and bits >> _EDITABLE & 1 and not (above and above.is_(_EDITABLE)):         # a page to write in
+        return "text box"
+    return role
+
+
+def _window(hwnd):
+    """The window with this number, a menu too"""
+    w = next((w for w in _listed() if w.number == hwnd), None)
+    if not w:
+        w = next((_Win(n, pid, "", "", rect, rect, {"MENU"}, set(), True) for n, pid, rect in _ask_x(_popups, []) if n == hwnd), None)
+    return w
+
+
+def _tops(w) -> tuple:
+    """(what a window is in the words of its program, other windows of that program, gtk4, chrome)"""
+    known = _programs()
+    apps = [a for a in known if a[2] == w.pid] or ([a for a in known if a[2] not in {o.pid for o in _listed()}] if w.title else [])
+    found = []
+    for app, children in zip(apps, _many([(*a[:2], _A, "GetChildren") for a in apps])):
+        for top in [tuple(c) for c in children or () if not c[1].endswith("/null")][:60]:
+            found.append((top, app))
+    got = _many([q for top, _ in found for q in (_get(top, _A, "Name"), (*top, _A, "GetState"), (*top, _C, "GetExtents", "u", (0,)))])
+    best, score = None, 0
+    for i, (top, app) in enumerate(found):
+        name, bits, box = _plain(got[3 * i]), _bits(got[3 * i + 1]), _box(got[3 * i + 2])
+        same = bool(name) and name == w.title
+        if app[2] != w.pid and not same:                    # a program in a box of its own: only the title tells
+            continue
+        points = 8 * same + 2 * (bits >> _ACTIVE & 1) + (bits >> _SHOWING & 1)
+        points += 4 * bool(box and not app[3] and min(max(abs(a - b) for a, b in zip(box, r)) for r in (w.rect, w.inner)) < 12)
+        if points > score:
+            best, score = i, points
+    if best is None:
+        return None, [], False, False
+    top, app = found[best]
+    return top, [t for t, a in found if t != top and a[0] == app[0]], app[3], app[4]
+
+
+def _see(hwnd, limit=6000) -> tuple:
+    """(everything in a window and in the menus that are open in it, does it have a page with nothing in it yet). Asks for one floor of the tree after the other."""
+    w = _window(hwnd)
+    if not w or not w.pid:
+        return [], False
+    menus = [(n, rect) for n, pid, rect in _ask_x(_popups, []) if pid == w.pid]
+    if "MENU" in w.kinds and any(n == hwnd for n, _ in menus):                              # a menu: its program tells about it as a part of a window
+        front = in_front()
+        w = next((o for o in sorted(_listed(), key=lambda o: o.number != front) if o.pid == w.pid and o.here), w)
+    top, others, gtk4, chrome = _tops(w)
+    if not top:
+        return [], False
+    if chrome:
+        _many([(*top, _A, "GetAttributes")])                # Chrome only looks into its pages when somebody asks for something like this
+    until, found, asked, empty = time.time() + 2.5, [], 0, False
+    size = _box((_many([(*top, _C, "GetExtents", "u", (int(gtk4),))]) or [None])[0])
+    scale = (w.inner[2] - w.inner[0]) / (size[2] - size[0]) if size else 1
+    scale = scale if scale > 1.2 or scale < 0.8 else 1      # a sharp screen: some programs count in bigger points
+    base = (w.inner[0], w.inner[1]) if gtk4 else (0, 0)
+    floor, seen = [(top, None, w.rect, base, 0)] + [(t, None, None, base, 0) for t in others if menus and not gtk4], {top, *others}
+    while floor and asked < limit and time.time() < until:
+        got = _many([q for node, *_ in floor for q in ((*node, _A, "GetRole"), (*node, _A, "GetState"), _get(node, _A, "Name"), (*node, _C, "GetExtents", "u", (int(gtk4),)),
+                                                      _get(node, _A, "ChildCount"))], until - time.time())
+        asked += len(floor)
+        go_on = []
+        for i, (node, above, area, base, menu) in enumerate(floor):
+            kind, state, name, place, count = got[5 * i:5 * i + 5]
+            bits, box, count = _bits(state), _box(place), _plain(count) or 0
+            if kind is None or not bits >> _SHOWING & 1 and above:
+                continue
+            if box and not menu:
+                wide, high = (round((box[2] - box[0]) * scale), round((box[3] - box[1]) * scale))
+                n, r = next((m for m in menus if abs(m[1][2] - m[1][0] - wide) < 3 and abs(m[1][3] - m[1][1] - high) < 3 and
+                             (gtk4 or abs(m[1][0] - box[0] * scale) < 3 and abs(m[1][1] - box[1] * scale) < 3)), (0, None))
+                if n and node != top:
+                    menu, area = n, r
+                    if gtk4:                                # it thinks its menus are somewhere in the window
+                        base = r[0] - round(box[0] * scale), r[1] - round(box[1] * scale)
+            if area is None:                                # another window of this program
+                continue
+            rect = box and tuple(round(v * scale) + base[j % 2] for j, v in enumerate(box))
+            thing = _Thing(node, kind, _words(_plain(name)), bits, rect, menu, above)
+            thing.role = _role(kind, bits, above, chrome)
+            if kind in _LABELS and thing.name:
+                owner = above
+                while owner and not owner.role:
+                    owner = owner.above
+                if owner:
+                    owner.inside.append(thing.name)
+            if rect and kind in _SCROLLER:
+                area = _overlap(area, rect) or area
+            thing.rect = rect and _overlap(rect, area)
+            empty = empty or kind == _PAGE and not count
+            if thing.role or thing.is_(_FOCUSED):
+                found.append(thing)
+            if count and kind != _SCROLL_BAR:
+                go_on.append((thing, area, base, menu, count, chrome or rect))
+        floor = []
+        answers = _many([(*t.node, _A, "GetChildren") if count <= 1500 else (*t.node, _A, "GetRole") for t, *_, count, _ in go_on], max(0.05, until - time.time()))
+        for (thing, area, base, menu, count, _), children in zip(go_on, answers):
+            if count > 1500:
+                children = _on_screen(thing, gtk4, until)
+            for child in children or ():
+                child = tuple(child)
+                if child not in seen and not child[1].endswith("/null"):
+                    seen.add(child)
+                    floor.append((child, thing, area, base, menu))
+    _details(found, gtk4)
+    return found, empty
+
+
+def _overlap(a, b):
+    r = max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])
+    return r if r[2] > r[0] and r[3] > r[1] else None
+
+
+def _on_screen(thing, gtk4, until) -> list:
+    """The parts of a huge table that can be seen: ask what is at many points of it. A sheet has millions of cells."""
+    if not thing.rect or gtk4:
+        return []
+    left, top, right, bottom = thing.rect
+    points = [(x, y) for y in range(top + 6, bottom, 16) for x in range(left + 8, right, 60)][:900]
+    got = _many([(*thing.node, _C, "GetAccessibleAtPoint", "iiu", (x, y, 0)) for x, y in points], max(0.05, until - time.time()))
+    return list(dict.fromkeys(tuple(g) for g in got if g))
+
+
+def _details(found, gtk4):
+    """Names for the things that have none themselves, and what is on or typed in."""
+    for t in found:
+        if t.role == "item" and gtk4 and t.inside:          # what can be read there, not what it does
+            t.name = ""
+        t.name = t.name or " ".join(t.inside[:3])
+        if t.name and t.name == t.above_name():             # GTK 4 has some buttons and files twice, one in the other
+            t.role = ""
+    bare = [t for t in found if t.role and not t.name and t.rect]
+    got = _many([q for t in bare for q in ((*t.node, _A, "GetRelationSet"), _get(t.node, _A, "Description"), (*t.node, _A, "GetAttributes"))])
+    labels = {}
+    for i, t in enumerate(bare):
+        about = got[3 * i + 2] or {}
+        t.name = _words(_plain(got[3 * i + 1])) or _words(about.get("placeholder-text") or about.get("placeholder")) or ("Terminal" if t.kind == _TERMINAL else "")
+        labels.update({i: tuple(to[0]) for what, to in got[3 * i] or () if what == 2 and to})      # 2: "that text there is my name"
+    for i, name in zip(labels, _many([_get(node, _A, "Name") for node in labels.values()])):
+        bare[i].name = _words(_plain(name)) or bare[i].name
+    for t in found:
+        t.name = re.sub(r" [-–—] Memory usage [-–—] .*$", "", t.name)[:90]                  # Chrome adds that to its tabs
+        if t.role in ("checkbox", "menu item") and (t.kind not in (35, _MENU) or t.is_(_CHECKED)):
+            t.state = "on" if t.is_(_CHECKED) or t.is_(_PRESSED) else "off"
+        elif t.role in ("tab", "option", "item") and (t.is_(_SELECTED) or t.role == "option" and t.is_(_CHECKED)):
+            t.state = "selected"
+    boxes = [t for t in found if t.role in ("text box", "dropdown") and not t.password and t.kind != _TERMINAL and t.rect]
+    long = [_plain(n) or 0 for n in _many([_get(t.node, _T, "CharacterCount") for t in boxes])]
+    for t, said in zip(boxes, _many([(*t.node, _T, "GetText", "ii", (0, min(n, 60))) for t, n in zip(boxes, long)])):
+        said = _words(said)
+        if _HIDDEN_TEXT.fullmatch(said):                    # only dots: a password box that doesn't say so
+            t.kind, said = _PASSWORD, ""
+        t.state = said[:60]
+
+
+def _above_name(self) -> str:
+    """The name of the thing around it, when it is of the same sort"""
+    up = self.above
+    while up and not up.role:
+        up = up.above
+    return up.name if up and up.role == self.role and self.role in ("button", "item") else ""
+
+
+_Thing.above_name = _above_name
+
+
+def _useful(t) -> bool:
+    return bool(t.role and t.rect and (t.is_(_SENSITIVE) or t.is_(_ENABLED)) and t.rect[2] - t.rect[0] >= 4 and t.rect[3] - t.rect[1] >= 4 and (t.name or t.role == "text box"))
+
+
+def _patiently(hwnd) -> list:
+    """The same as _see, but a page that has just begun to tell what is in it gets a moment."""
+    found, empty = _see(hwnd)
+    until = time.time() + 1.5
+    while empty and time.time() < until:
+        time.sleep(0.15)
+        found, empty = _see(hwnd)
+    return found
+
+
+def things(hwnd, limit=400):
+    """Things that can be clicked or typed into in a window, top to bottom."""
+    found = _patiently(hwnd)
+    menu = hwnd if any(t.menu == hwnd for t in found) else 0
+    out = {(t.name, t.role, t.rect): Element(t.name, t.role, t.rect, t.password, t.state) for t in found if _useful(t) and t.menu == menu}
+    return sorted(list(out.values())[:limit], key=lambda e: (e.rect[1] // 12, e.rect[0]))
+
+
+# What pressing is called. "activate" in a text box is the Enter key, so it is not here
+_PRESSES = ("click", "press", "toggle", "jump", "showmenu", "check", "uncheck", "select", "open", "dodefault")
+
+
+def _press_way(t) -> tuple:
+    """(node, number of the action) that is the same as a click, or None. In GTK 4 the real button can be inside the other one."""
+    nodes = [t.node] + [tuple(c) for c in _many([(*t.node, _A, "GetChildren")])[0] or ()][:4]
+    counts = [min(_plain(n) or 0, 12) for n in _many([_get(n, _DO, "NActions") for n in nodes])]
+    asked = [(node, i) for node, n in zip(nodes, counts) for i in range(n)]
+    for (node, i), name in zip(asked, _many([(*node, _DO, "GetName", "i", (i,)) for node, i in asked])):
+        if re.sub(r"[^a-z]", "", str(name or "").lower()) in _PRESSES:
+            return node, i
+    return None
+
+
+def quiet_way(hwnd, element) -> tuple:
+    """How something can be pressed without the mouse: (name of the way, what to call), or ('', None)."""
+    if element.role not in ("button", "link", "menu item", "checkbox", "tab", "option", "dropdown", "text box"):
+        return "", None
+    t = next((t for t in _see(hwnd)[0] if (t.name, t.role, t.rect) == (element.name, element.role, tuple(element.rect))), None)
+    if not t:
+        return "", None
+    if element.role == "text box":                          # text in it: a click decides where the typing goes
+        if element.state or t.kind == _TERMINAL:
+            return "", None
+        call, way = (*t.node, _C, "GrabFocus"), "GrabFocus"
+    else:
+        found = _press_way(t)
+        if not found:
+            return "", None
+        call, way = (*found[0], _DO, "DoAction", "i", (found[1],)), "DoAction"
+
+    def act():
+        began = time.time()
+        done = _many([call], 3)[0]
+        if done is False or done is None and time.time() - began < 2.9:     # no answer at all: it opened a question first
+            raise OSError("it can't be pressed like this")
+    return way, act
+
+
+def _focused():
+    """What has the keyboard. A box to type in counts more than what is around it."""
+    found = [t for t in _see(in_front())[0] if t.is_(_FOCUSED) and t.rect]
+    return next((t for t in found[::-1] if t.role == "text box"), None) or next((t for t in found[::-1] if t.kind != _PAGE), None)
+
+
+def focused():
+    """(is a password box, rectangle) of what the keyboard is typing into, or None."""
+    t = _focused()
+    return (t.password, t.rect) if t else None
+
+
+def writing_in():
+    """(name, role) of what has the keyboard, or ('', '')."""
+    t = _focused()
+    return (t.name, t.role or "item") if t else ("", "")
+
+
+def name_at(x, y):
+    """(name, role, is a password box) of what is at a point on the screen, or None."""
+    number, pid, _ = _ask_x(lambda d: _at(d, int(x), int(y)), (0, 0, False))
+    if not number:
+        return None
+    w = _ask_x(lambda d: next((w.number for w in _all(d) if w.here and w.pid == pid and _outermost(d, d.create_resource_object("window", w.number)).id == number), number), number)
+    found = [t for t in _see(w)[0] if t.role and t.rect and t.menu == (number if number != w or any(t.menu == w for t in [t]) else 0) or t.menu == number]
+    here = [t for t in found if t.role and t.rect and t.rect[0] <= x < t.rect[2] and t.rect[1] <= y < t.rect[3]]
+    t = min(here, key=lambda t: (t.role == "document", (t.rect[2] - t.rect[0]) * (t.rect[3] - t.rect[1])), default=None)
+    return (t.name, t.role, t.password) if t else None
