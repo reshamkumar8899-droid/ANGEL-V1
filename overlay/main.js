@@ -171,15 +171,23 @@ function lastPlace() {
     return { ...(seen && { x, y }), width: Math.max(640, width), height: Math.max(480, height), large };
   } catch { return {}; }
 }
+/** Asked for by voice, Windows keeps a new window behind the program in front. Being on top for a moment helps, and angel.py gives it the keyboard. */
+function toFront(w) {
+  if (MAC) app.focus({ steal: true });
+  if (WINDOWS) w.setAlwaysOnTop(true, 'pop-up-menu');
+  w.show();
+  w.focus();
+  if (!WINDOWS) return;
+  w.setAlwaysOnTop(false);
+  tell({ type: 'to_front', id: w.getNativeWindowHandle().readInt32LE(0) });
+}
 function openSettings(page) {
   page = /^[a-z]{1,20}$/.test(page) ? page : '';
   const url = `${HOME}/settings.html${page && `?page=${page}`}`;
   if (book) {
     if (page && new URL(book.webContents.getURL() || url).searchParams.get('page') !== page) book.loadURL(url);
     if (book.isMinimized()) book.restore();
-    book.show();
-    if (MAC) app.focus({ steal: true });
-    return book.focus();
+    return toFront(book);
   }
   const { large, ...last } = lastPlace(), room = screen.getPrimaryDisplay().workAreaSize;
   const w = book = new BrowserWindow({
@@ -190,7 +198,7 @@ function openSettings(page) {
   if (large) w.maximize();
   guard(w, url => url.startsWith(`${HOME}/settings.html`));
   w.loadURL(url);
-  w.once('ready-to-show', () => { w.show(); if (MAC) app.focus({ steal: true }); w.focus(); });
+  w.once('ready-to-show', () => toFront(w));
   w.webContents.on('before-input-event', (e, key) => {                    // there is no menu that knows these keys
     if (key.type !== 'keyDown' || !(MAC ? key.meta : key.control) || key.alt) return;
     const step = { '+': 0.5, '=': 0.5, '-': -0.5, '0': 0 }[key.key];

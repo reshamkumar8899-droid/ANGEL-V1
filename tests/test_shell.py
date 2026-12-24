@@ -223,6 +223,25 @@ def test_her_window_gets_what_it_missed(girl, monkeypatch):
     assert (words["type"], words["content"], ask) == ("message", "Should I delete it, Sam?", {"type": "confirm", "text": "Should I delete it, Sam?"})
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows only")
+def test_the_keyboard_only_goes_where_it_should(girl, monkeypatch):
+    import collections
+    import hands
+    W, got = collections.namedtuple("W", "hwnd pid"), []
+    girl._own_pids = {5}
+    monkeypatch.setattr(hands, "windows", lambda skip=(): [w for w in (W(11, 5), W(12, 9)) if w.pid not in skip])
+    monkeypatch.setattr(hands, "focus", got.append)
+    for hwnd in (11, 12, 13):
+        herself.to_front(girl, hwnd)
+    assert got == [11]                              # never another program's window
+    herself.keyboard_back(girl)
+    assert got == [11, 11]
+    girl._working = True
+    herself.keyboard_back(girl)
+    herself.to_front(girl, 11)
+    assert got == [11, 11]                          # not while her hands are busy
+
+
 def test_games_are_noticed_while_she_is_hidden(girl, monkeypatch):
     games = [False, True, True, False]
     monkeypatch.setattr(girl, "_in_game", lambda: games.pop(0) if len(games) > 1 else setattr(girl, "_hidden", False) or games[0])
@@ -264,7 +283,7 @@ class BrowserWindow extends EventEmitter {
   loadURL(url) { this.url = url; out.push(this.name + ' shows ' + url.replace('http://127.0.0.1:7771', '')); } loadFile() {}
   destroy() { windows.splice(windows.indexOf(this), 1); out.push(this.name + ' is gone'); this.emit('closed'); if (!windows.length) app.emit('window-all-closed'); }
   isFocused() { return this.focused; } blur() { this.focused = false; out.push('blur'); } setContentProtection(on) { this.secret = on; }
-  isMinimized() {} isMaximized() {} getNormalBounds() { return {}; } setIgnoreMouseEvents() {} setMenu() {} moveTop() {} show() {} focus() { this.focused = true; } showInactive() {} setBounds(b) { this.at = b; } setAlwaysOnTop() {} isVisible() { return true; } isDestroyed() { return false; }
+  isMinimized() {} isMaximized() {} getNormalBounds() { return {}; } setIgnoreMouseEvents() {} setMenu() {} moveTop() {} show() {} focus() { this.focused = true; } getNativeWindowHandle() { return Buffer.from([7, 1, 0, 0]); } showInactive() {} setBounds(b) { this.at = b; } setAlwaysOnTop() {} isVisible() { return true; } isDestroyed() { return false; }
 }
 class Tray extends EventEmitter { constructor() { super(); tray = this; } isDestroyed() { return false; } setContextMenu(m) { labels = m; } setToolTip(t) { this.tip = t; } }
 const area = { x: 0, y: 0, width: 1920, height: 1040 }, links = [];
@@ -289,12 +308,12 @@ const card = windows[0]; card.webContents.emit('did-finish-load'); ipc.emit('not
 hears({ type: 'reminder', content: 'Tea!' }); r.reminder = seen();
 hears({ type: 'confirm', text: 'Should I?' }); r.asked = [seen(), said()];
 hears({ type: 'hide' }); hears({ type: 'come_back' }); r.quick = seen(); run(); r.stays = [seen(), windows.map(w => w.name)];
-hears({ type: 'open_settings', page: 'voice' }); hears({ type: 'open_settings', page: 'voice' }); hears({ type: 'open_settings', page: '../../x' }); hears({ type: 'open_settings', page: 'help' }); r.settings = seen();
+said(); hears({ type: 'open_settings', page: 'voice' }); windows.find(w => w.name === 'settings').emit('ready-to-show'); r.front = said(); hears({ type: 'open_settings', page: 'voice' }); hears({ type: 'open_settings', page: '../../x' }); hears({ type: 'open_settings', page: 'help' }); r.settings = seen();
 const book = windows.find(w => w.name === 'settings');
 const away = (w, url) => { let stopped = false; w.webContents.emit('will-navigate', { preventDefault() { stopped = true; } }, url); return stopped; };
 r.safe = [away(book, 'https://example.com/'), away(book, 'http://127.0.0.1:7771/settings.html?page=you'), away(windows[0], 'http://127.0.0.1:7771/settings.html'), book.link({ url: 'https://example.com/' }).action, book.link({ url: 'file:///etc/x' }).action, links, windows.every(w => w.how.webPreferences.sandbox && w.how.webPreferences.contextIsolation && !w.how.webPreferences.nodeIntegration)];
 hears({ type: 'setting', name: 'PRIVATE_WINDOW', value: 'on' }); r.secret = windows.map(w => w.secret);
-said(); row('Type').click(); r.type = seen(); row('Check').click(); r.updates = [seen(), said()];
+said(); row('Type').click(); r.type = seen(); said(); row('Check').click(); r.updates = [seen(), said().pop()];
 hears({ type: 'nonsense' }); hears({ type: 'constructor' }); line.onmessage({ data: 'not json' }); r.odd = seen();
 row('Close').click(); r.close = seen();
 console.log(JSON.stringify(r));
@@ -319,7 +338,7 @@ def test_next_to_the_clock(program):
     assert program["menu"] == "Hide Angel | Talk to me Type a message | Listening ✓ Talks out loud – | Settings... Check for updates... | Restart Close Angel"
     assert program["tip"] == "Angel · quiet"
     assert program["listening"] == [[{"type": "set", "name": "LISTEN", "value": "off"}], False, "Angel · not listening · quiet"]
-    assert program["type"] == "angel gets type" and program["updates"] == ["settings shows /settings.html?page=about", [{"type": "check_updates"}]]
+    assert program["type"] == "angel gets type" and program["updates"] == ["settings shows /settings.html?page=about", {"type": "check_updates"}]
     assert program["odd"] == "" and program["close"] == "quit"
 
 
@@ -335,6 +354,7 @@ def test_hidden_she_shows_notices_and_comes_back_to_ask(program):
 
 def test_her_settings_window(program):
     assert program["settings"] == "new settings, settings shows /settings.html?page=voice, settings shows /settings.html?page=help"
+    assert program["front"] == [{"type": "to_front", "id": 263}]
     assert program["safe"] == [True, False, True, "deny", "deny", ["https://example.com/"], True]
     assert program["secret"] == [True, True]
 

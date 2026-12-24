@@ -185,9 +185,18 @@ def keyboard_back(angel):
         import desk
         return desk.keyboard_back(angel._own_pids)
     from hands import focus, windows
-    behind = windows(angel._own_pids)
+    behind = windows()                              # also her settings, but never she herself
     if behind and not angel._working:
         focus(behind[0].hwnd)
+
+
+def to_front(angel, hwnd: int):
+    """Her settings window was just opened: it gets the keyboard. Only for windows of her own."""
+    if os.name != "nt" or angel._working:
+        return
+    from hands import focus, windows
+    if hwnd in {w.hwnd for w in windows()} - {w.hwnd for w in windows(angel._own_pids)}:
+        focus(hwnd)
 
 
 def missed(angel) -> list:

@@ -3415,6 +3415,9 @@ async def ws_handler(websocket):
                     herself.shell(engine, websocket, msg.get("hidden") is True)
                 elif t == "keyboard_back":
                     threading.Thread(target=herself.keyboard_back, args=(engine,), daemon=True).start()
+                elif t == "to_front":
+                    if isinstance(msg.get("id"), int):
+                        threading.Thread(target=herself.to_front, args=(engine, msg["id"]), daemon=True).start()
                 elif t == "hand_at":
                     if isinstance(msg.get("x"), int) and isinstance(msg.get("y"), int):
                         engine.hand_at(msg["x"], msg["y"])

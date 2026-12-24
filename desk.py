@@ -358,7 +358,9 @@ def keyboard_back(skip=()):
     def give(d):
         from Xlib import X
         from Xlib.protocol import event
-        window = next((w.hwnd for w, pid, *_ in _x_windows(d) if pid not in skip), None)
+        def is_she(w, pid):                         # her settings are a normal window
+            return pid in skip and bytes(_value(d, d.create_resource_object("window", w.hwnd), "_NET_WM_NAME")) == b"Angel"
+        window = next((w.hwnd for w, pid, *_ in _x_windows(d) if not is_she(w, pid)), None)
         if window:
             root = d.screen().root
             wish = event.ClientMessage(window=d.create_resource_object("window", window), client_type=d.intern_atom("_NET_ACTIVE_WINDOW"), data=(32, [2, X.CurrentTime, 0, 0, 0]))
