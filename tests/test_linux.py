@@ -175,14 +175,28 @@ def test_a_program_that_is_gone(monkeypatch):
 
 def test_folders(monkeypatch):
     for kinds, title, want in (({"NORMAL"}, "Practice", True), ({"DIALOG"}, "New Folder", True), ({"DIALOG"}, "Open With", False)):
-        monkeypatch.setattr(h, "_listed", lambda: [window(kinds=kinds, title=title)])     # noqa: B023
+        monkeypatch.setattr(h, "_listed", lambda: [window(kinds=kinds, title=title)._replace(app="nautilus")])     # noqa: B023
         assert h.is_folder(h.Window(5, title, 7, (0, 0, 9, 9), app="nautilus")) is want
+    monkeypatch.setattr(h, "_listed", lambda: [window(title="Files")._replace(app="gedit")])
     assert not h.is_folder(h.Window(5, "Files", 7, (0, 0, 9, 9), app="gedit"))
+
+
+def test_wayland_is_explained(monkeypatch):
+    monkeypatch.setattr(h.desk, "WAYLAND", True)
+    said = h.trouble()
+    assert "Wayland" in said and "Daddy" in said and "open apps" in said and len(said) < 330
+
+
+def test_the_name_of_a_new_folder(monkeypatch):
+    Tree(monkeypatch, {"/w": (23, "Rename", (100, 100, 400, 300), 2, ["/x"], {}, "top"), "/x": (79, "", (120, 160, 100, 20), 1 << 7 | 1 << 12, [], {"text": "old"})},
+         window(kinds=("DIALOG",), title='Rename "old" - Thunar')._replace(app="thunar"))
+    assert h.writing_in() == ('Rename "old" - Thunar', "text box")                      # Thunar itself gives that box no name
 
 
 def test_nothing_breaks_without_a_screen(monkeypatch):
     monkeypatch.setattr(h, "_ask_x", lambda ask, otherwise: otherwise)
     monkeypatch.setattr(h, "_many", lambda calls, wait=1.5: [None] * len(calls))
+    monkeypatch.setattr(h.desk, "WAYLAND", False)
     assert h.windows() == [] and h.windows(small=True) == [] and h.open_menus(7) == [] and h.covered(5, 1, 1) and not h.exists(5) and h.cursor() == (0, 0)
     assert h.things(5) == [] and h.name_at(5, 5) is None and h.trouble()
     h.ready_to_type("हाँ")

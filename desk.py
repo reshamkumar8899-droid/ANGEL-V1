@@ -20,7 +20,7 @@ import zipfile
 MAC = sys.platform == "darwin"
 NAME = "Mac" if MAC else "Linux computer"
 HOME = os.path.expanduser("~")
-WAYLAND = not MAC and os.getenv("XDG_SESSION_TYPE", "").lower() == "wayland"
+WAYLAND = not MAC and (os.getenv("XDG_SESSION_TYPE", "").lower() == "wayland" or bool(os.getenv("WAYLAND_DISPLAY")))
 OVERLAY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "overlay")
 Window = collections.namedtuple("Window", "hwnd rect program")
 

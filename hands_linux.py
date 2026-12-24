@@ -22,6 +22,9 @@ _own = set()                    # Angel's own programs. Her window lies over all
 
 def trouble() -> str:
     """Why she can't use the mouse yet, in words for the user, or ''."""
+    if desk.WAYLAND:                    # it tells nobody where the windows are, and lets no program move the mouse or see Esc
+        return ("Your computer uses Wayland, Daddy, and that lets nobody but you use the mouse and keyboard. I can still open apps and websites, play your music and set reminders. "
+                "If the little gear where you sign in offers Xorg or X11, choose that and my hands work too.")
     try:
         import jeepney  # noqa: F401
         import Xlib  # noqa: F401
@@ -38,6 +41,7 @@ def trouble() -> str:
 
 # ── Windows ───────────────────────────────────────────────
 _Win = collections.namedtuple("_Win", "number pid app title rect inner kinds states here")      # inner: without the frame around it
+_FILES = {"nautilus", "dolphin", "thunar", "nemo", "caja", "pcmanfm", "pcmanfm-qt"}         # they show the files and folders
 _NOT_WINDOWS = {"DOCK", "SPLASH", "NOTIFICATION", "TOOLTIP"}
 _PARTS = {"krunner", "ulauncher", "rofi", "albert", "synapse", "kupfer", "xfce4-appfinder", "lxqt-runner", "plasmashell", "gnome-shell", "cinnamon", "budgie-panel",
           "xfce4-panel", "mate-panel", "lxqt-panel", "wrapper-2.0"}        # menus of the system, where programs are started
@@ -322,9 +326,14 @@ def arrange(hwnd, how: str):
 
 
 def is_folder(w) -> bool:
-    if w.program not in ("nautilus", "dolphin", "thunar", "nemo", "caja", "pcmanfm", "pcmanfm-qt"):
-        return False
-    return w.shell == "desktop" or any(o.number == w.hwnd and ("DIALOG" not in o.kinds or re.search(r"\b(?:new folder|rename)\b", o.title, re.I)) for o in _listed())
+    if w.shell == "desktop":
+        return True
+    return any(o.number == w.hwnd and o.app in _FILES and ("DIALOG" not in o.kinds or _naming(o)) for o in _listed())
+
+
+def _naming(w) -> bool:
+    """Is this the question for the name of a file or folder?"""
+    return w.app in _FILES and "DIALOG" in w.kinds and bool(re.search(r"\b(?:new folder|rename)\b", w.title, re.I))
 
 
 _late = {}
@@ -348,7 +357,7 @@ def frozen(hwnd) -> bool:
 
 def as_admin(pid) -> bool:
     try:
-        return bool(pid) and os.stat(f"/proc/{pid}").st_uid == 0 != os.getuid()
+        return pid > 1 and os.stat(f"/proc/{pid}").st_uid == 0 != os.getuid()
     except OSError:
         return False
 
@@ -772,6 +781,8 @@ def focused():
 def writing_in():
     """(name, role) of what has the keyboard, or ('', '')."""
     t = _focused()
+    if t and not t.name and t.role == "text box":           # Thunar doesn't say that this box is for a name
+        t.name = next((w.title for w in _listed() if w.number == in_front() and _naming(w)), "")
     return (t.name, t.role or "item") if t else ("", "")
 
 
