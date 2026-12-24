@@ -31,7 +31,7 @@ let x = innerWidth * between(0.55, 0.8), y = -200, vx = 0, vy = 0;       // x, y
 let handMoved = 0;
 let yaw = 0, roll = 0, dip = 0, fellFrom = -1e4, landed = false;
 let sitSide = 1, surface = null, walkTo = 0, hop = null, job = null, calmUntil = 0;
-let mouse = { x: -999, y: -999 }, grab = null, pat = 0, patted = 0, speaking = false, gaming = false;
+let mouse = { x: -999, y: -999 }, grab = null, pat = 0, patted = 0, speaking = false, gaming = false, talkKey = true;
 let seat = null, stride = 0, pace = 0, swing = 0, swingV = 0, lifts = [], crossFor = 0, feel = null, feelNext = 5, faceNow = {};
 const hipH = () => rig.hips * P;               // hips above the soles
 const headY = () => y - (rig.height - rig.hips) * P * 0.82;
@@ -598,6 +598,7 @@ const set = (name, value) => send({ type: 'set', name, value });
 function useSetting(name, value) {
   if (name === 'SIZE' && value in SIZES && value !== size) setSize(value);
   if (name === 'CHATTY') chatty = value === 'on';
+  if (name === 'TALK_KEY') { talkKey = value === 'on'; api.setGame(gaming || !talkKey); }
 }
 /** Older versions kept these two in this window. */
 function moveOldSettings() {
@@ -659,7 +660,7 @@ window.mateEvent = msg => {
     send({ type: 'mate' });
   }
   if (msg.type === 'setting') useSetting(msg.name, msg.value);
-  if (msg.type === 'game') { gaming = msg.on; api.setGame(gaming); }
+  if (msg.type === 'game') { gaming = msg.on; api.setGame(gaming || !talkKey); }
   if (msg.type === 'ear') { hearing = msg.on; $('mateEar').classList.toggle('open', hearing); }
   if (msg.type === 'notice') { $('mateHeard').textContent = msg.text; $('mateHeard').classList.add('open'); heardUntil = clock + 5; }
   if (msg.type === 'heard') { $('mateHeard').textContent = msg.text; $('mateHeard').classList.add('open'); heardUntil = clock + 4; calmUntil = clock + 4; }

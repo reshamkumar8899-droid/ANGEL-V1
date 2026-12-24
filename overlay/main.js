@@ -98,7 +98,7 @@ ipcMain.on('shape', (_e, parts) => { if (SHAPED && win && Array.isArray(parts) &
 // Not from games: there Ctrl+Space is "sprint and jump".
 let taken = false;
 function talkKey(on) {
-  if (MAC || on === taken || (process.env.TALK_KEY || 'on').toLowerCase() === 'off') return;
+  if (MAC || on === taken) return;                                    // web/mate.js knows whether the user wants these keys
   taken = on;
   if (on) globalShortcut.register('Control+Space', () => {}); else globalShortcut.unregister('Control+Space');
 }
