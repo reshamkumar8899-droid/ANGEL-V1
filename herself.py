@@ -195,7 +195,8 @@ def missed(angel) -> list:
     talk = [["user" if m["role"] == "user" else "assistant", soul.named(soul.plain(angel._parse_gestures(m["content"])[0]))[:2000]] for m in angel._memory.load_recent(30)]
     lost = [{"type": "history", "messages": [t for t in talk if t[1]]}]
     if angel._answer == "waiting" and angel._question:
-        lost += [{"type": "message", "role": "assistant", "content": angel._question}, {"type": "confirm", "text": angel._question}]
+        question = soul.named(angel._question, angel._said)
+        lost += [{"type": "message", "role": "assistant", "content": question}, {"type": "confirm", "text": question}]
     return lost
 
 

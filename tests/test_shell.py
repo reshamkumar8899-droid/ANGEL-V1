@@ -93,6 +93,7 @@ def test_icon():
 # ── Orders about herself ──────────────────────────────────
 import herself  # noqa: E402
 import settings  # noqa: E402
+import soul  # noqa: E402
 import update  # noqa: E402
 
 
@@ -211,13 +212,15 @@ def test_hidden_from_screen_sharing(girl, monkeypatch):
         assert not changed
 
 
-def test_her_window_gets_what_it_missed(girl):
+def test_her_window_gets_what_it_missed(girl, monkeypatch):
     girl._memory.save("user", "tell me a joke")
     girl._memory.save("assistant", "[gesture:nod] Here is one, Daddy!")
     history, = herself.missed(girl)
     assert [who for who, _ in history["messages"]] == ["user", "assistant"] and "gesture" not in history["messages"][1][1]
-    girl._answer, girl._question = "waiting", "Should I delete it?"
-    assert [m["type"] for m in herself.missed(girl)] == ["history", "message", "confirm"]
+    girl._answer, girl._question = "waiting", "Should I delete it, Daddy?"
+    monkeypatch.setattr(soul, "name", lambda: "Sam")
+    _, words, ask = herself.missed(girl)
+    assert (words["type"], words["content"], ask) == ("message", "Should I delete it, Sam?", {"type": "confirm", "text": "Should I delete it, Sam?"})
 
 
 def test_games_are_noticed_while_she_is_hidden(girl, monkeypatch):

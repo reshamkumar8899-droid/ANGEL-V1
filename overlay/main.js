@@ -267,6 +267,7 @@ function makeTray() {
     const picture = nativeImage.createFromPath(MAC ? art('trayTemplate.png') : WINDOWS ? ICON : art('tray@2x.png'));
     if (MAC) picture.setTemplateImage(true);
     tray = new Tray(picture);
+    if (MAC) tray.setIgnoreDoubleClickEvents(true);       // a quick second click is a click too
     if (MAC) for (const click of ['click', 'right-click']) tray.on(click, () => { if (!hidden) comeBack(); tray.popUpContextMenu(menu); });       // there a click opens the menu
     else tray.on('click', () => comeBack());
     drawTray();
