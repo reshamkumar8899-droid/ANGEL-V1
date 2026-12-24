@@ -20,7 +20,7 @@ const between = (a, b) => a + random() * (b - a);
 
 const SIZES = { Small: 250, Medium: 340, Large: 460 };
 const AREA = 2.6;                              // the canvas is this many times her height
-let size = localStorage.mateSize in SIZES ? localStorage.mateSize : 'Medium';
+let size = 'Medium';                            // the settings say which one, see useSetting()
 let H = SIZES[size], P = 1;                    // her height, and pixels per model unit
 let rig, pivot, inner;
 let place = { x: 0, y: 0, scale: 1 };
@@ -520,7 +520,7 @@ addEventListener('contextmenu', e => {
 });
 
 // ── Speech bubble, message box, menu ──────────────────────
-let hideAt = 0, asking = false, hearing = false, chatty = localStorage.mateChatty !== 'off';
+let hideAt = 0, asking = false, hearing = false, chatty = true;
 /** Her words appear one by one while she talks. The rest is already there, but not visible, so the bubble keeps its size. */
 let words = '', wordsAt = 0, wordsShown = -1;
 function showWords(dt) {
@@ -568,7 +568,7 @@ function answer(yes) { send({ type: 'answer', yes }); api.blur(); }
 $('mateYes').onclick = () => answer(true);
 $('mateNo').onclick = () => answer(false);
 addEventListener('keydown', e => { if (e.key === 'Escape') { closeComposer(); closeMenu(); api.blur(); } });
-api.onHint(() => { if (!asking) window.mateSay('Do that once more and I close, Daddy.'); });
+api.onHint(() => { if (!asking) window.mateSay(`Do that once more and I close${window.callMe ? ', ' + window.callMe : ''}.`); });
 
 function openMenu(mx, my) {
   const wake = !$('wakeBtn').classList.contains('off');
@@ -576,11 +576,10 @@ function openMenu(mx, my) {
     ['Talk to me', () => window.toggleMic()],
     ['Type a message', openComposer],
     [`Listening: ${wake ? 'on' : 'off'}`, () => window.toggleWake()],
-    [`Talks by herself: ${chatty ? 'on' : 'off'}`, () => {
-      chatty = !chatty; localStorage.mateChatty = chatty ? 'on' : 'off'; send({ type: 'chatty', on: chatty }); }],
+    [`Talks by herself: ${chatty ? 'on' : 'off'}`, () => set('CHATTY', chatty ? 'off' : 'on')],
     ['Chat history', () => window.toggleChat()],
     mode === 'sit' ? ['Stand up', () => go('stand', 8)] : ['Sit down', () => surface && go('sit', 60)],
-    ...Object.keys(SIZES).filter(s => s !== size).map(s => [`Make me ${s.toLowerCase()}`, () => setSize(s)]),
+    ...Object.keys(SIZES).filter(s => s !== size).map(s => [`Make me ${s.toLowerCase()}`, () => set('SIZE', s)]),
     ['Close Angel', () => api.close()],
   ];
   menu.replaceChildren(...items.map(([label, fn]) => {
@@ -594,9 +593,21 @@ function openMenu(mx, my) {
   menu.style.top = clamp(my, 8, innerHeight - menu.offsetHeight - 8) + 'px';
 }
 function closeMenu() { menu.classList.remove('open'); }
+const set = (name, value) => send({ type: 'set', name, value });
+/** What the user chose in the settings: at the start, and every time it changes. */
+function useSetting(name, value) {
+  if (name === 'SIZE' && value in SIZES && value !== size) setSize(value);
+  if (name === 'CHATTY') chatty = value === 'on';
+}
+/** Older versions kept these two in this window. */
+function moveOldSettings() {
+  if (localStorage.mateSize in SIZES) set('SIZE', localStorage.mateSize);
+  if (localStorage.mateChatty === 'off') set('CHATTY', 'off');
+  localStorage.removeItem('mateSize'); localStorage.removeItem('mateChatty');
+}
 function setSize(s) {
-  size = localStorage.mateSize = s; H = SIZES[s];
-  resize();
+  size = s; H = SIZES[s];
+  if (rig) resize();
   if (surface) y = restY(mode === 'sit');
 }
 function placeUi() {
@@ -643,8 +654,11 @@ window.mateEvent = msg => {
   if (msg.type === 'config') {          // connected again: what was going on before is over
     boardClose();
     asking = hearing = false; bubble.classList.remove('asking'); $('mateEar').classList.remove('open');
-    send({ type: 'mate' }); send({ type: 'chatty', on: chatty });
+    Object.entries(msg.settings).forEach(([name, value]) => useSetting(name, value));
+    moveOldSettings();
+    send({ type: 'mate' });
   }
+  if (msg.type === 'setting') useSetting(msg.name, msg.value);
   if (msg.type === 'game') { gaming = msg.on; api.setGame(gaming); }
   if (msg.type === 'ear') { hearing = msg.on; $('mateEar').classList.toggle('open', hearing); }
   if (msg.type === 'notice') { $('mateHeard').textContent = msg.text; $('mateHeard').classList.add('open'); heardUntil = clock + 5; }
@@ -673,7 +687,7 @@ drive({
     inner.position.y = -(r.hips + r.floor);
     inner.add(r.vrm.scene); pivot.add(inner); r.scene.add(pivot);
     resize();
-    api.place().then(p => { setPlace(p); send({ type: 'mate' }); send({ type: 'chatty', on: chatty }); });
+    api.place().then(p => { setPlace(p); send({ type: 'mate' }); });
     y = -H * 0.6; fellFrom = y - 1000;
     pivot.updateMatrixWorld(true);
     r.vrm.springBoneManager?.reset();

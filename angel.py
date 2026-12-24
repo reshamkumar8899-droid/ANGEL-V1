@@ -32,9 +32,14 @@ load_dotenv(ENV_PATH)
 
 if os.name != "nt":
     import desk      # what Windows does there, on a Mac and on Linux
+import controls
+import herself
 import languages
+import looks
+import settings
 import skills
 import soul      # her character; after .env is loaded
+import update
 import writing
 
 # ── Config ───────────────────────────────────────────────
@@ -53,23 +58,6 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "http://127.0.0.1:31415/v1")
 
 LINES_FILE = os.path.join(BASE_DIR, "my_languages.json")
-
-
-def save_setting(name: str, value: str):
-    """Write one setting to .env and keep everything else in it."""
-    path = os.path.join(BASE_DIR, ".env")
-    try:
-        with open(path, encoding="utf-8", newline="") as f:
-            text = f.read()
-    except OSError:
-        text = ""
-    end = "\r\n" if "\r\n" in text else "\n"
-    lines = [line for line in text.splitlines() if not re.match(rf"\s*{name}\s*=", line)]
-    while lines and not lines[-1].strip():
-        lines.pop()
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(end.join([*lines, f"{name}={value}", ""]))
-    os.environ[name] = value
 
 
 def env_key(name: str) -> str:
@@ -1043,11 +1031,11 @@ class AngelEngine:
         self._saying      = ""                  # so she does not answer her own voice
         self._last_scroll = None
         self._last_seen   = time.time()         # when the user last did something with her
-        self._chatty      = True
+        self._chatty      = settings.on("CHATTY")
         self._drops       = 0
         self._just_called = False
         self._button_until = 0
-        self._wake_active = True
+        self._wake_active = settings.on("LISTEN")
         self._api_key     = env_key("OPENAI_API_KEY" if LLM_BACKEND == "openai" else "GEMINI_API_KEY")
         self._current_model = {"openai": OPENAI_MODEL, "gemini": GEMINI_MODEL}.get(LLM_BACKEND, LOCAL_MODEL)
         self._available_models = []
@@ -1778,8 +1766,18 @@ class AngelEngine:
         return state.value in (2, 3, 4)
 
     # ── Emit helper (thread-safe) ─────────────────────────
+    def _prompt(self) -> str:
+        """Who she is, how she feels, and what the user told her to remember"""
+        try:
+            facts = [text for _, _, text, *_ in self._memory.kept("fact")][-60:]
+        except sqlite3.Error:                   # a broken memory file is no reason to be silent
+            facts = []
+        return soul.prompt(self._mood, facts)
+
     def _emit(self, type_: str, data: dict):
         """Broadcast a message to all connected WebSocket clients."""
+        if type_ in ("message", "reminder", "doing", "notice", "confirm") and data.get("role") != "user" and not data.get("note"):       # her own words
+            data = {k: soul.named(v, self._said) if k in ("content", "text") and isinstance(v, str) else v for k, v in data.items()}
         clients, loop = self._clients.copy(), self._loop
         if not clients or not loop:
             return
@@ -2461,7 +2459,7 @@ class AngelEngine:
         view = self._see(items)
         if view:
             try:
-                answer = self._luna.ask(soul.prompt(self._mood) + soul.LOOK, f"{screen[:5000]}\n\nQUESTION: {question}", image=view.jpeg, timeout=40)
+                answer = self._luna.ask(self._prompt() + soul.LOOK, f"{screen[:5000]}\n\nQUESTION: {question}", image=view.jpeg, timeout=40)
                 if answer:
                     self._luna_works()
                     return answer
@@ -2476,10 +2474,10 @@ class AngelEngine:
                 if getattr(self, "_openai_mode", False):
                     r = self._client.chat.completions.create(
                         model=self._current_model, temperature=0.2, max_tokens=200,
-                        messages=[{"role": "system", "content": soul.prompt(self._mood) + soul.LOOK}, {"role": "user", "content": content}])
+                        messages=[{"role": "system", "content": self._prompt() + soul.LOOK}, {"role": "user", "content": content}])
                     answer = r.choices[0].message.content
                 else:
-                    answer = self._ask(soul.CHARACTER + soul.LOOK, text)
+                    answer = self._ask(soul.character() + soul.LOOK, text)
                 if answer:
                     return answer
             except Exception as e:
@@ -2738,7 +2736,7 @@ class AngelEngine:
             return order or message                 # talk goes to the chat, which answers in the same language
         with self._history_lock:
             talk = [*self._history[-8:], {"role": "user", "content": message}]
-        answer = self._think(soul.prompt(self._mood) + languages.TOGETHER, talk)
+        answer = self._think(self._prompt() + languages.TOGETHER, talk)
         if self._cancelled:
             return None
         tongue, order, say = languages.understood(answer)
@@ -2809,7 +2807,7 @@ class AngelEngine:
         if codes and "en" not in codes:
             codes = [*codes, "en"]                  # her name and her commands
         wish = ",".join(codes) or "auto"
-        save_setting("SPEECH_LANGUAGE", wish)
+        settings.save("SPEECH_LANGUAGE", wish)
         if self._ears and hasattr(self._ears, "write"):
             self._ears.write.listen_in(wish)
         if not codes:
@@ -2867,8 +2865,8 @@ class AngelEngine:
             self._reply_local(message, self.which_brain())
             return
 
-        # 2. Text for the user (writing.py), then lists, what she knows about the user, the weather and more (skills.py)
-        for part in (writing, skills):
+        # 2. Her settings, orders about herself and her looks, text for the user, then lists, the weather and more
+        for part in (settings, herself, looks, writing, controls, skills):
             answer = part.answer(self, message)
             if answer is not None:                                       # "": it is done, and there is nothing to say
                 self._reply_local(message, answer)
@@ -2976,7 +2974,7 @@ class AngelEngine:
         response = self._client.models.generate_content(
             model=GEMINI_MODEL,
             contents=[*self._history, turn("user", prompt)],
-            config=types.GenerateContentConfig(system_instruction=soul.prompt(self._mood)),
+            config=types.GenerateContentConfig(system_instruction=self._prompt()),
         )
         if self._cancelled:
             return
@@ -3017,7 +3015,7 @@ class AngelEngine:
         slow = threading.Timer(5, waking)       # she is still waking up
         slow.start()
         try:
-            text = self._think(soul.prompt(self._mood) + (f"\n\nAnswer in {self._tongue}." if self._tongue else ""), messages)
+            text = self._think(self._prompt() + (f"\n\nAnswer in {self._tongue}." if self._tongue else ""), messages)
         except Exception as e:
             if self._local_ai_down(e):
                 return
@@ -3054,14 +3052,14 @@ class AngelEngine:
 
     def _speak(self, text: str):
         """Say it out loud. Returns False when new words from the user kept her from starting."""
-        text = re.sub(r"\s+", " ", self._UNSPOKEN_RE.sub("", text)).strip()
+        text = re.sub(r"\s+", " ", self._UNSPOKEN_RE.sub("", soul.named(text, self._said))).strip()
         if not text:
             self._emit("status", {"state": "LISTENING"})
             return
         with self._speak_lock:
             self._speaking.set()
             self._saying = text
-            kept_quiet, silent = self._interrupt.is_set(), not has_speaker()        # then her words are only in the bubble
+            kept_quiet, silent = self._interrupt.is_set(), not settings.on("SPEAK") or not has_speaker()        # then her words are only in the bubble
             try:
                 for ready, speak in (
                     (self._xtts,        self._speak_xtts),
@@ -3144,7 +3142,7 @@ class AngelEngine:
 
     def _kept_line(self, text: str) -> str:
         """Where the sound of one of her fixed lines is kept ("Yes, Daddy?"). Nothing from a conversation is kept."""
-        if text not in soul.SPOKEN:
+        if text not in soul.spoken():
             return ""
         folder = os.path.join(tempfile.gettempdir(), "angel_voice")
         os.makedirs(folder, exist_ok=True)
@@ -3153,9 +3151,9 @@ class AngelEngine:
 
     def _prepare_lines(self):
         """Fetch the sound of her quick answers in advance, so she reacts at once."""
-        for text in soul.SPOKEN:
+        for text in soul.spoken():
             path = self._kept_line(text)
-            if os.path.exists(path):
+            if not path or os.path.exists(path):        # "": she calls the user something else now
                 continue
             try:
                 asyncio.run(self._edge_to_file(text, path + ".part"))
@@ -3218,7 +3216,7 @@ class AngelEngine:
     @staticmethod
     def _sentences(text: str) -> list:
         """Cut a reply into pieces of at least 20 letters, so the first one is ready quickly."""
-        if text in soul.SPOKEN:
+        if text in soul.spoken():
             return [text]
         out = []
         for piece in re.findall(r"[^.!?…।۔؟。！？]+[.!?…।۔؟。！？]*[\"')」]*\s*", text) or [text]:
@@ -3377,6 +3375,7 @@ async def ws_handler(websocket):
             "backend": LLM_BACKEND,
             "current_model": engine._current_model,
             "wake_on": engine._wake_active,
+            "settings": settings.chosen(),
         }))
         async for raw in websocket:
             try:
@@ -3396,8 +3395,7 @@ async def ws_handler(websocket):
                     engine.clear_memory()
                     await websocket.send(json.dumps({"type": "status", "state": "LISTENING"}))
                 elif t == "toggle_wake":
-                    engine.listen(not engine._wake_active)
-                    print(f"[Angel] Wake word listener: {'on' if engine._wake_active else 'off'}")
+                    settings.change(engine, "LISTEN", "off" if engine._wake_active else "on")
                     await websocket.send(json.dumps({"type": "wake_state", "on": engine._wake_active}))
                 elif t == "mate":                    # the desktop window
                     if engine._mate is not websocket:
@@ -3416,8 +3414,12 @@ async def ws_handler(websocket):
                     engine.stop_hands()
                 elif t in ("pat", "dropped", "picked", "seated"):           # may take a while in other languages
                     threading.Thread(target=getattr(engine, t), daemon=True).start()
-                elif t == "chatty":
-                    engine._chatty = msg.get("on") is True
+                elif t == "settings":                # the settings window
+                    await websocket.send(json.dumps(settings.view(engine)))
+                elif t == "set":
+                    threading.Thread(target=settings.change, args=(engine, msg.get("name"), msg.get("value")), daemon=True).start()
+                elif t in update.MESSAGES:
+                    threading.Thread(target=update.message, args=(engine, msg), daemon=True).start()
                 elif t == "ping":
                     await websocket.send(json.dumps({"type": "pong"}))
                 elif t == "fetch_models":
@@ -3495,7 +3497,7 @@ def open_browser():
                 break
             print("[Angel] Her window crashed. Bringing her back...")
             time.sleep(2)
-        print("[Angel] Goodbye, Daddy.")
+        print("[Angel] Goodbye.")
         os._exit(0)             # closing her on the desktop closes everything
     # Add a timestamp query param so Chrome never serves a cached page.
     url = f"http://127.0.0.1:{HTTP_PORT}/?_={int(time.time())}"
@@ -3532,7 +3534,7 @@ def main():
     try:
         here.bind(("127.0.0.1", HERE_PORT))
     except OSError:
-        print("[Angel] I'm already here, Daddy! Look around on your desktop.")
+        print("[Angel] I'm already here! Look around on your desktop.")
         time.sleep(4)
         return
 
@@ -3552,7 +3554,7 @@ def main():
         if engine:
             engine._reminders.cancel_all()
             engine._memory._conn.close()
-        print("\n[Angel] Goodbye, Daddy.")
+        print("\n[Angel] Goodbye.")
 
 
 if __name__ == "__main__":

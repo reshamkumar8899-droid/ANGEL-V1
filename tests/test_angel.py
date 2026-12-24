@@ -11,6 +11,7 @@ import angel  # noqa: E402
 import apps  # noqa: E402
 import languages
 import hands  # noqa: E402
+import soul
 import luna  # noqa: E402
 
 
@@ -654,11 +655,11 @@ def test_talk_in_hindi_is_answered_in_one_go(engine, monkeypatch):
 
 
 def test_saving_a_setting_keeps_the_others(tmp_path, monkeypatch):
-    import angel
-    monkeypatch.setattr(angel, "BASE_DIR", str(tmp_path))
+    import settings
+    monkeypatch.setattr(settings, "ENV_PATH", str(tmp_path / ".env"))
     monkeypatch.setenv("SPEECH_LANGUAGE", "auto")
     (tmp_path / ".env").write_bytes(b"LUNA=on\r\nSPEECH_LANGUAGE=en\r\n# note\r\n")
-    angel.save_setting("SPEECH_LANGUAGE", "ta,en")
+    settings.save("SPEECH_LANGUAGE", "ta,en")
     assert (tmp_path / ".env").read_bytes() == b"LUNA=on\r\n# note\r\nSPEECH_LANGUAGE=ta,en\r\n"
 
 
@@ -3190,3 +3191,54 @@ def test_stop_and_questions_work_without_hands(engine):
     engine._answer = "waiting"
     engine.answer(False)
     assert engine._answer == "no" and engine.hands().stopping
+
+
+# ── What she calls the user, and the settings ─────────────
+@pytest.mark.parametrize("line, sam, nobody", [
+    ("Yes, Daddy?", "Yes, Sam?", "Yes?"),
+    ("Hi Daddy! I missed you~", "Hi Sam! I missed you~", "Hi! I missed you~"),
+    ("Daddyyy, I'm bored. Talk to me!", "Sammm, I'm bored. Talk to me!", "Heyyy, I'm bored. Talk to me!"),
+    ("I can't yet, Daddy, because it's closed.", "I can't yet, Sam, because it's closed.", "I can't yet, because it's closed."),
+    ("One moment, Daddy — I'm still working.", "One moment, Sam — I'm still working.", "One moment — I'm still working."),
+    ("Daddy, look at this!", "Sam, look at this!", "Look at this!"),
+    ("यूट्यूब खोल रही हूँ, Daddy", "यूट्यूब खोल रही हूँ, Sam", "यूट्यूब खोल रही हूँ"),
+    ("On it!", "On it!", "On it!"),
+])
+def test_she_uses_the_name_the_user_chose(line, sam, nobody, monkeypatch):
+    monkeypatch.delenv("CALL_ME", raising=False)
+    assert soul.named(line) == line and "Daddy" in soul.character()          # who had her before keeps the old nickname
+    monkeypatch.setenv("CALL_ME", "Sam")
+    assert soul.named(line) == sam
+    monkeypatch.setenv("CALL_ME", "")
+    assert soul.named(line) == nobody
+
+
+def test_the_users_own_daddy_stays(engine, monkeypatch):
+    monkeypatch.setenv("CALL_ME", "Sam")
+    said = "Got it, Daddy. I'll tell you in 5 minutes: call Daddy."
+    assert soul.named(said, "remind me in 5 minutes to call daddy") == "Got it, Sam. I'll tell you in 5 minutes: call Daddy."
+    assert "Daddy" not in soul.character() and "Sam" in soul.character()
+    assert not any("Daddy" in s for s in soul.spoken())
+    monkeypatch.setenv("CALL_ME", "")
+    assert "Daddy" not in soul.character() and '"' not in soul.character().split("\n")[0]
+
+
+def test_what_the_user_told_her_is_in_her_mind(engine):
+    engine._memory.keep("fact", "My sister is called Sara")
+    assert "- My sister is called Sara" in engine._prompt()
+
+
+def test_settings_are_checked_kept_and_told(engine, tmp_path, monkeypatch):
+    import settings
+    monkeypatch.setattr(settings, "ENV_PATH", str(tmp_path / ".env"))
+    monkeypatch.setenv("CALL_ME", "Daddy")
+    told = []
+    monkeypatch.setattr(engine, "_emit", lambda kind, data: told.append((kind, data)))
+    settings.change(engine, "CALL_ME", "  Sam   Lee ")
+    assert (tmp_path / ".env").read_text() == "CALL_ME=Sam Lee\n" and soul.name() == "Sam Lee"
+    assert told[-1] == ("setting", {"name": "CALL_ME", "value": "Sam Lee", "error": "", "again": False})
+    settings.change(engine, "CALL_ME", "a\nLUNA=on")                         # one line stays one line
+    assert "LUNA" not in (tmp_path / ".env").read_text() and told[-1][1]["error"]
+    settings.change(engine, "NO_SUCH_THING", "x")
+    assert (tmp_path / ".env").read_text() == "CALL_ME=Sam Lee\n"
+    assert any(r["name"] == "CALL_ME" and r["value"] == "Sam Lee" for r in settings.view(engine)["rows"])

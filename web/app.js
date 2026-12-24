@@ -9,6 +9,11 @@ const WS_URL = 'ws://127.0.0.1:7772';
 let socket = null;
 let micActive = false;
 let currentBackend = 'local';   // updated on config message
+let callMe = '';                // what Angel calls the user, '' for no name
+function setName(name) {
+  callMe = window.callMe = name || '';
+  document.querySelector('.user-badge').textContent = callMe.toUpperCase();
+}
 
 // ── WebSocket ─────────────────────────────────────────────
 function connect() {
@@ -74,6 +79,7 @@ function handleEvent(msg) {
       break;
     case 'config':
       currentBackend = msg.backend || 'local';
+      setName(msg.settings.CALL_ME);
       window.mateEvent?.(msg);
       showWake(msg.wake_on !== false);
       // Show model picker for OpenAI-compatible backends
@@ -87,6 +93,11 @@ function handleEvent(msg) {
       break;
     case 'models':
       populateModelDropdown(msg.models || [], msg.current || '');
+      break;
+    case 'setting':
+      if (msg.name === 'CALL_ME') setName(msg.value);
+      if (msg.name === 'LISTEN') showWake(msg.value === 'on');
+      window.mateEvent?.(msg);
       break;
     case 'model_changed':
       setCurrentModelDisplay(msg.model);
@@ -234,7 +245,7 @@ function clearTranscript() {
 // ── Text formatting ───────────────────────────────────────
 function formatText(text) {
   return escapeHtml(text)
-    .replace(/\bDaddy\b/g, '<strong>Daddy</strong>')
+    .split(callMe && escapeHtml(callMe)).join(callMe && `<strong>${escapeHtml(callMe)}</strong>`)
     .replace(/\n/g, '<br/>');
 }
 function escapeHtml(str) {
