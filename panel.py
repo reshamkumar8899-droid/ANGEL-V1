@@ -317,16 +317,16 @@ def luna_state(engine) -> dict:
     there = bool(luna.find())
     if not settings.on("LUNA"):
         return {"state": "off", "there": there}
-    if engine._luna is None:
-        return {"state": "off", "there": there, "why": "gemini"}
-    if engine._luna_ready():
+    if not there:
+        return {"state": "missing", "there": False}
+    if engine._luna and engine._luna_ready():
         try:
             engine._luna.start()
             return {"state": "ready", "there": True, "plan": engine._luna.plan or ""}
         except Exception as e:
             engine._luna_failed(e)
     why = str(engine._luna_problem or "")
-    return {"there": there, "state": "missing" if not there else "signed out" if "signed in" in why else "limit" if getattr(engine._luna_problem, "limit", False) else "problem", "why": why[:200]}
+    return {"there": True, "state": "signed out" if "signed in" in why else "limit" if getattr(engine._luna_problem, "limit", False) else "problem", "why": why[:200]}
 
 
 def brain(engine, msg, tell):

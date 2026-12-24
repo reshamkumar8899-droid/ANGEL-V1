@@ -29,7 +29,7 @@ const ICONS = {
   activity: 'M3 5.200l1.400 1.400L7 4M3 11.200l1.400 1.400L7 10M10 5.500h7M10 11.500h7M3.500 16.800H17',
   privacy: 'M5 9h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1M6.700 9V6.300a3.300 3.300 0 0 1 6.600 0V9M10 12.200v1.800',
   help: 'M10 17.500a7.500 7.500 0 1 0 0-15a7.500 7.500 0 0 0 0 15M7.800 7.800c.2-1.300 1.100-2 2.300-2s2.200.8 2.200 1.900c0 1.600-2.200 1.700-2.200 3.300M10.100 13.800v.1',
-  about: 'M10 5.600c3.300 0 5-.8 5-1.700s-1.700-1.700-5-1.700s-5 .8-5 1.700s1.700 1.700 5 1.700M10 9.300v7.500M10 11c-1.500-2.300-4-3-7-2.600c.2 3.300 2.700 5.600 7 5.500M10 11c1.500-2.300 4-3 7-2.600c-.2 3.300-2.700 5.600-7 5.500',
+  about: 'M10 17.500a7.500 7.500 0 1 0 0-15a7.500 7.500 0 0 0 0 15M10 9.200v4.600M10 6.300v.1',
   play: 'M6.500 4.200v11.600l9-5.800z', stop: 'M5.500 5.500h9v9h-9z', edit: 'M4 16l.7-3.300l8.500-8.500a1.500 1.500 0 0 1 2.100 0l.5.500a1.500 1.500 0 0 1 0 2.100l-8.500 8.500z', bin: 'M4 5.500h12M8 5.500V3.500h4v2M5.500 5.500l.7 11h7.600l.7-11M8.500 8.500v5M11.500 8.500v5',
   close: 'M5.500 5.500l9 9M14.500 5.500l-9 9', yes: 'M4.500 10.500l3.700 3.700l7.500-8', turn: 'M8 5l5 5l-5 5', back: 'M12 5l-5 5l5 5', out: 'M8 4.500H4.500v11h11V12M11.500 4h4.500v4.500M16 4l-7 7',
 };
@@ -71,13 +71,14 @@ function offline(on) {
     $('body').inert = on && page !== 'help';
     $('away').replaceChildren(...(on ? [el('span', {}, offline.leaving ? 'Angel is starting again. One moment...' : seen ? "Angel isn't open right now. Start her, and this page goes on by itself." : 'Looking for Angel. Is she open?')] : []));
     $('away').hidden = !on;
+    if (on) $('again').hidden = true;                 // after a start it counts anyway
     if (!on) offline.leaving = false;
   }
 }
 
 function hear(m) {
   if (m.type === 'settings') {
-    const first = !ready, old = shapeOf();
+    const first = !ready;
     Object.assign(store, { rows: m.rows, system: m.system, talk_key: m.talk_key });
     ready = seen = true;
     offline(false);
@@ -85,7 +86,7 @@ function hear(m) {
     if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme; else delete document.documentElement.dataset.theme;
     if (first) open(page, { first: true });
     else if (hear.fresh) { hear.fresh = false; draw(); }
-    else if (old !== shapeOf()) redraw();
+    else if (draw.shape !== shapeOf()) redraw();
     else for (const r of store.rows) if (shown[r.name]) { shown[r.name].set(r.value); }
   } else if (m.type === 'setting') changed(m);
   else if (m.type === 'about') { store.about = m; waiting.about?.(m); }
@@ -132,12 +133,12 @@ function restart() {
 
 // ── Rows ──────────────────────────────────────────────────
 function row(r, extra = {}) {
-  const id = `set-${r.name}`, helped = r.help ? `${id}-help` : undefined;
-  const label = extra.label ?? r.label, saved = el('span', { class: 'saved', 'aria-hidden': 'true' }), wrong = el('p', { class: 'wrong', id: `${id}-wrong`, hidden: true });
+  const id = `set-${r.name}`, helped = (extra.help ?? r.help) ? `${id}-help` : undefined;
+  const label = extra.label ?? r.label, help = extra.help ?? r.help, saved = el('span', { class: 'saved', 'aria-hidden': 'true' }), wrong = el('p', { class: 'wrong', id: `${id}-wrong`, hidden: true });
   const made = (extra.control || KINDS[r.kind] || KINDS.text)(r, { id, helped, change: v => change(r.name, v) });
   const heading = made.group ? el('div', { class: 'name', id: `${id}-label` }, label, saved) : el('div', { class: 'name' }, el('label', { for: id }, label), saved);
   const box = el('div', { class: `row${made.wide ? ' wide' : ''}`, 'data-row': r.name, ...(made.group && { role: made.group, 'aria-labelledby': `${id}-label`, 'aria-describedby': helped }) },
-    el('div', {}, heading, r.help && el('p', { class: 'help', id: helped }, r.help), wrong), el('div', { class: 'do' }, made.node));
+    el('div', {}, heading, help && el('p', { class: 'help', id: helped }, help), wrong), el('div', { class: 'do' }, made.node));
   const field = made.field;
   shown[r.name] = {
     set: made.set,
@@ -227,7 +228,7 @@ const LINES = {                                     // what she says about each 
   computer: ['I live here now. Rent-free!', 'How we share this computer.'],
   memory: ['I remember this because it is about you.', 'All I remember. You can change every line.'],
   activity: ['See? I was busy all day!', 'Everything I did for you, step by step.'],
-  privacy: ['Your secrets stay with me.', 'What stays here, and what goes out.'],
+  privacy: ['No secrets between us. Look!', 'What stays here, and what goes out.'],
   help: ['Pick one! I want to show you.', 'Click a sentence, and I do it.'],
   about: ['A little bit about little me.', 'My version, my files and who helped.'],
 };
@@ -246,6 +247,7 @@ function menu() {
     : el('li', {}, el('a', { href: `?page=${p}`, 'aria-current': p === page && 'page', onclick: e => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); $('find').value = ''; open(p); } }, icon(p), name))));
 }
 function open(p, { first, at, back } = {}) {
+  pagesOpen(false);
   p = p === 'welcome' || PAGES.some(([x]) => x === p) ? p : 'you';
   const moved = p !== page;
   page = p;
@@ -261,6 +263,8 @@ function open(p, { first, at, back } = {}) {
     spot?.querySelector('input, select, button')?.focus({ preventScroll: true });
   }
 }
+function pagesOpen(on) { $('list').classList.toggle('open', on); $('menu').setAttribute('aria-expanded', String(on)); }
+$('menu').addEventListener('click', () => pagesOpen(!$('list').classList.contains('open')));
 addEventListener('popstate', () => open(new URLSearchParams(location.search).get('page') || 'you', { back: true }));
 
 function clear() {
@@ -271,6 +275,7 @@ function clear() {
 }
 function draw() {
   clear();
+  draw.shape = shapeOf();
   if (page === 'welcome') { document.title = 'Welcome to Angel'; return welcome(); }
   menu();
   const name = PAGES.find(([p]) => p === page)[1];
@@ -365,10 +370,10 @@ function voiceRows() {
 
 // ── Hearing ───────────────────────────────────────────────
 const EARS = {
-  loading: ['busy', 'My ears are still on their way. The first time they have to be downloaded, and that can take a few minutes.'],
+  loading: ['busy', 'The ears are still on their way. The first time they have to be downloaded, and that can take a few minutes.'],
   ready: ['good', ''],
   'no sound': ['bad', ''],
-  none: ['bad', "I can't hear on this computer. You can still write to me: click me on your desktop."],
+  none: ['bad', "Hearing doesn't work on this computer. Writing does: click Angel on your desktop."],
 };
 function ears(after) {
   const bars = Array.from({ length: 24 }, () => el('i')), level = el('div', { class: 'level', role: 'img', 'aria-label': 'How loud your microphone is' }, bars), words = el('p', { class: 'help heard', role: 'status' }), box = el('div', { class: 'state' });
@@ -377,7 +382,7 @@ function ears(after) {
   waiting.ears = m => {
     if (m.state === last) return;
     last = m.state;
-    if (m.state === 'ready') return say('good', 'My ears are open. The bar moves when you talk.');
+    if (m.state === 'ready') return say('good', 'Listening. The bar moves when you talk.');
     if (m.state === 'no sound') {
       return say('bad', store.system === 'mac' ? 'No sound arrives. Allow Angel to use the microphone: System Settings, Privacy & Security, Microphone.' : store.system === 'windows' ? 'No sound arrives. Is a microphone plugged in? Windows also has a switch for it: Settings, Privacy & security, Microphone.' : 'No sound arrives. Is a microphone plugged in, and is it switched on in the sound settings?',
         store.system === 'mac' && button('Open that page', () => send('ask_permission', { what: 'microphone' })), button('Look again', () => { send('look_for_microphones'); last = ''; }));
@@ -407,12 +412,12 @@ function brain(done) {
     const app = store.system === 'linux' ? 'the Codex program' : 'the ChatGPT app', get = store.system === 'linux' ? link('How to get Codex', 'https://developers.openai.com/codex/cli') : link('Get the ChatGPT app', CHATGPT);
     const how = {
       checking: () => state('busy', 'Looking for Luna...'),
-      off: () => l.there ? state('', `Luna is off. I found ${app} on this computer, so you only have to switch her on.`) : state('', `Luna needs ${app}, signed in with your own ChatGPT account. The free plan works too, with a smaller allowance.`, get, check()),
+      off: () => l.there ? state('', `Luna is off. ${app[0].toUpperCase() + app.slice(1)} is on this computer, so you only have to switch her on.`) : state('', `Luna needs ${app}, signed in with your own ChatGPT account. It uses the allowance of your plan.`, get, check()),
       ready: () => state('good', `Luna is ready${l.plan ? `, with your ChatGPT plan (${l.plan})` : ''}.`),
-      missing: () => state('bad', `I can't find ${app}. Install it, sign in, and press Check again. Until then I use my free brain.`, get, check()),
+      missing: () => state('bad', `${app[0].toUpperCase() + app.slice(1)} isn't on this computer. Install it, sign in, and press Check again. Until then the backup brain answers.`, get, check()),
       'signed out': () => state('bad', store.system === 'linux' ? 'You aren\'t signed in. Type “codex login” in a terminal, then press Check again.' : 'You aren\'t signed in. Open the ChatGPT app, sign in there, then press Check again.', check()),
-      limit: () => state('', "Your ChatGPT allowance is used up for now. I use my backup brain, and try Luna again by myself.", check()),
-      problem: () => state('bad', "Luna doesn't answer right now. I use my backup brain, and try her again by myself.", check()),
+      limit: () => state('', "Your ChatGPT allowance is used up for now. The backup brain answers until Luna can again.", check()),
+      problem: () => state('bad', "Luna doesn't answer right now. The backup brain answers until she does.", check()),
     };
     luna.replaceChildren((how[l.state] || how.problem)());
   }
@@ -439,7 +444,7 @@ function brain(done) {
 }
 
 // ── What a Mac has to allow ───────────────────────────────
-const ALLOW = { microphone: ['Microphone', 'So that she hears you.'], hands: ['Accessibility', 'So that she can press buttons and type for you.'], eyes: ['Screen recording', 'For screenshots, and for her eyes when you switch them on.'] };
+const ALLOW = { microphone: ['Microphone', 'To hear you.'], hands: ['Accessibility', 'To press buttons and type for you.'], eyes: ['Screen recording', 'For screenshots, and for Luna\'s eyes when you switch them on.'] };
 function permissions() {
   const list = el('div', {});
   waiting.permissions = m => list.replaceChildren(...m.list.map(({ what, ok }) => el('div', { class: 'row' }, el('div', {}, el('div', { class: 'name' }, ALLOW[what][0]), el('p', { class: 'help' }, ALLOW[what][1])),
@@ -519,7 +524,7 @@ function memory() {
   function facts() {
     const f = field('new-fact', 'Something she should know about you', "I'm allergic to nuts");
     return [adder(() => { if (f.box.value.trim()) { send('remember', { kind: 'fact', text: f.box.value }); f.box.value = ''; } f.box.focus(); }, f.node),
-      ...(all.facts.length ? [...many(all.facts.map(x => item('fact', x)), all.facts.map(x => x.text), 'fact'), button('Delete everything about you', () => dropAll('fact', 'Delete everything about you?', `${plural(all.facts.length, 'line')}. This can't be undone.`), 'plain risky')]
+      ...(all.facts.length ? [...many(all.facts.map(x => item('fact', x)), all.facts.map(x => x.text), 'fact'), button('Delete everything about you', () => dropAll('fact', 'Delete everything about you?', `${plural(all.facts.length, 'line')}. This can't be undone.`), 'plain risky flush')]
         : [el('p', { class: 'empty' }, 'She doesn\'t know anything about you yet. Write it above, or tell her: “remember that my sister\'s birthday is on 4 May”.')])];
   }
   function lists() {
@@ -542,7 +547,7 @@ function memory() {
     const form = x => {
       const id = x ? `r${x.id}` : 'new-r', what = field(`${id}-what`, 'What', 'call Sara'), when = field(`${id}-when`, 'When', '', { type: 'datetime-local' });
       const often = el('select', { id: `${id}-often` }, [...REPEAT, ...(x && !REPEAT.some(([v]) => v === x.repeat) ? [[x.repeat, `Again and again (${x.when})`]] : [])].map(([v, n]) => el('option', { value: v }, n)));
-      what.box.value = x?.label ?? ''; when.box.value = local(x?.at ?? Math.ceil(Date.now() / 36e5) * 3600 + 3600); often.value = x?.repeat ?? '';
+      what.box.value = x?.label ?? ''; when.box.value = local(x?.at ?? new Date().setMinutes(120, 0, 0) / 1000); often.value = x?.repeat ?? '';
       return { what: what.box, fields: [what.node, when.node, el('label', {}, 'How often', often)], data: () => ({ kind: 'reminder', text: what.box.value, at: new Date(when.box.value).getTime() / 1000, repeat: often.value }), ok: () => when.box.value || (when.box.focus(), false) };
     };
     const line = x => {
@@ -558,37 +563,39 @@ function memory() {
     };
     const f = form();
     return [adder(() => { if (f.ok()) { send('remember', f.data()); f.what.value = ''; f.what.focus(); } }, ...f.fields),
-      ...(all.reminders.length ? [el('ul', { class: 'items' }, all.reminders.map(line)), all.reminders.length > 1 && button('Delete all reminders', () => dropAll('reminder', 'Delete all reminders?', `${plural(all.reminders.length, 'reminder')}. This can't be undone.`), 'plain risky')].filter(Boolean)
+      ...(all.reminders.length ? [el('ul', { class: 'items' }, all.reminders.map(line)), all.reminders.length > 1 && button('Delete all reminders', () => dropAll('reminder', 'Delete all reminders?', `${plural(all.reminders.length, 'reminder')}. This can't be undone.`), 'plain risky flush')].filter(Boolean)
         : [el('p', { class: 'empty' }, 'Nothing is planned. Add one above, or say “remind me to drink water in 10 minutes”.')])];
   }
 
   function chats() {
     const find = el('input', { type: 'search', id: 'chat-find', placeholder: 'Search your chats', 'aria-label': 'Search your chats', oninput: () => { clearTimeout(chats.soon); chats.soon = setTimeout(fresh, 250); } });
-    const list = el('div', {}), more = button('Show older ones', () => send('chats', { search: find.value, before: oldest })), none = el('p', { class: 'empty', role: 'status' });
+    const list = el('div', {}), more = button('Show older ones', () => send('chats', { search: find.value, before: oldest }), 'small'), talk = el('div', { class: 'talk', tabindex: 0, role: 'region', 'aria-label': 'Your chats' }, more, list), none = el('p', { class: 'empty', role: 'status' });
     let oldest = null, days = {};
     const fresh = () => { oldest = null; send('chats', { search: find.value }); };
     more.hidden = none.hidden = true;
     waiting.chats = m => {
       if (m.search !== find.value || (m.before ?? null) !== oldest) return;       // an answer to an older question
-      if (oldest === null) { list.replaceChildren(); days = {}; }
+      const first = oldest === null, below = talk.scrollHeight - talk.scrollTop;
+      if (first) { list.replaceChildren(); days = {}; }
       for (const x of m.list) {
         const at = new Date(x.at), key = x.at.slice(0, 10);
         if (!days[key]) {
           days[key] = el('ul', { class: 'chat' });
-          list.append(el('section', {}, el('div', { class: 'head' }, el('h2', {}, dayName(at)), !find.value && button('Delete this day', async () => { if (await ask(`Delete the chats of ${dayName(at)}?`, "She forgets what you talked about that day. This can't be undone.", 'Delete')) send('forget_chats', { day: key }); }, 'plain small risky')), days[key]));
+          list.prepend(el('section', {}, el('div', { class: 'head' }, el('h2', {}, dayName(at)), !find.value && button('Delete this day', async () => { if (await ask(`Delete the chats of ${dayName(at)}?`, "She forgets what you talked about that day. This can't be undone.", 'Delete')) send('forget_chats', { day: key }); }, 'plain small risky')), days[key]));
         }
         days[key].prepend(el('li', { class: x.me ? 'me' : '' }, el('span', { class: 'hidden' }, x.me ? 'You: ' : 'Angel: '), el('span', { dir: 'auto' }, x.text), el('time', { datetime: x.at }, TIME.format(at))));
         oldest = x.id;
       }
       more.hidden = !m.more;
       none.hidden = !!list.firstChild; none.textContent = m.search ? 'Nothing with these words.' : 'No chats yet.';
-      all_.hidden = !list.firstChild;
+      all_.hidden = talk.hidden = !list.firstChild;
+      talk.scrollTop = first ? talk.scrollHeight : talk.scrollHeight - below;
     };
     waiting.chats_changed = fresh;
     waiting.saved = m => toast(`Saved as “${m.name}” in ${m.folder}.`, 'Show it', () => send('show_file', { what: 'saved' }));
     const all_ = el('div', { class: 'do' }, button('Save all as a text file', () => send('save_chats')), button('Delete all chats', async () => { if (await ask('Delete all chats?', "She forgets everything you talked about. What is under “About you”, your lists and your reminders stay. This can't be undone.", 'Delete')) send('forget_chats', { all: true }); }, 'risky'));
     fresh();
-    return [el('div', { class: 'add' }, el('label', {}, find), all_), none, list, more];
+    return [el('div', { class: 'add' }, el('label', {}, find), all_), none, talk];
   }
   send('memory');
   if (tab === 'chat') setTimeout(() => paint(true));
@@ -609,11 +616,11 @@ function activity() {
       if (dayKey(at) !== day) { day = dayKey(at); box = el('section', {}, el('div', { class: 'head' }, el('h2', {}, dayName(at)))); list.append(box); }
       box.append(el('details', { class: 'job', 'data-id': j.id, open: open.has(String(j.id)) }, el('summary', {}, el('span', { class: 'turn' }, icon('turn')), el('div', {}, el('span', { dir: 'auto' }, j.asked), ' ', el('span', { class: 'when' }, TIME.format(at))), el('span', { class: `how ${j.state}` }, end[j.state] || '')),
         el('div', { class: 'inside' }, j.steps.length > 0 && el('ol', {}, j.steps.map(([text, ok]) => el('li', { class: ok ? '' : 'no' }, icon(ok ? 'yes' : 'close'), el('span', { dir: 'auto' }, ok ? '' : el('span', { class: 'hidden' }, 'Didn\'t work: '), text)))),
-          j.result && el('p', { dir: 'auto' }, j.result), button('Delete this', () => send('forget_jobs', { id: j.id }), 'plain small risky'))));
+          j.result && el('p', { dir: 'auto' }, j.result), button('Delete this', () => send('forget_jobs', { id: j.id }), 'plain small risky flush'))));
     }
     if (!last.length) list.append(el('p', { class: 'empty' }, valueOf('KEEP_JOBS') === 'off' ? 'Nothing is written down.' : 'Nothing yet. When she opens, presses or types something for you, it stands here.'));
     if (last.length > limit) list.append(button(`Show ${plural(last.length - limit, 'older one')}`, () => { limit += 100; paint(); }));
-    if (last.length) list.append(el('div', { class: 'do' }, button('Delete everything here', async () => { if (await ask('Delete everything here?', `${plural(last.length, 'job')}. This can't be undone.`, 'Delete')) send('forget_jobs', { all: true }); }, 'plain risky')));
+    if (last.length) list.append(el('div', { class: 'do' }, button('Delete everything here', async () => { if (await ask('Delete everything here?', `${plural(last.length, 'job')}. This can't be undone.`, 'Delete')) send('forget_jobs', { all: true }); }, 'plain risky flush')));
   }
   waiting.jobs = m => { last = m.list; paint(); };
   waiting.jobs_changed = () => send('jobs');
@@ -680,7 +687,7 @@ function about() {
 
 const pages = {
   voice: () => ({ rows: voiceRows() }),
-  hearing: () => ({ first: el('section', {}, ears()), after: { MICROPHONE: el('div', { class: 'do' }, button('Look for new microphones', () => { send('look_for_microphones'); toast('Looking...'); }, 'plain small')) } }),
+  hearing: () => ({ first: el('section', {}, ears()), after: { MICROPHONE: el('div', { class: 'do' }, button('Look for new microphones', () => { send('look_for_microphones'); toast('Looking...'); }, 'plain small flush')) } }),
   brain: () => {
     const b = brain(), list = el('select', { id: 'service-models', 'aria-label': 'Models of this service', hidden: true, onchange: () => { if (list.value) change('OPENAI_MODEL', list.value); } }), said = el('p', { class: 'help', role: 'status' }), test = button('Test', () => { test.disabled = true; said.textContent = 'Asking...'; if (!send('try_service')) test.disabled = false; });
     waiting.service = m => {
@@ -754,7 +761,7 @@ function welcome() {
     const keep = () => { if (name.value.trim() !== valueOf('CALL_ME')) change('CALL_ME', name.value); };
     name.addEventListener('change', keep);
     name.addEventListener('keydown', e => { if (e.key === 'Enter') { keep(); go(step + 1); } });
-    return { title: "Hi, I'm Angel!", text: 'I live on your desktop, talk with you and do things for you. What should I call you?', leave: keep, stuff: [el('label', { class: 'hidden', for: 'welcome-name' }, 'What should Angel call you?'), name, rowOf('MANNER', { label: 'And how should I be?' })], ready: () => setTimeout(() => name.focus(), 50) };
+    return { title: "Hi, I'm Angel!", text: 'I live on your desktop, talk with you and do things for you. What should I call you?', leave: keep, stuff: [el('label', { class: 'hidden', for: 'welcome-name' }, 'What should Angel call you?'), name, rowOf('MANNER', { label: 'And how should I be?', help: '' })], ready: () => setTimeout(() => name.focus(), 50) };
   }
   function voice() {
     const v = voiceRows(), sad = el('p', { class: 'help', role: 'status' });
@@ -764,7 +771,7 @@ function welcome() {
   }
   function hearing() {
     const good = el('div', {}), piece = ears(text => { if (/\S/.test(text)) good.replaceChildren(state('good', playful() ? 'That was for me! We understand each other.' : 'I heard you. That works.')); });
-    return { title: 'Can I hear you?', text: 'Say: “Angel, hello!” I understand you on this computer, and your voice never leaves it.', stuff: [piece, good, rowOf('MICROPHONE'), rowOf('SPEECH_LANGUAGE')] };
+    return { title: 'Can I hear you?', text: 'Say: “Angel, hello!” I understand you on this computer, and your voice never leaves it.', stuff: [piece, good, rowOf('MICROPHONE'), rowOf('SPEECH_LANGUAGE', { label: 'Languages you speak to me', help: 'I understand every language by myself. If I often mix them up, choose yours.' })] };
   }
   function allow() {
     return { title: 'What your Mac asks you', text: 'Your Mac wants you to decide what I may do. Each button opens the right page: switch on Angel there. You can also do it later.', stuff: permissions() };
@@ -772,7 +779,7 @@ function welcome() {
   function mind() {
     const b = brain();
     return { title: 'Do you want me to be smart?', text: 'I can open programs, play music and remind you just like that. For real talks and bigger jobs I need a brain. One is enough, and you can choose later.',
-      stuff: [el('section', {}, el('h2', {}, 'Luna, the smart one'), el('p', { class: 'help' }, 'Best for everything. Uses your own ChatGPT account. What you ask goes to OpenAI.'), b.luna, rowOf('LUNA', { label: 'Use Luna' })),
+      stuff: [el('section', {}, el('h2', {}, 'Luna, the smart one'), el('p', { class: 'help' }, 'Best for everything. Uses your own ChatGPT account. What you ask goes to OpenAI, and for jobs on the screen also the words in that window.'), b.luna, rowOf('LUNA', { help: '' })),
         el('section', {}, el('h2', {}, 'Gemma, the free one'), el('p', { class: 'help' }, 'Good for chatting. Runs on this computer, and nothing you ask leaves it.'), b.free)] };
   }
   function tryIt() {
