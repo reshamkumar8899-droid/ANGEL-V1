@@ -1,34 +1,33 @@
-"""Angel's hands: she finds buttons and text boxes through Windows accessibility (the same
+"""Angel's hands: she finds buttons and text boxes through accessibility (the same
 information screen readers use), and works the real mouse and keyboard.
 
-Nothing here takes a picture of the screen or sends anything anywhere."""
-import ctypes
+What she understands, what she may do and what needs a yes is here, for every computer.
+How a window is found or a key is pressed is in hands_windows.py, hands_mac.py and hands_linux.py.
+Nothing here sends anything anywhere."""
 import difflib
+import os
 import re
+import sys
 import threading
 import time
 import unicodedata
-from ctypes import wintypes
 from dataclasses import dataclass
 
-user32 = ctypes.WinDLL("user32", use_last_error=True)
-kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-dwmapi = ctypes.WinDLL("dwmapi")
-user32.GetForegroundWindow.restype = wintypes.HWND
-user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
-for _f in ("IsWindowVisible", "IsIconic", "SetForegroundWindow", "GetWindowTextLengthW"):
-    getattr(user32, _f).argtypes = [wintypes.HWND]
-user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
-user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
-user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
-dwmapi.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
-user32.SetProcessDpiAwarenessContext.argtypes = [ctypes.c_void_p]
-user32.FindWindowW.argtypes, user32.FindWindowW.restype = [wintypes.LPCWSTR, wintypes.LPCWSTR], wintypes.HWND
-user32.SendMessageTimeoutW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM, wintypes.UINT, wintypes.UINT, ctypes.c_void_p]
-user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))    # work in real pixels
+from screen import TERMINAL as _TERMINAL, TERMINALS as _TERMINALS, Element, Window, secret  # noqa: F401
+
+MAC, ALSO = sys.platform == "darwin", {}
+if os.name == "nt":
+    import hands_windows as system
+else:
+    from desk import ALSO                       # what people call a program there: "file explorer" is the Finder
+    if MAC:
+        import hands_mac as system
+    else:
+        import hands_linux as system
+from_system = ("SYSTEM", "trouble", "windows", "shell_window", "show_desktop", "open_menus", "in_front", "fills_screen", "covered", "frozen", "as_admin", "focus", "exists", "on_top",
+               "ask_to_close", "arrange", "is_folder", "things", "quiet_way", "focused", "writing_in", "name_at", "snapshot", "ready_to_type", "key", "letter", "done_typing", "cursor", "move_mouse",
+               "mouse_button", "wheel", "escape_pressed", "forget_escape")
+globals().update({name: getattr(system, name) for name in from_system})
 
 
 class Stopped(Exception):
@@ -48,35 +47,9 @@ class Playing(Stopped):
 
 
 # ── Windows ───────────────────────────────────────────────
-@dataclass
-class Window:
-    hwnd: int
-    title: str
-    pid: int
-    rect: tuple        # left, top, right, bottom
-    shell: str = ""         # "desktop" or "menu": a part of Windows itself, never closed
-
-    @property
-    def program(self) -> str:
-        """'chrome' for chrome.exe"""
-        import psutil
-        try:
-            return psutil.Process(self.pid).name().lower().removesuffix(".exe")
-        except Exception:
-            return ""
-
-    @property
-    def label(self) -> str:
-        return self.title if not self.terminal or _TERMINAL.search(self.title) else f"Terminal: {self.title}"
-
-    @property
-    def terminal(self) -> bool:
-        return self.program in _TERMINALS or bool(_TERMINAL.search(self.title))
-
-
-_TERMINALS = {"windowsterminal", "openconsole", "conhost", "cmd", "powershell", "pwsh", "wezterm-gui", "alacritty", "mintty", "putty"}
 _PRECIOUS = _TERMINALS | {"claude", "code", "cursor", "windsurf", "devenv", "pycharm64", "idea64", "studio64"}     # work may be running in there
-_BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera", "opera_gx", "vivaldi", "arc", "zen", "chromium"}
+_BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera", "opera_gx", "vivaldi", "arc", "zen", "chromium", "safari", "epiphany", "librewolf"}
+FILE_PROGRAMS = {"explorer", "finder", "nautilus", "dolphin", "thunar", "nemo", "caja", "pcmanfm", "pcmanfm-qt"}      # they show the files and folders
 _PROGRAMS = {"edge": "msedge", "microsoft edge": "msedge", "google chrome": "chrome", "word": "winword", "powerpoint": "powerpnt", "vs code": "code",
              "vscode": "code", "visual studio code": "code", "file explorer": "explorer", "files": "explorer", "opera": "opera", "terminal": "windowsterminal",
              "command prompt": "cmd", "task manager": "taskmgr", "paint": "mspaint", "obs": "obs64", "vlc": "vlc"}
@@ -88,7 +61,7 @@ def called_so(what: str, found: list) -> list:
     low = what.lower().strip()
     if low in ("browser", "web browser", "internet", "internet browser"):
         return [w for w in found if w.program in _BROWSERS]
-    exact = [w for w in found if w.program in (_PROGRAMS.get(low, low), low.replace(" ", ""))]
+    exact = [w for w in found if w.program in (_PROGRAMS.get(low, low), low.replace(" ", ""), *ALSO.get(low, ()))]
     if exact:
         return exact
     named = []
@@ -101,218 +74,15 @@ def called_so(what: str, found: list) -> list:
     return sorted(named, key=lambda w: w.program in _BROWSERS)      # the app before a page with the same name
 
 
-_SHELL = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow",
-          "XamlExplorerHostIslandWindow", "TopLevelWindowForOverflowXamlIsland"}
-
-
-def windows(skip_pids=(), small=False) -> list:
-    """Visible windows, front to back, without the desktop, the taskbar and Angel herself. With small: only the minimized ones."""
-    found = []
-
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    def each(hwnd, _):
-        if not user32.IsWindowVisible(hwnd) or bool(user32.IsIconic(hwnd)) != small:
-            return True
-        n = user32.GetWindowTextLengthW(hwnd)
-        if not n or user32.GetWindowLongW(hwnd, -20) & 0x80:        # tool windows
-            return True
-        cloaked = wintypes.DWORD()
-        dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4)
-        cls = ctypes.create_unicode_buffer(128)
-        user32.GetClassNameW(hwnd, cls, 128)
-        pid = wintypes.DWORD()
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        if cloaked.value or cls.value in _SHELL or pid.value in skip_pids:
-            return True
-        title = ctypes.create_unicode_buffer(n + 1)
-        user32.GetWindowTextW(hwnd, title, n + 1)
-        if title.value.startswith("A.N.G.E.L"):                     # her own console
-            return True
-        r = wintypes.RECT()
-        if dwmapi.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(r), 16):
-            user32.GetWindowRect(hwnd, ctypes.byref(r))
-        if not small and (r.right - r.left < 60 or r.bottom - r.top < 40):
-            return True
-        found.append(Window(hwnd, title.value, pid.value, (r.left, r.top, r.right, r.bottom)))
-        return True
-
-    user32.EnumWindows(each, 0)
-    return found
-
-
-def shell_window(hwnd):
-    """The desktop, the Start menu, quick settings and the like, or None when this is an ordinary window."""
-    cls = ctypes.create_unicode_buffer(128)
-    if not hwnd or not user32.IsWindowVisible(hwnd) or not user32.GetClassNameW(hwnd, cls, 128):
-        return None
-    if cls.value not in _SHELL and not re.search(r"ControlCenter|NotificationCenter", cls.value) or "TrayWnd" in cls.value:
-        return None
-    title, r = ctypes.create_unicode_buffer(100), wintypes.RECT()
-    user32.GetWindowTextW(hwnd, title, 100)
-    user32.GetWindowRect(hwnd, ctypes.byref(r))
-    desktop = cls.value in ("Progman", "WorkerW")
-    return Window(hwnd, "Desktop" if desktop else title.value or "Windows menu", _pid(hwnd), (r.left, r.top, r.right, r.bottom), "desktop" if desktop else "menu")
-
-
-def show_desktop() -> bool:
-    """Minimize everything and go to the desktop. Unlike Win+D, doing it twice doesn't undo it."""
-    user32.SendMessageTimeoutW(user32.FindWindowW("Shell_TrayWnd", None), 0x111, 419, 0, 2, 2000, None)
-    time.sleep(0.5)
-    desktop = user32.FindWindowW("Progman", None)
-    return bool(desktop) and (focus(desktop) or bool(shell_window(user32.GetForegroundWindow())))
-
-
-_MENUS = {"#32768", "Microsoft.UI.Content.PopupWindowSiteBridge", "Xaml_WindowedPopupClass"}
-
-
-def open_menus(pid) -> list:
-    """Menus that are open in a program. They are windows of their own."""
-    found = []
-
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    def each(hwnd, _):
-        cls = ctypes.create_unicode_buffer(128)
-        if user32.IsWindowVisible(hwnd) and user32.GetClassNameW(hwnd, cls, 128) and cls.value in _MENUS and _pid(hwnd) == pid:
-            found.append(hwnd)
-        return True
-    user32.EnumWindows(each, 0)
-    return found
-
-
 def minimized(skip_pids=()) -> list:
     return windows(skip_pids, small=True)
 
 
-def in_front():
-    return user32.GetForegroundWindow()
-
-
-def fills_screen(hwnd) -> bool:
-    """Does this window cover its whole monitor, taskbar too?"""
-    r, info = wintypes.RECT(), (wintypes.DWORD * 10)(40)            # MONITORINFO: size, monitor, work area, flags
-    user32.GetWindowRect(hwnd, ctypes.byref(r))
-    user32.MonitorFromWindow.restype = wintypes.HMONITOR
-    user32.GetMonitorInfoW(wintypes.HMONITOR(user32.MonitorFromWindow(wintypes.HWND(hwnd), 2)), ctypes.byref(info))
-    left, top, right, bottom = (ctypes.c_int32(n).value for n in info[1:5])
-    return r.left <= left and r.top <= top and r.right >= right and r.bottom >= bottom
-
-
-def _pid(hwnd) -> int:
-    pid = wintypes.DWORD()
-    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-    return pid.value
-
-
-def _window_at(x, y):
-    user32.WindowFromPoint.argtypes, user32.WindowFromPoint.restype = [wintypes.POINT], wintypes.HWND
-    user32.GetAncestor.argtypes, user32.GetAncestor.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
-    return user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(int(x), int(y))), 2)
-
-
-def covered(hwnd, x, y, own=()) -> bool:
-    """Would a click there land in another window, or next to the screen? Menus of the same program are fine, and so is Angel."""
-    there = _window_at(x, y)
-    return not there or there != hwnd and _pid(there) != _pid(hwnd) and _pid(there) not in own
-
-
-def frozen(hwnd) -> bool:
-    return bool(user32.IsHungAppWindow(wintypes.HWND(hwnd)))
-
-
-def as_admin(pid) -> bool:
-    """Does it run as administrator while Angel doesn't? Then Windows silently drops her clicks and keys."""
-    if ctypes.windll.shell32.IsUserAnAdmin():
-        return False
-    advapi32 = ctypes.WinDLL("advapi32")
-    kernel32.OpenProcess.restype = wintypes.HANDLE
-    process, token = wintypes.HANDLE(kernel32.OpenProcess(0x1000, False, pid)), wintypes.HANDLE()
-    if not process:
-        return False
-    try:
-        if not advapi32.OpenProcessToken(process, 8, ctypes.byref(token)):
-            return True
-        raised, size = wintypes.DWORD(), wintypes.DWORD()
-        advapi32.GetTokenInformation(token, 20, ctypes.byref(raised), 4, ctypes.byref(size))
-        kernel32.CloseHandle(token)
-        return bool(raised.value)
-    finally:
-        kernel32.CloseHandle(process)
-
-
-def focus(hwnd) -> bool:
-    if user32.GetForegroundWindow() != hwnd:
-        user32.keybd_event(0x12, 0, 0, 0)        # Windows allows the switch right after an Alt press
-        user32.SetForegroundWindow(hwnd)
-        user32.keybd_event(0x12, 0, 2, 0)
-        for _ in range(20):
-            if user32.GetForegroundWindow() == hwnd:
-                break
-            time.sleep(0.02)
-    return user32.GetForegroundWindow() == hwnd
-
-
 # ── What's on screen ──────────────────────────────────────
-@dataclass
-class Element:
-    name: str
-    role: str
-    rect: tuple
-    password: bool = False
-    state: str = ""         # what is typed in it, or "on" / "off" / "selected"
-
-    @property
-    def center(self):
-        left, top, right, bottom = self.rect
-        return (left + right) // 2, (top + bottom) // 2
-
-
-_ROLES = {50000: "button", 50002: "checkbox", 50003: "dropdown", 50004: "text box", 50005: "link",
-          50007: "item", 50011: "menu item", 50013: "option", 50015: "slider", 50019: "tab",
-          50024: "item", 50029: "item", 50030: "document", 50031: "button", 50035: "header"}
-_uia = None
-
-
-def _automation():
-    global _uia
-    import comtypes
-    import comtypes.client
-    comtypes.CoInitialize()
-    if _uia is None:
-        comtypes.client.GetModule("UIAutomationCore.dll")
-        from comtypes.gen import UIAutomationClient
-        _uia = UIAutomationClient
-    auto = comtypes.client.CreateObject(_uia.CUIAutomation8, interface=_uia.IUIAutomation2)
-    auto.TransactionTimeout = 8000          # Windows waits 20 seconds for a stuck program
-    return auto
-
-
-# A password that is being shown looks like any other box to Windows, so its name counts too
-_SECRET = re.compile(r"\b(?:password|passcode|passphrase|passwort|contraseña|mot de passe)\b|पासवर्ड|پاس ?ورڈ", re.I)
-
-
-def _secret(name, kind) -> bool:
-    return kind == 50004 and bool(_SECRET.search(name or ""))
-
-
-def _state(e, role) -> str:
-    try:
-        if e.CachedIsPassword or _secret(e.CachedName, e.CachedControlType):
-            return ""
-        if role in ("text box", "dropdown"):
-            return re.sub(r"\s+", " ", str(e.GetCachedPropertyValue(30045) or ""))[:60]
-        if role == "checkbox":
-            return {0: "off", 1: "on"}.get(e.GetCachedPropertyValueEx(30086, True), "")
-        if role in ("tab", "option", "item") and e.GetCachedPropertyValueEx(30079, True) is True:
-            return "selected"
-    except Exception:
-        pass
-    return ""
-
-
-def elements(hwnd, limit=400) -> list:
+def elements(hwnd) -> list:
     """What is in a window. Empty when it closed or didn't answer."""
     try:
-        return [] if frozen(hwnd) else _elements(hwnd)
+        return [] if frozen(hwnd) else things(hwnd)
     except Stopped:
         raise
     except Exception as e:
@@ -320,49 +90,7 @@ def elements(hwnd, limit=400) -> list:
         return []
 
 
-def _elements(hwnd, limit=400, want=None) -> list:
-    """Things that can be clicked or typed into in a window, top to bottom. want: only the real thing behind this one, or None."""
-    auto = _automation()
-    root = auto.ElementFromHandle(hwnd)
-    cache = auto.CreateCacheRequest()
-    for prop in (30005, 30003, 30001, 30019, 30010, 30045, 30086, 30079):
-        # name, type, rectangle, password, enabled, value, ticked, selected
-        cache.AddProperty(prop)
-    kinds = None
-    for role in _ROLES:
-        c = auto.CreatePropertyCondition(30003, role)
-        kinds = c if kinds is None else auto.CreateOrCondition(kinds, c)
-    shown = auto.CreateAndCondition(auto.CreatePropertyCondition(30022, False), kinds)
-    found = root.FindAllBuildCache(_uia.TreeScope_Descendants, shown, cache)
-    out = []
-    for i in range(min(found.Length, 2000)):
-        e = found.GetElement(i)
-        r = e.CachedBoundingRectangle
-        name = re.sub(r"\s+", " ", e.CachedName or "").strip()
-        role = _ROLES.get(e.CachedControlType, "item")
-        if r.right - r.left < 4 or r.bottom - r.top < 4 or not e.CachedIsEnabled:
-            continue
-        if not name and role != "text box":
-            continue
-        if want:
-            if (name[:90], role, (r.left, r.top, r.right, r.bottom)) == (want.name, want.role, want.rect):
-                return e
-            continue
-        out.append(Element(name[:90], role, (r.left, r.top, r.right, r.bottom),
-                           bool(e.CachedIsPassword) or _secret(name, e.CachedControlType), _state(e, role)))
-        if len(out) >= limit:
-            break
-    return None if want else sorted(out, key=lambda e: (e.rect[1] // 12, e.rect[0]))
-
-
 # ── Pressing without the mouse ────────────────────────────
-# Windows can press most buttons for her, so the user keeps the mouse. In a list one press only selects,
-# and a slider needs a real drag: those are not here.
-_WAYS = {"button": ("Invoke", "Toggle", "ExpandCollapse"), "link": ("Invoke",), "menu item": ("Invoke", "ExpandCollapse"),
-         "checkbox": ("Toggle",), "tab": ("SelectionItem",), "option": ("SelectionItem",), "dropdown": ("ExpandCollapse",)}
-_PATTERNS = {"Invoke": 10000, "ExpandCollapse": 10005, "SelectionItem": 10010, "Toggle": 10015}
-
-
 class QuietPress(threading.Thread):
     """Finds the button first (`way`), and presses it when told to. In its own thread, because
     some programs only answer when the window they opened is closed again."""
@@ -375,16 +103,9 @@ class QuietPress(threading.Thread):
         self.start()
 
     def run(self):
+        act = None
         try:
-            e = _elements(self.hwnd, want=self.element)
-            pattern = None
-            if e and self.element.role == "text box":
-                self.way = "" if self.element.state else "SetFocus"     # text in it: a click decides where the typing goes
-            for name in _WAYS.get(self.element.role, ()) if e else ():
-                found = e.GetCurrentPattern(_PATTERNS[name])
-                if found:
-                    pattern, self.way = found.QueryInterface(getattr(_uia, f"IUIAutomation{name}Pattern")), name
-                    break
+            self.way, act = quiet_way(self.hwnd, self.element)
         except Exception as problem:
             self.way = ""
             print(f"[Angel] Pressing quietly: {type(problem).__name__}")
@@ -393,18 +114,7 @@ class QuietPress(threading.Thread):
         if not self.way or not self._go.wait(60) or not self.wanted:
             return
         try:
-            if self.way == "SetFocus":
-                e.SetFocus()
-            elif self.way == "Invoke":
-                pattern.Invoke()
-            elif self.way == "Toggle":
-                pattern.Toggle()
-            elif self.way == "SelectionItem":
-                pattern.Select()
-            elif pattern.CurrentExpandCollapseState == 1:
-                pattern.Collapse()
-            else:
-                pattern.Expand()
+            act()
         except Exception as problem:
             self.error = type(problem).__name__
         finally:
@@ -425,48 +135,19 @@ class QuietPress(threading.Thread):
         self._go.set()
 
 
-def focused():
-    """(is a password box, rectangle) of what the keyboard is typing into, or None."""
-    try:
-        e = _automation().GetFocusedElement()
-        r = e.CurrentBoundingRectangle
-        return bool(e.CurrentIsPassword) or _secret(e.CurrentName, e.CurrentControlType), (r.left, r.top, r.right, r.bottom)
-    except Exception:
-        return None
-
-
-def writing_in():
-    """(name, role) of what has the keyboard, or ('', '')."""
-    try:
-        e = _automation().GetFocusedElement()
-        return re.sub(r"\s+", " ", e.CurrentName or "").strip()[:90], _ROLES.get(e.CurrentControlType, "item")
-    except Exception:
-        return "", ""
-
-
 # Enter in these only looks something up or finishes a name. Anywhere else it can send a message, so she asks.
 _HARMLESS_ENTER = re.compile(r"\b(?:search|find|filter|look ?up|address(?: and search)? bar|where to|go to)\b|खोज|تلاش", re.I)
 
 
 def enter_is_harmless(w, box) -> bool:
     name, role = writing_in()
+    if MAC and w.program == "finder" and is_folder(w):  # it gives a file its name there, and never opens one
+        return True
     if role != "text box" or w.shell == "menu" or w.terminal or w.program in _PRECIOUS:     # the Start menu, Run and VS Code can start things there
         return False
-    if w.program == "explorer":                         # so can the address bar of File Explorer; a new name for a file can't
-        cls = ctypes.create_unicode_buffer(128)
-        user32.GetClassNameW(w.hwnd, cls, 128)
-        return (w.shell == "desktop" or cls.value == "CabinetWClass") and not re.search(r"address|^$", name, re.I)
+    if w.program in FILE_PROGRAMS:                      # so can the address bar of File Explorer; a new name for a file can't
+        return is_folder(w) and not re.search(r"address|^$", name, re.I)
     return bool(_HARMLESS_ENTER.search(name or (box.name if box else "")))
-
-
-def name_at(x, y):
-    """(name, role, is a password box) of what is at a point on the screen, or None."""
-    try:
-        e = _automation().ElementFromPoint(_uia.tagPOINT(int(x), int(y)))
-        name = re.sub(r"\s+", " ", e.CurrentName or "").strip()[:90]
-        return name, _ROLES.get(e.CurrentControlType, "item"), bool(e.CurrentIsPassword) or _secret(name, e.CurrentControlType)
-    except Exception:
-        return None
 
 
 # ── A picture of one window ───────────────────────────────
@@ -493,18 +174,6 @@ class View:
         return 0 <= x < self.size[0] and 0 <= y < self.size[1]
 
 
-def _drawn_size(hwnd) -> float:
-    """Older programs draw themselves small and Windows enlarges them. How big its own drawing is (0.8 at 125%)."""
-    try:
-        user32.MonitorFromWindow.restype = wintypes.HMONITOR
-        x, y = wintypes.UINT(), wintypes.UINT()
-        ctypes.windll.shcore.GetDpiForMonitor(wintypes.HMONITOR(user32.MonitorFromWindow(wintypes.HWND(hwnd), 2)), 0,
-                                              ctypes.byref(x), ctypes.byref(y))
-        return min(1.0, user32.GetDpiForWindow(wintypes.HWND(hwnd)) / x.value) or 1.0
-    except Exception:
-        return 1.0
-
-
 def picture(window, items=(), limit=1280):
     """Only this window (not what is around or on top of it), with password boxes blacked out.
     None when there is no picture, or when the window is a private one."""
@@ -512,56 +181,24 @@ def picture(window, items=(), limit=1280):
         return None
     import io
     from PIL import Image, ImageDraw
-    r = wintypes.RECT()
-    user32.GetWindowRect(window.hwnd, ctypes.byref(r))
-    w, h = r.right - r.left, r.bottom - r.top
-    if w < 20 or h < 20:
+    taken = snapshot(window)
+    if not taken:
         return None
-    gdi = ctypes.windll.gdi32
-    for f, kinds, result in ((user32.GetWindowDC, [wintypes.HWND], wintypes.HDC),
-                             (user32.ReleaseDC, [wintypes.HWND, wintypes.HDC], ctypes.c_int),
-                             (user32.PrintWindow, [wintypes.HWND, wintypes.HDC, wintypes.UINT], wintypes.BOOL),
-                             (gdi.CreateCompatibleDC, [wintypes.HDC], wintypes.HDC),
-                             (gdi.CreateCompatibleBitmap, [wintypes.HDC, ctypes.c_int, ctypes.c_int], wintypes.HBITMAP),
-                             (gdi.SelectObject, [wintypes.HDC, wintypes.HGDIOBJ], wintypes.HGDIOBJ),
-                             (gdi.DeleteObject, [wintypes.HGDIOBJ], wintypes.BOOL),
-                             (gdi.DeleteDC, [wintypes.HDC], wintypes.BOOL),
-                             (gdi.GetDIBits, [wintypes.HDC, wintypes.HBITMAP, wintypes.UINT, wintypes.UINT,
-                                              ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT], ctypes.c_int)):
-        f.argtypes, f.restype = kinds, result
-    dc = user32.GetWindowDC(window.hwnd)
-    memory = gdi.CreateCompatibleDC(dc)
-    bitmap = gdi.CreateCompatibleBitmap(dc, w, h)
-    try:
-        old = gdi.SelectObject(memory, bitmap)
-        ok = user32.PrintWindow(window.hwnd, memory, 2)
-        gdi.SelectObject(memory, old)
-        head = (ctypes.c_uint32 * 10)(40, w, ctypes.c_uint32(-h).value, 1 | 32 << 16)
-        data = ctypes.create_string_buffer(w * h * 4)
-        if not ok or not gdi.GetDIBits(memory, bitmap, 0, h, data, head, 0):
-            return None
-    finally:
-        gdi.DeleteObject(bitmap)
-        gdi.DeleteDC(memory)
-        user32.ReleaseDC(window.hwnd, dc)
-    shot = Image.frombuffer("RGB", (w, h), data, "raw", "BGRX", 0, 1).copy()
-    drawn = _drawn_size(window.hwnd)
-    if drawn < 1:
-        shot = shot.crop((0, 0, round(w * drawn), round(h * drawn))).resize((w, h), Image.BICUBIC)
+    shot, (left, top), dense = taken                # dense: a Mac draws two points for each point of the screen
+    place = lambda r: [round((r[0] - left) * dense), round((r[1] - top) * dense), round((r[2] - left) * dense), round((r[3] - top) * dense)]  # noqa: E731
     paint = ImageDraw.Draw(shot)
     for e in items:
         if e.password:
-            paint.rectangle([e.rect[0] - r.left, e.rect[1] - r.top, e.rect[2] - r.left, e.rect[3] - r.top], fill="black")
-    # Leave out the invisible border Windows puts around a window
-    shot = shot.crop((window.rect[0] - r.left, window.rect[1] - r.top, window.rect[2] - r.left, window.rect[3] - r.top))
-    if shot.getbbox() is None:              # all black: this program doesn't let itself be drawn
+            paint.rectangle(place(e.rect), fill="black")
+    shot = shot.crop(place(window.rect))            # without the invisible border Windows puts around a window
+    if shot.getbbox() is None:                      # all black: this program doesn't let itself be drawn
         return None
     scale = min(1.0, limit / max(shot.size))
     if scale < 1:
         shot = shot.resize((round(shot.width * scale), round(shot.height * scale)), Image.LANCZOS)
     out = io.BytesIO()
     shot.save(out, "JPEG", quality=82)
-    return View(out.getvalue(), shot.size, window.rect[:2], scale)
+    return View(out.getvalue(), shot.size, window.rect[:2], scale * dense)
 
 
 _KIND_WORDS = {"button": "button", "link": "link", "tab": "tab", "checkbox": "checkbox", "box": "text box",
@@ -611,43 +248,18 @@ def find(what: str, items: list):
 
 
 # ── Mouse and keyboard ────────────────────────────────────
-class _KEY(ctypes.Structure):
-    _fields_ = [("vk", wintypes.WORD), ("scan", wintypes.WORD), ("flags", wintypes.DWORD),
-                ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
-
-
-class _MOUSE(ctypes.Structure):
-    _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("data", wintypes.DWORD),
-                ("flags", wintypes.DWORD), ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
-
-
-class _INPUT(ctypes.Structure):
-    class _U(ctypes.Union):
-        _fields_ = [("ki", _KEY), ("mi", _MOUSE)]
-    _anonymous_ = ("u",)
-    _fields_ = [("type", wintypes.DWORD), ("u", _U)]
-
-
-def _send(*inputs):
-    user32.SendInput(len(inputs), (_INPUT * len(inputs))(*inputs), ctypes.sizeof(_INPUT))
-
-
-def _key(vk=0, up=False, char=0):
-    return _INPUT(type=1, ki=_KEY(vk, char, (2 if up else 0) | (4 if char else 0)
-                                  | (1 if vk in _EXTENDED else 0), 0, 0))
-
-
-def _mouse(flags, data=0):
-    return _INPUT(type=0, mi=_MOUSE(0, 0, data & 0xFFFFFFFF, flags, 0, 0))
-
-
 KEYS = {"enter": 13, "return": 13, "esc": 27, "escape": 27, "tab": 9, "space": 32, "backspace": 8,
         "delete": 46, "del": 46, "insert": 45, "home": 36, "end": 35, "page up": 33, "pageup": 33,
         "page down": 34, "pagedown": 34, "left": 37, "up": 38, "right": 39, "down": 40,
         "ctrl": 17, "control": 17, "shift": 16, "alt": 18, "win": 91, "windows": 91,
         "plus": 187, "minus": 189, **{f"f{i}": 111 + i for i in range(1, 13)},
         **{c: ord(c.upper()) for c in "abcdefghijklmnopqrstuvwxyz0123456789"}}
-_EXTENDED = {33, 34, 35, 36, 37, 38, 39, 40, 45, 46, 91}
+_SIGNS = {"[": 219, "]": 221, ",": 188, ".": 190, "/": 191, ";": 186, "'": 222, "\\": 220, "`": 192, "=": 187, "-": 189}      # only together with ctrl and the like
+if MAC:         # Command does there what Ctrl does on Windows, so it has Ctrl's number. The real Control is 162
+    KEYS.update({"cmd": 17, "command": 17, "⌘": 17, "win": 17, "windows": 17, "ctrl": 162, "control": 162, "option": 18, "opt": 18, "⌥": 18})
+else:
+    KEYS.update({"super": 91, "meta": 91})
+_HOLD = (16, 17, 18, 91, 162)
 
 
 def parse_keys(text: str):
@@ -657,54 +269,58 @@ def parse_keys(text: str):
     parts = [p.strip() for p in (text.split("+") if "+" in text else [text]) if p.strip()]
     if len(parts) == 1 and parts[0] not in KEYS:
         parts = text.split()
-    codes = [KEYS.get(p) for p in parts]
+    codes = [KEYS.get(p) or len(parts) > 1 and _SIGNS.get(p) or None for p in parts]
     if not codes or None in codes or len(codes) > 4:
         return None
-    if any(c not in (16, 17, 18, 91) for c in codes[:-1]):
+    if any(c not in _HOLD for c in codes[:-1]):
         return None
     return codes
 
 
+def for_here(keys: str) -> str:
+    """The same shortcut on this computer: ctrl+c is cmd+c on a Mac."""
+    if not MAC or not re.match(r"(?:ctrl|control|alt|f5$)", keys):
+        return keys
+    return {"ctrl+tab": keys, "ctrl+shift+tab": keys, "alt+left": "cmd+[", "alt+right": "cmd+]", "f5": "cmd+r", "ctrl+y": "cmd+shift+z"}.get(
+        keys, re.sub(r"^(?:ctrl|control)\b(?=.*(?:\+| )(?:.|plus|minus|enter|return|backspace|delete)$)", "cmd", keys))
+
+
 def press(codes):
-    _send(*[_key(c) for c in codes])
+    for c in codes:
+        key(c)
     time.sleep(0.03)
-    _send(*[_key(c, up=True) for c in reversed(codes)])
+    for c in reversed(codes):
+        key(c, up=True)
 
 
 def type_text(text: str, check=lambda: None):
-    for ch in text:
-        check()
-        if ch == "\n":
-            press([13])
-        else:
-            units = ch.encode("utf-16-le")
-            for i in range(0, len(units), 2):
-                code = int.from_bytes(units[i:i + 2], "little")
-                _send(_key(char=code), _key(char=code, up=True))
-        time.sleep(0.012)
-
-
-def cursor():
-    p = wintypes.POINT()
-    user32.GetCursorPos(ctypes.byref(p))
-    return p.x, p.y
+    ready_to_type(text)
+    try:
+        for ch in text:
+            check()
+            if ch == "\n":
+                press([13])
+            else:
+                letter(ch)
+            time.sleep(0.012)
+    finally:
+        done_typing()
 
 
 def click(button="left", double=False):
-    down, up = (8, 16) if button == "right" else (2, 4)
-    for _ in range(2 if double else 1):
-        _send(_mouse(down))
+    for n in range(2 if double else 1):
+        mouse_button(True, button, n + 1)
         time.sleep(0.03)
-        _send(_mouse(up))
+        mouse_button(False, button, n + 1)
         time.sleep(0.05)
 
 
 def drag(points, check=lambda: None):
     """Hold the left button along a path. The button is always let go again, and she stops when the user grabs the mouse."""
-    user32.SetCursorPos(*points[0])
+    move_mouse(*points[0])
     at = points[0]
     time.sleep(0.05)
-    _send(_mouse(2))
+    mouse_button(True)
     try:
         time.sleep(0.06)
         for (x0, y0), (x1, y1) in zip(points, points[1:]):
@@ -715,19 +331,17 @@ def drag(points, check=lambda: None):
                 if abs(x - at[0]) + abs(y - at[1]) > 24:
                     raise Moved()
                 at = round(x0 + (x1 - x0) * i / n), round(y0 + (y1 - y0) * i / n)
-                user32.SetCursorPos(*at)
+                move_mouse(*at)
                 time.sleep(0.008)
         time.sleep(0.06)
     finally:
-        _send(_mouse(4))
+        mouse_button(False)
 
 
 def scroll(direction: str, amount: int, check=lambda: None):
-    sideways = direction in ("left", "right")
-    step = 120 if direction in ("up", "right") else -120
     for _ in range(amount):
         check()
-        _send(_mouse(0x1000 if sideways else 0x0800, step))
+        wheel(direction)
         time.sleep(0.025)
 
 
@@ -775,7 +389,7 @@ def _parse_step(text: str):
             what = ""
         if what or "click" in verb:
             if verb in ("select", "choose") and what.lower() in ("all", "everything"):
-                return {"do": "press", "keys": "ctrl+a"}
+                return {"do": "press", "keys": for_here("ctrl+a")}
             return {"do": "click", "what": what, "button": "right" if "right" in verb else "left",
                     "double": verb.startswith("double")}
         return None
@@ -803,7 +417,7 @@ def _parse_step(text: str):
         return {"do": "scroll", "dir": m.group(1), "amount": max(3, round(7 * n))}
     m = re.fullmatch(r"(?:find|search for|look for) (.+) (?:on|in) (?:this|the) page", t, re.I)
     if m:
-        return [{"do": "press", "keys": "ctrl+f"}, {"do": "type", "text": m.group(1).strip("\"'")}]
+        return [{"do": "press", "keys": for_here("ctrl+f")}, {"do": "type", "text": m.group(1).strip("\"'")}]
     m = re.fullmatch(r"(?:switch|go back|change) to (?:the )?(.+?)(?: window| app)?", t, re.I)
     if m and not re.search(r"\b(?:mode|theme|tab|settings?|page|language|song|track|topic|account|screen)\b"
                              r"|^(?:sleep|bed|work|school|home|what|where|when|the|a|an|my|your|me|you|being|normal|something|someone|plan|headphones|speakers?|"
@@ -824,7 +438,7 @@ def _parse_step(text: str):
         return {"do": "google", "what": m.group(1)}
     for pattern, keys in _SHORTCUTS.items():
         if re.fullmatch(pattern, low):
-            return {"do": "press", "keys": keys}
+            return {"do": "press", "keys": for_here(keys)} if keys != "win+d" or os.name == "nt" else {"do": "switch", "what": "Desktop"}
     m = re.fullmatch(r"(?:open|launch|start|run)\s+(?:the\s+)?(.+)", t, re.I)
     if m:
         return {"do": "open", "what": m.group(1)}
@@ -953,8 +567,8 @@ _GO_ON = re.compile(r"ok|okay|continue|next|finish|apply")       # what these do
 
 
 def closing_keys(codes) -> bool:
-    """ctrl+w, ctrl+f4, alt+f4, ctrl+shift+w, ctrl+q: they close a page or a window"""
-    return frozenset(codes) in {frozenset(k) for k in ((17, 87), (17, 115), (18, 115), (17, 16, 87), (17, 81), (17, 16, 81))}
+    """ctrl+w, ctrl+f4, alt+f4, ctrl+shift+w, ctrl+q: they close a page or a window. On a Mac with cmd, and cmd+option+w closes all."""
+    return frozenset(codes) in {frozenset(k) for k in ((17, 87), (17, 115), (18, 115), (17, 16, 87), (17, 81), (17, 16, 81), (17, 18, 87))}
 
 
 def risky(text: str, role="button") -> bool:
@@ -965,7 +579,9 @@ def risky(text: str, role="button") -> bool:
 
 
 _RISKY_KEYS = {(18, 115), (17, 46), (16, 46), (46,), (91, 82), (91, 88), (17, 13), (91, 76)}
-_TERMINAL = re.compile(r"powershell|command prompt|terminal|cmd\.exe|registry editor|^run$|administrator:", re.I)
+if MAC:         # move to the Trash, empty it, send a mail, force a program to quit, lock the screen
+    _RISKY_KEYS |= {(17, 8), (17, 16, 8), (17, 18, 8), (17, 16, 68), (17, 18, 27), (162, 17, 81), (17, 162, 81)}
+_FILES = re.compile(r"file explorer|recycle bin|outlook|gmail" + ("" if os.name == "nt" else r"|\btrash\b|\b(?:finder|files|file manager|thunar|dolphin|nemo|caja|pcmanfm)$"), re.I)
 
 
 def risk(step: dict, target=None, window_title="", asked="") -> str:
@@ -986,11 +602,11 @@ def risk(step: dict, target=None, window_title="", asked="") -> str:
             return f"press \"{there or step['what']}\" in \"{window_title[:50]}\""
         if target is None and _TERMINAL.search(window_title):
             return f"click in \"{window_title[:50]}\""
-    if step["do"] == "drag" and re.search(r"file explorer|recycle bin|outlook|gmail", window_title, re.I):
+    if step["do"] == "drag" and _FILES.search(window_title):
         return f"drag something in \"{window_title[:50]}\""
     if step["do"] == "press":
         codes = tuple(parse_keys(step["keys"]) or ())
-        if _TERMINAL.search(window_title) and set(codes) in ({17, 67}, {17, 86}, {17, 68}, {17, 90}):
+        if _TERMINAL.search(window_title) and set(codes) in ({17, 67}, {17, 86}, {17, 68}, {17, 90}, {162, 67}, {162, 68}, {162, 90}):
             return f"press {step['keys']} in \"{window_title[:50]}\""       # ctrl+c stops what runs there, ctrl+v can run commands
         if codes in _RISKY_KEYS and not asked:
             return f"press {step['keys']}"
@@ -1042,7 +658,7 @@ class Hands:
     def begin(self, goal=""):
         """Forget the last request."""
         self.stopping = self.moved = self.changed = self.wide = self.desktop = False
-        user32.GetAsyncKeyState(0x1B)    # forget an Esc from before
+        forget_escape()
         self.hwnd = self.box = self.seen = None
         self.lost = ""                   # an app or page that should have come to the front, but didn't
         self.goal, self.closed, self.note = goal, [], ""
@@ -1075,7 +691,7 @@ class Hands:
         return ""
 
     def _is_open(self, hwnd) -> bool:
-        return any(o.hwnd == hwnd for o in windows()) or bool(user32.IsWindow(hwnd) and shell_window(hwnd))
+        return any(o.hwnd == hwnd for o in windows()) or bool(exists(hwnd) and shell_window(hwnd))
 
     def _notice_closed(self, w):
         if not self._is_open(w.hwnd):
@@ -1083,7 +699,7 @@ class Hands:
             self.hwnd = self.box = None
 
     def _close(self, w) -> str:
-        user32.PostMessageW(w.hwnd, 0x10, 0, 0)
+        ask_to_close(w.hwnd)
         self.closed.append(w.title)
         self.hwnd = self.box = None
         for _ in range(25):
@@ -1107,13 +723,13 @@ class Hands:
             return "Okay, I left it open, Daddy."
         self.check()
         if small:                                       # it may ask to save something: show it
-            user32.ShowWindow(w.hwnd, 9)
+            arrange(w.hwnd, "res")
             time.sleep(0.3)
         low = what.lower()
         if w.program in _BROWSERS and w.program not in (low, _PROGRAMS.get(low)) and "browser" not in low and "internet" not in low:
             if not focus(w.hwnd):                       # only that page, not the whole browser
                 return "Another window is in the way, Daddy."
-            press(parse_keys("ctrl+w"))
+            press([17, 87])
             self.closed.append(w.title)
             return ""
         problem = self._close(w)
@@ -1122,7 +738,7 @@ class Hands:
         return problem
 
     def check(self):
-        if self.stopping or user32.GetAsyncKeyState(0x1B) & 0x8001:
+        if self.stopping or escape_pressed():
             raise Stopped()
         if self.changed:
             self.changed = False
@@ -1157,13 +773,13 @@ class Hands:
         return button[1:]
 
     def target(self):
-        found, front = windows(self.own_pids()), user32.GetForegroundWindow()
+        found, front = windows(self.own_pids()), in_front()
         if self.wide and not any(w.hwnd == front for w in found):
             part = shell_window(front)
             if part and (part.shell == "menu" or self.desktop or not found):
                 return part
         return next((w for w in found if w.hwnd == front), None) or next(
-            (w for w in found if not user32.GetWindowLongW(w.hwnd, -20) & 8), found[0] if found else None)
+            (w for w in found if not on_top(w.hwnd)), found[0] if found else None)
 
     def look(self):
         """The window she would act on, and what is in it."""
@@ -1245,7 +861,7 @@ class Hands:
             return ""
         if kind == "switch" and re.fullmatch(r"(?:the |my |windows )?desktop", step["what"].strip(), re.I):
             if not show_desktop():
-                return "Windows didn't let me go to the desktop, Daddy."
+                return f"{SYSTEM} didn't let me go to the desktop, Daddy."
             self.desktop, self.hwnd, self.box, self.seen, self.lost = True, None, None, None, ""
             return ""
         if kind == "switch":
@@ -1258,9 +874,9 @@ class Hands:
             if any(o.hwnd == there.hwnd for o in small):
                 if frozen(there.hwnd):
                     return self._cannot_use(there)
-                user32.ShowWindow(there.hwnd, 9)
+                arrange(there.hwnd, "res")
             if not focus(there.hwnd):
-                return "Windows didn't let me switch, Daddy, so I stopped there."
+                return f"{SYSTEM} didn't let me switch, Daddy, so I stopped there."
             self.hwnd, self.box, self.seen, self.lost = there.hwnd, None, None, ""
             return ""
 
@@ -1282,13 +898,15 @@ class Hands:
             w = next((o for o in windows(self.own_pids()) + [self.desktop and shell_window(self.hwnd)] if o and o.hwnd == self.hwnd), None)
             if not w:
                 return "That window is gone, Daddy, so I stopped."
+        if kind == "press" and not w.terminal:
+            step = {**step, "keys": for_here(step["keys"].lower())}
         if w.shell and (kind == "window" or kind == "press" and closing_keys(parse_keys(step["keys"]) or ())):
-            return "That's a part of Windows itself, Daddy. I don't close it."       # there Alt+F4 means shut down
+            return f"That's a part of {SYSTEM.replace('Your', 'your')} itself, Daddy. I don't close it."       # there Alt+F4 means shut down
         if kind == "window":
             if step["op"] == "clo":
                 return self._close(w) if self._may_close(w, asked) else "Okay, I left it alone, Daddy."
             else:
-                user32.ShowWindow(w.hwnd, {"min": 6, "max": 3, "res": 9}[step["op"]])
+                arrange(w.hwnd, step["op"])
             return ""
 
         if kind == "click":
@@ -1400,7 +1018,7 @@ class Hands:
                     return "Another window is in the way, Daddy, so I didn't press any keys."
                 press(codes)
                 if 27 in codes:
-                    user32.GetAsyncKeyState(0x1B)       # her own Esc is not a stop
+                    forget_escape()                     # her own Esc is not a stop
                 if closing_keys(codes):
                     self.closed.append(w.title)
                 else:
@@ -1424,7 +1042,7 @@ class Hands:
                         return "Okay, I left the text alone, Daddy."
                     if not focus(w.hwnd) or focused() != now:
                         return "Another window is in the way, Daddy, so I didn't press any keys."
-                    press(parse_keys("ctrl+a"))         # what is typed next takes its place
+                    press([17, 65])                     # all of it: what is typed next takes its place
                     time.sleep(0.05)
                 x0, y0 = cursor()
 

@@ -2095,7 +2095,7 @@ class AngelEngine:
 
     def _glide(self, x: int, y: int):
         """Angel flies to a point and brings the mouse along. Without the desktop window the mouse goes alone."""
-        from hands import Moved, cursor, user32
+        from hands import Moved, cursor, move_mouse
         hands = self.hands()
         if self._mate:
             self._glide_id += 1
@@ -2112,7 +2112,7 @@ class AngelEngine:
             for i in range(1, 26):
                 t = i / 25
                 t = t * t * (3 - 2 * t)
-                user32.SetCursorPos(round(x0 + (x - x0) * t), round(y0 + (y - y0) * t))
+                move_mouse(round(x0 + (x - x0) * t), round(y0 + (y - y0) * t))
                 at = cursor()
                 hands.check()
                 time.sleep(0.014)
@@ -2120,13 +2120,13 @@ class AngelEngine:
                 pushed += abs(now[0] - at[0]) + abs(now[1] - at[1])
                 if pushed > 60:                 # the user took the mouse back
                     raise Moved()
-            user32.SetCursorPos(x, y)
+            move_mouse(x, y)
 
     def hand_at(self, x: int, y: int):
         """The desktop window reports where her hand is; the mouse goes there too."""
         if not self._working or self._glide_done.is_set():
             return
-        from hands import cursor, user32
+        from hands import cursor, move_mouse
         if self._last_cursor:
             cx, cy = cursor()
             self._pushed += abs(cx - self._last_cursor[0]) + abs(cy - self._last_cursor[1])     # a calm hand moves a little each time
@@ -2136,7 +2136,7 @@ class AngelEngine:
                 return
         else:
             self._pushed = 0
-        user32.SetCursorPos(x, y)
+        move_mouse(x, y)
         self._last_cursor = cursor()            # at the edge of the screen it stays behind
 
     def _use_hands(self, message: str, steps=None, show=False):

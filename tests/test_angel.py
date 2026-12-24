@@ -537,15 +537,15 @@ def test_using_what_is_only_in_the_picture():
 @pytest.mark.skipif(os.name != "nt", reason="Windows only")
 def test_drag_lets_go_when_the_user_takes_the_mouse(monkeypatch):
     sent, at = [], [0, 0]
-    monkeypatch.setattr(hands, "_send", lambda *i: sent.append(i[0].mi.flags))
-    monkeypatch.setattr(hands, "user32", types.SimpleNamespace(SetCursorPos=lambda x, y: at.__setitem__(slice(None), [x, y])))
+    monkeypatch.setattr(hands, "mouse_button", lambda down, button="left", count=1: sent.append(down))
+    monkeypatch.setattr(hands, "move_mouse", lambda x, y: at.__setitem__(slice(None), [x, y]))
     monkeypatch.setattr(hands, "cursor", lambda: tuple(at))
     hands.drag([(0, 0), (60, 0)])
-    assert sent == [2, 4] and at == [60, 0]
+    assert sent == [True, False] and at == [60, 0]
     monkeypatch.setattr(hands, "cursor", lambda: (500, 500))
     with pytest.raises(hands.Stopped):
         hands.drag([(0, 0), (60, 0)])
-    assert sent == [2, 4, 2, 4]
+    assert sent == [True, False] * 2
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows only")
@@ -683,7 +683,11 @@ def desk(monkeypatch):
         open_.pop(0)
     monkeypatch.setattr(hands, "click", front_closes)
     monkeypatch.setattr(hands, "press", front_closes)
-    monkeypatch.setattr(hands.user32, "PostMessageW", lambda hwnd, *_: open_.remove(next(w for w in open_ if w.hwnd == hwnd)), raising=False)
+    monkeypatch.setattr(hands, "ask_to_close", lambda hwnd: open_.remove(next(w for w in open_ if w.hwnd == hwnd)))
+    monkeypatch.setattr(hands, "on_top", lambda hwnd: False)
+    monkeypatch.setattr(hands, "exists", lambda hwnd: False)
+    monkeypatch.setattr(hands, "as_admin", lambda pid: False)
+    monkeypatch.setattr(hands, "frozen", lambda hwnd: False)
     asked = []
     h = hands.Hands(lambda x, y: None, lambda q: asked.append(q) or False, None, None, lambda: ())
     monkeypatch.setattr(h, "check", lambda: None)
@@ -1239,8 +1243,8 @@ def test_a_click_never_lands_in_another_window(desk, monkeypatch):
 @pytestmark_hands
 def test_what_covers_a_window(monkeypatch):
     pids, at = {1: 10, 2: 10, 3: 30, 4: 40}, [1]
-    monkeypatch.setattr(hands, "_window_at", lambda x, y: at[0], raising=False)
-    monkeypatch.setattr(hands, "_pid", pids.get, raising=False)
+    monkeypatch.setattr(hands.system, "_window_at", lambda x, y: at[0])
+    monkeypatch.setattr(hands.system, "_pid", pids.get)
     for there, want in ((1, False), (2, False), (3, True), (4, False), (0, True)):     # itself, its menu, another, Angel, off the screen
         at[0] = there
         assert hands.covered(1, 5, 5, {40}) is want, there
@@ -1301,7 +1305,7 @@ def test_a_film_in_the_browser_is_not_a_game(engine, monkeypatch):
 
 def mouse(monkeypatch, at):
     monkeypatch.setattr(hands, "cursor", lambda: tuple(at))
-    monkeypatch.setattr(hands.user32, "SetCursorPos", lambda x, y: at.__setitem__(slice(None), [x, y]), raising=False)
+    monkeypatch.setattr(hands, "move_mouse", lambda x, y: at.__setitem__(slice(None), [x, y]))
 
 
 @pytestmark_hands
@@ -1353,7 +1357,6 @@ def test_typing_stops_when_the_user_takes_the_mouse(desk, monkeypatch):
     at, typed = [10, 10], []
     monkeypatch.setattr(hands, "cursor", lambda: tuple(at))
     monkeypatch.setattr(hands, "in_front", lambda: 1, raising=False)
-    monkeypatch.setattr(hands.user32, "GetForegroundWindow", lambda: 1, raising=False)
     monkeypatch.setattr(hands, "focused", lambda: (False, (0, 0, 9, 9)))
     desk.open.reverse()
     desk.open.insert(0, desk.open.pop())
@@ -1373,7 +1376,7 @@ def test_typing_stops_when_the_user_takes_the_mouse(desk, monkeypatch):
 @pytestmark_hands
 def test_scrolling_stops_at_once(monkeypatch):
     sent = []
-    monkeypatch.setattr(hands, "_send", lambda *i: sent.append(i))
+    monkeypatch.setattr(hands, "wheel", sent.append)
 
     def check():
         if len(sent) == 2:
@@ -1501,8 +1504,8 @@ def test_the_ai_cannot_close_tab_after_tab(desk, monkeypatch):
 @pytestmark_hands
 def test_a_shown_password_is_still_a_password():
     for name in ("Password", "Wi-Fi password", "पासवर्ड", "پاس ورڈ"):
-        assert hands._secret(name, 50004), name
-    assert not hands._secret("Search passwords", 50004) and not hands._secret("Forgot password", 50000) and not hands._secret("PIN code", 50004)
+        assert hands.secret(name, "text box"), name
+    assert not hands.secret("Search passwords", "text box") and not hands.secret("Forgot password", "button") and not hands.secret("PIN code", "text box")
 
 
 @pytestmark_hands
@@ -1514,9 +1517,9 @@ def test_minimized_windows(desk, monkeypatch):
     def show(hwnd, how):
         shown.append((hwnd, how))
         desk.open.insert(0, small)
-    monkeypatch.setattr(hands.user32, "ShowWindow", show, raising=False)
+    monkeypatch.setattr(hands, "arrange", show)
     desk.h.open_app = lambda name: pytest.fail("it is open already")
-    assert desk.h.do({"do": "switch", "what": "discord"}) == "" and shown == [(9, 9)] and desk.h.hwnd == 9
+    assert desk.h.do({"do": "switch", "what": "discord"}) == "" and shown == [(9, "res")] and desk.h.hwnd == 9
     desk.open.pop(0)
     desk.h.begin("close discord")
     assert desk.h.do({"do": "close", "what": "discord"}, asked="close discord") == "" and small not in desk.open and desk.h.closed == ["Friends - Discord"]
@@ -1566,9 +1569,9 @@ def test_programs_she_cannot_use(desk, monkeypatch):
 @pytestmark_hands
 def test_a_frozen_program_is_not_read(monkeypatch):
     monkeypatch.setattr(hands, "frozen", lambda hwnd: True, raising=False)
-    monkeypatch.setattr(hands, "_elements", lambda hwnd: pytest.fail("this would hang"))
+    monkeypatch.setattr(hands, "things", lambda hwnd: pytest.fail("this would hang"))
     assert hands.elements(1) == [] and hands.picture(hands.Window(1, "x", 1, (0, 0, 500, 500))) is None
-    assert hands._automation().TransactionTimeout <= 8000
+    assert os.name != "nt" or hands.system._automation().TransactionTimeout <= 8000
 
 
 def test_the_picture_works_on_a_second_screen(engine, monkeypatch):
@@ -2693,7 +2696,7 @@ def worker(engine, monkeypatch):
     h.did = []
     monkeypatch.setattr(h, "look", lambda: (hands.Window(1, "Form", 1, (0, 0, 9, 9)), items))
     monkeypatch.setattr(h, "do", lambda step, asked="", element=None: h.did.append((step["do"], step.get("text") or step.get("what"))) or "")
-    monkeypatch.setattr(hands.user32, "GetAsyncKeyState", lambda k: 0, raising=False)
+    monkeypatch.setattr(hands, "escape_pressed", lambda: False)
     return engine
 
 
@@ -3018,10 +3021,10 @@ def test_windows_itself_is_never_closed(monkeypatch):
     desktop = hands.Window(5, "Desktop", 1, (0, 0, 9, 9), "desktop")
     monkeypatch.setattr(h, "target", lambda: desktop)
     monkeypatch.setattr(h, "check", lambda *a: None)
-    monkeypatch.setattr(hands.user32, "PostMessageW", lambda *a: pressed.append(a))
+    monkeypatch.setattr(hands, "ask_to_close", pressed.append)
     monkeypatch.setattr(hands, "press", pressed.append)
     for step in ({"do": "press", "keys": "alt+f4"}, {"do": "window", "op": "clo"}):      # Alt+F4 on the desktop shuts the computer down
-        assert "part of Windows" in h.do(step)
+        assert "itself, Daddy. I don't close it" in h.do(step)
     assert not pressed
 
 
