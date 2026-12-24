@@ -37,6 +37,7 @@ pyautogui>=0.9.54; sys_platform == "win32"
 Pillow>=10.0
 # The same on a Mac and on Linux: where windows are, and whether the user is there
 pyobjc-framework-Quartz>=10.0; sys_platform == "darwin"
+pyobjc-framework-ApplicationServices>=10.0; sys_platform == "darwin"
 python-xlib>=0.33; sys_platform == "linux"
 
 # Battery & system monitoring
