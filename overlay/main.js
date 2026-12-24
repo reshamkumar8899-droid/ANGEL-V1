@@ -334,7 +334,8 @@ function settle() {
   moved = setTimeout(() => {
     if (!win) return;
     win.webContents.send('place', place());
-    win.setAlwaysOnTop(true, MAC ? 'floating' : undefined);
+    // 'floating' puts her right behind the taskbar. While that is being moved it isn't on top itself, and she would vanish behind other windows with it.
+    win.setAlwaysOnTop(true, WINDOWS ? 'pop-up-menu' : 'floating');
     if (!hidden && !win.isVisible()) win.showInactive();
   }, 250);
 }
