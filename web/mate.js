@@ -1,8 +1,8 @@
 /* A.N.G.E.L on the desktop: skydives in, walks on the taskbar, sits on windows, plays with the
    mouse, and flies to buttons to press them with her own hand.
    Everything here is in screen (CSS) pixels; avatar.js turns poses into bones. */
-import { drive, look, pose } from './avatar.js?v=24';
-import { board, boardClose, boardEvent, boardFrame, boardSide } from './board.js?v=24';
+import { drive, look, pose } from './avatar.js?v=25';
+import { board, boardClose, boardEvent, boardFrame, boardSide } from './board.js?v=25';
 
 const api = window.angelOverlay || {           // lets the page also open in a normal browser, for tests
   setIgnoreMouse() {}, setWorking() {}, setGame() {}, focus() {}, blur() {}, close() {}, onHint() {},
@@ -28,6 +28,7 @@ let place = { x: 0, y: 0, scale: 1 };
 // ── Where she is and what she is doing ────────────────────
 let mode = 'fall', since = 0, clock = 0, next = 6;
 let x = innerWidth * between(0.55, 0.8), y = -200, vx = 0, vy = 0;       // x, y: her hips
+let handMoved = 0;
 let yaw = 0, roll = 0, dip = 0, fellFrom = -1e4, landed = false;
 let sitSide = 1, surface = null, walkTo = 0, hop = null, job = null, calmUntil = 0;
 let mouse = { x: -999, y: -999 }, grab = null, pat = 0, patted = 0, speaking = false, gaming = false;
@@ -164,8 +165,11 @@ function pickUp() {
   send({ type: 'picked' });
 }
 /** Let go: she sits down on the window or tab that is there. Without one, or when she is thrown, she falls. */
-function putDown() {
+function putDown(hand) {
   setFeel({ happy: 0.8 }, [0, 0, 0.08], 3);
+  if (performance.now() - handMoved > 200) {        // the hand held still. A slow computer may not have drawn her there yet
+    x = mouse.x - hand.dx; y = mouse.y - hand.dy; vx = vy = 0;
+  }
   const thrown = hypot(vx, vy) > 1100, low = y + hipH() > innerHeight - H * 0.14;
   if (!thrown && !low) {
     const edge = surfaces().filter(s => s.id && x > s.x0 - 12 && x < s.x1 + 12 && s.y > y - H * 0.3 && s.y < y + H * 0.55)
@@ -484,6 +488,7 @@ function hover() {
 api.onCursor((mx, my) => {
   const moved = hypot(mx - mouse.x, my - mouse.y);
   mouse = { x: mx, y: my };
+  if (moved > 3) handMoved = performance.now();
   if (part === 'head' && !grab && moved < 200) {
     pat += moved;
     if (pat > H * 0.4) {
@@ -504,8 +509,9 @@ addEventListener('mousedown', e => {
 });
 addEventListener('mouseup', () => {
   if (!grab) return;
+  const hand = grab;
   grab = null;
-  if (mode === 'drag') { putDown(); api.blur(); }
+  if (mode === 'drag') { putDown(hand); api.blur(); }
   else if (composer.classList.contains('open')) closeComposer(); else openComposer();
 });
 addEventListener('contextmenu', e => {
@@ -556,7 +562,7 @@ $('bubbleX').onclick = () => { bubble.classList.remove('open'); api.blur(); };  
 addEventListener('blur', () => {
   if (!input.value.trim()) closeComposer();
   closeMenu();
-  if (grab) { grab = null; if (mode === 'drag') putDown(); }      // the button may come up in another program
+  if (grab) { const hand = grab; grab = null; if (mode === 'drag') putDown(hand); }      // the button may come up in another program
 });
 function answer(yes) { send({ type: 'answer', yes }); api.blur(); }
 $('mateYes').onclick = () => answer(true);

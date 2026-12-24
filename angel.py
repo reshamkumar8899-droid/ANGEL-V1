@@ -591,6 +591,7 @@ class AngelReminders:
     def __init__(self):
         self._timers = []
         self._lock = threading.Lock()
+        self._arming = threading.RLock()        # one at a time, or a reminder made while she starts is armed twice
 
     _NUMBERS = {w: n for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
     _NUMBERS.update({"fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "forty-five": 45, "forty five": 45, "fifty": 50, "sixty": 60, "ninety": 90})
@@ -803,8 +804,12 @@ class AngelReminders:
         self.cancel(chosen, memory)
         return f"[gesture:nod] Okay, I cancelled {'it' if len(chosen) == 1 else f'all {len(chosen)}'}, Daddy: {listed(chosen)}."
 
-    def schedule(self, seconds, label, emit_fn, speak_fn, memory=None, rid=None, repeat=""):
+    def schedule(self, *args, **kwargs):
         """Fire a reminder after `seconds`. Saved to the DB so a restart doesn't lose it."""
+        with self._arming:
+            self._schedule(*args, **kwargs)
+
+    def _schedule(self, seconds, label, emit_fn, speak_fn, memory=None, rid=None, repeat=""):
         if memory is not None and rid is None:
             rid = memory.add_reminder(time.time() + seconds, label, repeat)
 
@@ -840,18 +845,22 @@ class AngelReminders:
 
     def restore(self, memory, emit_fn, speak_fn):
         """Re-arm reminders that were pending when Angel last closed."""
-        now = time.time()
-        for rid, fire_at, label, repeat in memory.pending_reminders():
-            if repeat and fire_at <= now:           # missed while she was off: the next one counts
-                fire_at = self.after(fire_at, repeat, now)
-                memory.move_reminder(rid, fire_at)
-            remaining = fire_at - now
-            if repeat:
-                self.schedule(remaining, label, emit_fn, speak_fn, memory, rid, repeat)
-            elif remaining <= 0:
-                self.schedule(5, f"(missed while Angel was off) {label}", emit_fn, speak_fn, memory, rid)
-            else:
-                self.schedule(int(remaining) + 1, label, emit_fn, speak_fn, memory, rid)
+        with self._arming:
+            now = time.time()
+            armed = {t.rid for t in self.pending()}     # asked for just now, while she was still starting
+            for rid, fire_at, label, repeat in memory.pending_reminders():
+                if rid in armed:
+                    continue
+                if repeat and fire_at <= now:           # missed while she was off: the next one counts
+                    fire_at = self.after(fire_at, repeat, now)
+                    memory.move_reminder(rid, fire_at)
+                remaining = fire_at - now
+                if repeat:
+                    self.schedule(remaining, label, emit_fn, speak_fn, memory, rid, repeat)
+                elif remaining <= 0:
+                    self.schedule(5, f"(missed while Angel was off) {label}", emit_fn, speak_fn, memory, rid)
+                else:
+                    self.schedule(int(remaining) + 1, label, emit_fn, speak_fn, memory, rid)
 
     def cancel_all(self):
         with self._lock:

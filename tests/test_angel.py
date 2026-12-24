@@ -3081,6 +3081,14 @@ def test_a_repeating_reminder_comes_again_and_survives_a_restart(engine, monkeyp
     assert "cancelled it" in r.order("cancel the water reminder", memory) and memory.pending_reminders() == [] and not r.pending()
 
 
+def test_a_reminder_made_while_she_starts_is_not_armed_twice(engine):
+    r, memory = engine._reminders, engine._memory
+    memory.add_reminder(angel.time.time() + 500, "from yesterday")
+    r.schedule(600, "call mom", engine._emit, print, memory)
+    r.restore(memory, engine._emit, print)
+    assert sorted(t.label for t in r.pending()) == ["call mom", "from yesterday"]
+
+
 def test_reminders_from_an_older_angel_still_work(tmp_path):
     import sqlite3
     path = str(tmp_path / "old.db")

@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@100;300;400;600;700&family=Rajdhani:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
-  <link rel="stylesheet" href="style.css?v=24"/>
+  <link rel="stylesheet" href="style.css?v=25"/>
 </head>
 <body>
 
@@ -130,7 +130,7 @@
   <div class="mate-seat" id="mateSeat" aria-hidden="true"></div>
   <div id="mateFx"></div>
 
-  <script src="app.js?v=24"></script>
+  <script src="app.js?v=25"></script>
 
   <script type="importmap">
   {
@@ -143,9 +143,9 @@
   </script>
 
   <script type="module">
-    if (!location.search.includes("overlay")) import("./avatar.js?v=24");
+    if (!location.search.includes("overlay")) import("./avatar.js?v=25");
     // Started without internet: she can't be drawn yet, so try again
-    else import("./mate.js?v=24").catch(e => { console.error(e); if (e instanceof TypeError) setTimeout(() => location.reload(), 10000); });
+    else import("./mate.js?v=25").catch(e => { console.error(e); if (e instanceof TypeError) setTimeout(() => location.reload(), 10000); });
   </script>
 </body>
 </html>
