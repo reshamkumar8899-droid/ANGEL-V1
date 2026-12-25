@@ -1,11 +1,11 @@
 /* A.N.G.E.L on the desktop: skydives in, walks on the taskbar, sits on windows, plays with the
    mouse, and flies to buttons to press them with her own hand.
    Everything here is in screen (CSS) pixels; moves.js has the poses, avatar.js turns them into bones. */
-import { doing, drive, look, rest, wake, wear } from './avatar.js?v=25';
-import { DANCES, GESTURES, between, clamp, drift, hill, kneeling, leg, pose, sitting, smooth, typing } from './moves.js?v=25';
-import { board, boardClose, boardEvent, boardFrame, boardSide } from './board.js?v=25';
-import { give, isAvatar } from './give.js?v=25';
-import { hideMenu, showMenu } from './menu.js?v=25';
+import { doing, drive, look, rest, wake, wear } from './avatar.js?v=26';
+import { DANCES, GESTURES, between, clamp, drift, hill, kneeling, leg, pose, sitting, smooth, typing } from './moves.js?v=26';
+import { board, boardClose, boardEvent, boardFrame, boardSide } from './board.js?v=26';
+import { give, isAvatar } from './give.js?v=26';
+import { hideMenu, showMenu } from './menu.js?v=26';
 
 const api = window.angelOverlay || {           // lets the page also open in a normal browser, for tests
   setIgnoreMouse() {}, setWorking() {}, setGame() {}, focus() {}, blur() {}, close() {}, onHint() {}, onHello() {}, onLeave() {}, onType() {}, onAside() {},

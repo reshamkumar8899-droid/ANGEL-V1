@@ -41,7 +41,7 @@ export class Blink {
   }
 }
 
-const SHAPES = { a: ['aa', 0.72], i: ['ih', 0.5], u: ['ou', 0.6], e: ['ee', 0.52], o: ['oh', 0.62], n: ['ih', 0.16] };       // m: closed, . is silence
+const SHAPES = { a: { aa: 0.72 }, i: { ih: 0.55, aa: 0.13 }, u: { ou: 0.6, oh: 0.14 }, e: { ee: 0.45, aa: 0.24 }, o: { oh: 0.62 }, n: { ih: 0.2, aa: 0.08 } };       // m: closed, . is silence
 /** The mouth for a plan such as "12.8a5m9e": hundredths of a second and a shape. angel.py sends it when the sound starts. */
 export class Lips {
   constructor() { this.plan = null; this.at = 0; this.planned = false; }
@@ -59,7 +59,7 @@ export class Lips {
     if (n < 0) return out;
     const [end, shape] = this.plan[n], from = n ? this.plan[n - 1][0] : 0, next = this.plan[n + 1]?.[1];
     const glide = max(0, min(1, 1 - (end - t) / min(0.06, (end - from) / 2)));         // already on the way to the next one
-    for (const [s, k] of [[shape, 1 - glide * 0.5], [next, glide * 0.5]]) if (SHAPES[s]) out[SHAPES[s][0]] += SHAPES[s][1] * k;
+    for (const [s, k] of [[shape, 1 - glide * 0.5], [next, glide * 0.5]]) for (const [part, v] of Object.entries(SHAPES[s] || {})) out[part] += v * k;
     return out;
   }
 }
