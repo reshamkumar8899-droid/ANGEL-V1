@@ -2194,7 +2194,7 @@ class AngelEngine:
 
     def _take_screenshot(self) -> str:
         try:
-            folder = os.path.join(os.path.expanduser("~"), "Desktop")
+            folder = os.path.join(os.path.expanduser("~"), "Desktop") if os.name == "nt" else desk.folder("Desktop")
             if not os.path.isdir(folder):          # e.g. OneDrive-redirected Desktop
                 folder = os.path.expanduser("~")
             ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")

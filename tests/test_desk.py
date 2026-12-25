@@ -47,6 +47,28 @@ def test_never_opens_anything_else(target, started):
     assert started == []
 
 
+@linux
+def test_folders_have_their_name_in_the_language_of_the_user(tmp_path, monkeypatch):
+    monkeypatch.setattr(desk, "HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert desk.folder("Desktop") == os.path.join(str(tmp_path), "Desktop")
+    for name in ("Schreibtisch", "Téléchargements"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "user-dirs.dirs").write_text('# a line\nXDG_DESKTOP_DIR="$HOME/Schreibtisch"\nXDG_DOWNLOAD_DIR="$HOME/Téléchargements"\nXDG_PICTURES_DIR="$HOME/gone"\n', encoding="utf-8")
+    assert [os.path.basename(desk.folder(n)) for n in ("Desktop", "Downloads", "Pictures")] == ["Schreibtisch", "Téléchargements", "Pictures"]
+
+
+@linux
+def test_says_when_spotify_is_not_here(started, monkeypatch):
+    monkeypatch.setattr(desk, "_run", lambda *a, **_: "")
+    with pytest.raises(OSError):                                # then her answer is the website; xdg-open alone did nothing, and she said "Searching Spotify"
+        desk.launch("spotify:search:coldplay")
+    monkeypatch.setattr(desk, "_run", lambda *a, **_: "spotify.desktop")
+    desk.launch("spotify:search:coldplay")
+    assert started == [["xdg-open", "spotify:search:coldplay"]]
+    assert desk.app_map({"spotify": "spotify:"})["spotify"].startswith("https")        # an installed app still goes first
+
+
 def test_websites_stay_and_windows_programs_go():
     apps = desk.app_map({"youtube": "https://www.youtube.com", "calc": "calc.exe", "settings": "ms-settings:"})
     assert apps["youtube"].startswith("https") and "calc" not in apps and "settings" not in apps and "downloads" in apps

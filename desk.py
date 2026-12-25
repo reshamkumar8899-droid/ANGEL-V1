@@ -38,7 +38,21 @@ ALSO = {
     "word": ("libreoffice writer",), "excel": ("libreoffice calc",), "paint": ("drawing", "kolourpaint", "pinta"),
     "chrome": ("google chrome", "chromium", "chromium web browser"),
 }
-PLACES = {"downloads": os.path.join(HOME, "Downloads"), "documents": os.path.join(HOME, "Documents"), "pictures": os.path.join(HOME, "Pictures"),
+
+
+def folder(name: str) -> str:
+    """"Desktop", "Downloads"...: where it is. On Linux it has a name in the language of the user ("Schreibtisch"), and this file says which."""
+    try:
+        with open(os.path.join(os.getenv("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "user-dirs.dirs"), encoding="utf-8") as f:
+            said = re.search(rf'^XDG_{name.removesuffix("s").upper()}S?_DIR="([^"]+)"', f.read(), re.M)
+        if said and os.path.isdir(path := said[1].replace("$HOME", HOME)):
+            return path.rstrip("/")
+    except (OSError, UnicodeDecodeError):
+        pass
+    return os.path.join(HOME, name)
+
+
+PLACES = {"downloads": folder("Downloads"), "documents": folder("Documents"), "pictures": folder("Pictures"),
           "recycle bin": os.path.join(HOME, ".Trash") if MAC else "trash:///", "trash": os.path.join(HOME, ".Trash") if MAC else "trash:///"}
 
 
@@ -58,7 +72,7 @@ def _start(args, **more):
 # ── Apps ──────────────────────────────────────────────────
 def app_map(windows: dict) -> dict:
     """Websites are the same everywhere. Programs are looked up among the installed ones."""
-    return {**{n: t for n, t in windows.items() if t.startswith("http")}, **PLACES}
+    return {**{n: t for n, t in windows.items() if t.startswith("http")}, **PLACES, "spotify": "https://open.spotify.com", "discord": "https://discord.com/app"}
 
 
 def _desktop_file(path: str) -> dict:
@@ -142,6 +156,9 @@ def launch(target: str):
         opener = _settings(target[9:])
     elif re.match(r"(?:https?|spotify|discord|trash):", target):
         opener = ["open", target] if MAC else ["xdg-open", target]
+        kind = target.split(":")[0]
+        if not MAC and kind in ("spotify", "discord") and not _run("xdg-mime", "query", "default", "x-scheme-handler/" + kind):       # xdg-open would say nothing
+            raise OSError("it isn't on this computer")
     elif target.endswith(".desktop"):
         entry = _desktop_file(target)
         opener = [re.sub("%%", "%", a) for a in shlex.split(entry.get("Exec", "")) if not re.fullmatch(r"%[a-zA-Z]", a)]
