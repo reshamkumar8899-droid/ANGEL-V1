@@ -3574,6 +3574,10 @@ engine = None   # created in main()
 
 
 async def ws_handler(websocket):
+    import desk
+    if not await asyncio.to_thread(desk.ours, websocket.remote_address[1], websocket.local_address[1]):
+        print("[Angel] Somebody else on this computer tried to talk to me. I didn't answer.")
+        return await websocket.close(1008)
     import websockets
     engine._clients.add(websocket)
     engine._loop = asyncio.get_running_loop()

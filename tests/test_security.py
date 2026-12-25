@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import socket
 import types
 
 import pytest
@@ -214,3 +215,48 @@ def test_a_browser_that_needs_a_moment_to_tell_what_has_the_keyboard(desk, monke
     told = [("", ""), ("", ""), ("Delete all", "button")]
     monkeypatch.setattr(hands, "writing_in", lambda: told.pop(0) if len(told) > 1 else told[0])
     assert desk.h.do({"do": "press", "keys": "space"}).startswith("Okay, I") and desk.asked == ['press "Delete all"']
+
+
+# ── Several people on one computer ────────────────────────
+def test_only_the_user_can_talk_to_her(monkeypatch, tmp_path):
+    import io
+    import desk
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen()
+    port = server.getsockname()[1]
+    mine = socket.create_connection(("127.0.0.1", port))
+    assert desk.ours(mine.getsockname()[1], port)                       # really asked, on this system
+    monkeypatch.setattr(desk.time, "sleep", lambda s: None)
+    for answer, let_in in ((True, True), (None, True), (False, False)):
+        monkeypatch.setattr(desk, "_owner", lambda port, to: answer)
+        assert desk.ours(1, 2) is let_in
+    monkeypatch.setattr(desk, "_owner", lambda port, to: 1 / 0)
+    assert desk.ours(1, 2)                                              # no way to tell: she works
+    mine.close()
+    server.close()
+
+
+def test_the_list_of_connections_of_linux(monkeypatch):
+    import builtins
+    import io
+    import desk
+    real = desk._owner
+    line = "   1: 0100007F:C350 0100007F:1E5C 01 00000000:00000000 00:00000000 00000000  1001        0 12345 1\n   2: 0100007F:1E5C 0100007F:C350 01 00000000:00000000 00:00000000 00000000  1000        0 12346 1\n"
+    monkeypatch.setattr(desk.sys, "platform", "linux")
+    monkeypatch.setattr(desk.os, "getuid", lambda: 1000, raising=False)
+    monkeypatch.setattr(builtins, "open", lambda *a, _open=open, **k: io.StringIO("  sl  local_address rem_address   st\n" + line) if a[0] == "/proc/net/tcp" else _open(*a, **k))
+    assert real(50000, 7772) is False and real(7772, 50000) is True and real(50001, 7772) is None
+
+
+def test_a_stranger_hears_nothing(monkeypatch):
+    import asyncio
+    import types
+    import desk
+    closed = []
+
+    async def close(code):
+        closed.append(code)
+    monkeypatch.setattr(desk, "ours", lambda port, to: False)
+    asyncio.run(angel.ws_handler(types.SimpleNamespace(remote_address=("127.0.0.1", 50000), local_address=("127.0.0.1", 7772), close=close)))
+    assert closed == [1008]
