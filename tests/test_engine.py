@@ -248,3 +248,11 @@ def test_more_ways_to_say_yes_and_no(words, meant):
 
 def test_shut_up_stops_her():
     assert angel.is_stop("shut up") and angel.is_stop("Angel, shut up!") and not angel.is_stop("shut up and take my money")
+
+
+@pytest.mark.parametrize("order", ["shut down the computer", "lock the computer", "turn the volume down"])
+def test_an_order_is_not_put_on_the_new_list(her, monkeypatch, order):
+    monkeypatch.setattr(angel.controls, "_do", lambda *a: "Done.")
+    assert her("start a packing list", order) == "Done." and her.list("packing") == []
+    her("start a party list", "a light and a battery")
+    assert her.list("party") == ["light", "battery"]

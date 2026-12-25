@@ -1173,7 +1173,8 @@ _NEVER_MIND = re.compile(r"(?:(?:no|nope|nah|nothing|never ?mind|forget it|cance
 
 def _other_order(angel, text: str) -> bool:
     here, cmd = home(angel), home(angel).parse_pc_command(text)
-    return bool(cmd and cmd[0] != "reaction" or here.steps_in(text) or angel._reminders.plan(text) or here.soul.sum_up(text) or angel._reminders.order(text, act=False))
+    return bool(cmd and cmd[0] != "reaction" or here.steps_in(text) or angel._reminders.plan(text) or here.soul.sum_up(text) or angel._reminders.order(text, act=False)
+                or here.skills.is_step(text) and (here.controls.mine(text) or here.herself.meant(text)))
 
 
 def _answers(angel, what: str, text: str) -> bool:
