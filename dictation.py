@@ -233,7 +233,7 @@ class Dictation:
     SHORT = {"nothing": "Click where I should write", "password": "Not in a password box", "secret": "Not where your passwords are", "terminal": "Click into another window"}
 
     def __init__(self, angel):
-        self.angel, self.on, self.turn, self.lock = angel, False, 0, threading.Lock()
+        self.angel, self.on, self.busy, self.turn, self.lock = angel, False, False, 0, threading.Lock()
         self.sign = {"on": False, "kind": "dictation"}           # what the page shows about it
         self._clean()
 
@@ -333,7 +333,7 @@ class Dictation:
                 if not self.on or self.turn != turn:
                     return
                 if text is not None:
-                    self.last = time.time()
+                    self.last, self.busy = time.time(), True
                     self.carry_out(text)
                 elif self.pending and time.time() - looked > 0.6 and not self.angel._working:
                     looked = time.time()
@@ -343,6 +343,8 @@ class Dictation:
                     return self.stop()
                 if type(e).__name__ != "Playing":
                     print(f"[Angel] Dictation: {type(e).__name__}: {str(e)[:120]}")
+            finally:
+                self.busy = False
 
     def _goes_on(self) -> bool:
         a = self.angel

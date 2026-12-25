@@ -99,12 +99,12 @@ _ELSEWHERE = {languages.flat(words).lower(): order for order, some in {
 # Right after a text: "again", "a bit shorter still", "in Urdu"
 _STILL = r"(?:[ ,]+(?:still|again|then|too|as well|this time|now))*"
 FOLLOW = [(kind, _whole(pattern)) for kind, pattern in (
-    ("again", r"(?:(?:try|do|write|say)(?: (?:it|that|this))? )?(?:once )?(?:again|once more|one more time)|another (?:one|version|try|way)|(?:give me |show me |try )?(?:a |another )different (?:one|version|way)|something else|differently|i don'?t like (?:it|that)"),
+    ("again", r"(?:(?:try|do|write|say)(?: (?:it|that))? )?(?:once )?(?:again|once more|one more time)|another (?:one|version|try|way)|(?:give me |show me |try )?(?:a |another )different (?:one|version|way)|something else|differently|i don'?t like (?:it|that)"),
     ("how", rf"(?:(?:make|and|now|but|maybe) (?:it )?)*{_A_BIT}(?:{_ANY_HOW}){_STILL}"),
-    ("translate", rf"(?:(?:and|now|then) )*(?:translate (?:it|that|this) |(?:put|say|write|show me|give me) (?:it|that|this) )?(?:in ?to|to|in|auf|en|em) {_LANG}{_STILL}{_PUT}|(?:and |now )?{_LANG} (?:too|as well|version|please)"),
-    ("copy", r"copy (?:it|that|this|the (?:text|result|new (?:one|text)))(?: (?:to|on|onto) (?:the |my )?clip ?board)?|copy"),
+    ("translate", rf"(?:(?:and|now|then) )*(?:translate (?:it|that) |(?:put|say|write|show me|give me) (?:it|that) )?(?:in ?to|to|in|auf|en|em) {_LANG}{_STILL}{_PUT}|(?:and |now )?{_LANG} (?:too|as well|version|please)"),
+    ("copy", r"copy (?:it|that|the (?:text|result|new (?:one|text)))(?: (?:to|on|onto) (?:the |my )?clip ?board)?|copy"),
     ("replace", r"(?:and |then |now |yes,? )*(?:replace (?:it|that|the (?:text|original|old (?:one|text)|selection))|put it (?:there|in(?: place)?|back|in there)|use (?:it|that|this(?: one)?)|insert (?:it|that)|paste (?:it|that)|take (?:it|that|this) one|take it|replace)"),
-    ("read", rf"(?:and |now )?read (?:it|that|this)(?: {_OUT})*|read (?:out )?(?:the result|the new (?:one|text))(?: {_OUT})*"),
+    ("read", rf"(?:and |now )?read (?:it|that)(?: {_OUT})*|read (?:out )?(?:the result|the new (?:one|text))(?: {_OUT})*"),
     ("undo", r"undo(?: (?:it|that|this|the change|your change|the last change))?|(?:no,? )?(?:change|put|take|turn) it back|(?:bring|get|give me) (?:back )?(?:the|my) (?:old|original|first) (?:text|one|version)(?: back)?|go back to the (?:old|original|first)(?: (?:text|one|version))?|revert(?: it| that)?|(?:no,? )?(?:the )?old (?:one|text) was better"),
     ("case", rf"(?:(?:make|put|write) it )?(?:in |all |to )*{_CASE}"),
     ("shape", rf"(?:(?:now|and) )?(?:as|make it|turn it into|into) {_SHAPE}"),
@@ -400,9 +400,9 @@ class Writer:
         if self.reader.wants(message):
             return self.reader.go_on()
         if not order or order.target == "it":
-            still = follow(message)
-            if still and self.fresh(3 if re.search(r"\b(?:it|text|version|change)\b", message, re.I) else 1):
-                return self.still(still, message)
+            said = self.follow_up(message)
+            if said is not None:
+                return said
         if not order:
             return None
         if order.kind == "dictate":
@@ -430,7 +430,20 @@ class Writer:
             work, problem = self.from_clipboard(order)
         else:
             work, problem = self.selected(order, soft, plain)
+            if not work and problem in (None, _SAY["select"]) and order.target == "this" and self.fresh():      # nothing new is selected: the text from before
+                return self.still(order, message)
         return problem if not work else self.do(work, message)
+
+    def follow_up(self, message: str):
+        """"in Urdu", "make it shorter still": the text from before. None when it is something else, or when another text is selected by now."""
+        found, it = follow(message), re.search(r"\b(?:it|text|version|change)\b", message, re.I)
+        if not found or not self.fresh(3 if it else 1) or it and found.kind not in ("again", "copy", "replace", "undo") and self._new_selection():
+            return None
+        return self.still(found, message)
+
+    def _new_selection(self) -> bool:
+        old = self.work
+        return old.window is not None and self._seen_selected() and _even(self._box().selected) not in {_even(t) for t in (old.original, old.result, *old.placed)}
 
     # ── getting the text ──
     def from_clipboard(self, order: Order) -> tuple:
@@ -776,27 +789,31 @@ class Writer:
         import hands
         import textbox
         w = work.window
-        if self.angel._dropped() or self.angel._playing():
+
+        def no(why):
+            print(f"[Angel] Not put in: {why}")
             return False
+        if self.angel._dropped() or self.angel._playing():
+            return no("stopped, or in a game")
         if w is None or work.order.kind in ("reply", "explain", "define"):      # there is no old text: it goes to where the cursor is
             if not wished:
                 return False
             w, work = self._target(), None
         if not w or w.terminal or dictation.password_manager(w) or not hands.exists(w.hwnd):
-            return False
+            return no("the window is gone, or nothing for text")
         front = hands.in_front()
         if front != w.hwnd and not wished and any(x.hwnd == front for x in hands.windows(self.angel._own_pids)):       # the user went on to another program
-            return False
+            return no("another window is in front")
         if self._cannot_use(w) or not self._go_to(w):
-            return False
+            return no("can't get to the window")
         box = self._box()
         if box.password or box.writable is False or not box.writable and not wished:
-            return False
-        if work and work.placed:
-            if not textbox.select_before(work.placed[-1]):
-                return False
+            return no("nobody can write there")
+        if work and work.placed:                        # after an undo it can still be selected
+            if not (box.selected and _even(box.selected) == _even(work.placed[-1])) and not textbox.select_before(work.placed[-1]):
+                return no("the last text isn't there any more")
         elif work and not self._still_selected(w, box, work.original):
-            return False
+            return no("something else is selected")
         if box.lines is False:
             new = " ".join(new.split("\n"))
         if not textbox.keys_free():
@@ -804,7 +821,7 @@ class Writer:
         turn = clipboard.loan.begin()
         if not clipboard.put(new, True):
             clipboard.loan.end(turn)
-            return False
+            return no("the clipboard is busy")
         clipboard.loan.note(new)
         hands.press(hands.parse_keys(hands.for_here("ctrl+v")))
 
@@ -816,7 +833,7 @@ class Writer:
             time.sleep(0.05)
             seen = there()
         clipboard.loan.end_soon(turn, 0.1 if seen else 3)
-        return seen or not knows
+        return seen or not knows or no("it didn't arrive")
 
     def _still_selected(self, w, box, words: str) -> bool:
         if box.selected == "":
@@ -835,7 +852,8 @@ class Writer:
         if not w or not hands.exists(w.hwnd) or self.angel._playing() or not self._go_to(w):
             return False
         box = self._box()
-        if box.before is None or not dictation._same_end(box.before, now) or not textbox.keys_free():
+        again = bool(box.selected) and _even(box.selected) == _even(now)        # some programs select what they bring back
+        if not again and (box.selected or box.before is None or not dictation._same_end(box.before, now)) or not textbox.keys_free():
             return False
         hands.press(hands.parse_keys(hands.for_here("ctrl+z")))
         until = time.time() + 2
@@ -861,8 +879,7 @@ def follow_up(angel, message: str):
     w = angel._writer
     if w.reader.wants(message):
         return w.reader.go_on()
-    still = follow(message)
-    return w.still(still, message) if still and w.fresh() else None
+    return w.follow_up(message)
 
 
 def message(angel, msg: dict):
