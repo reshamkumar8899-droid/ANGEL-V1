@@ -181,7 +181,7 @@ _POWER = (
 )
 _OFFS = r"(?:(?:the|that|my|a) )?(?:(?:planned|scheduled|automatic) )?(?:shut(?:ting)? ?down|restart(?:ing)?|re ?boot(?:ing)?|power(?:ing)? ?off|turning off|sleep(?:ing)?(?: timer)?|log(?:ging)? ?(?:out|off)(?: me)?)"
 _CALL_OFF = re.compile(rf"(?:cancel|stop|abort|call off|forget(?: about)?|undo|don't do) {_OFFS}(?: (?:timer|plan|{_PC}))?|(?:don't|do not|never ?mind,? don't|no,? don't) (?:shut ?down|restart|re ?boot|turn off|switch off|power off|shut off|go to sleep(?= )|turn|shut|switch|log me out|log out)(?: (?:{_PC}))?(?: (?:off|down))?(?: (?:any ?more|now|yet|today|tonight))*|(?:keep|leave) (?:{_PC}) (?:on|running)")
-_WHEN_OFF = re.compile(rf"(?:how (?:long|much time|many minutes)(?: (?:is )?(?:left|it is|is it|do i have))?(?: left)? ?(?:un|')?(?:til|till|before|to)|when(?: is| will| does| are you|'s)?|what time(?: is| will| does| are you)?|is) (?:(?:{_PC}) |you |it |there |the )?(?:going to |will |be )?{_OFFS}(?: (?:{_PC}))?(?: (?:planned|scheduled|happening|happen|set|time))?|(?:is|are) (?:there )?(?:{_OFFS}) (?:planned|scheduled|set)")
+_WHEN_OFF = re.compile(rf"(?:how (?:long|much time|many minutes)(?: (?:is )?(?:left|it is|is it|do i have))?(?: left)? ?(?:un|')?(?:til|till|before|to)|when(?: is| will| do| does| are you|'s)?|what time(?: is| will| do| does| are you)?|is) (?:(?:{_PC}) |you |it |there |the )?(?:going to |will |be )?{_OFFS}(?: (?:{_PC}))?(?: (?:planned|scheduled|happening|happen|set|time))?|(?:is|are) (?:there )?(?:{_OFFS}) (?:planned|scheduled|set)")
 _POINT = re.compile(r"\b(?:in|after|at|by|tonight|tomorrow|within|when|around)\b")
 
 

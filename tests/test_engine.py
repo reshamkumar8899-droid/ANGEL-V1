@@ -559,3 +559,8 @@ def test_eggs_are_on_the_list(her, thing, said):
 def test_the_weather_and_an_alarm(her):
     her("weather tomorrow and set an alarm for 6")
     assert her.reminders() == [angel.NO_LABEL]
+
+
+@pytest.mark.parametrize("said", ["when do you shut down the computer", "what time do you shut down my pc", "when will the computer shut down"])
+def test_when_the_shutdown_is(her, said):
+    assert "Nothing is planned" in her(said)
