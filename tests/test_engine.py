@@ -467,3 +467,9 @@ def test_no_in_the_middle_of_a_routine_stops_it(her, word):
     while engine._busy.locked() and time.time() < end + 5:
         time.sleep(0.01)
     assert ("open", "youtube") in her.did and ("open", "notepad") not in her.did
+
+
+@pytest.mark.parametrize("said, hers", [("what reminders do I have", True), ("cancel my reminders", True), ("be quiet", True), ("talk slower", True), ("I love you", False), ("thank you for everything", False), ("could you call me back", False)])
+def test_with_her_name_in_the_middle_of_a_dictation(her, said, hers):
+    her("remind me in 20 minutes to eat")
+    assert her.engine._writer.dictation._is_order(said) is hers and len(her.reminders()) == 1
