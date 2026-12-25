@@ -14,7 +14,7 @@ const MAC = process.platform === 'darwin', WINDOWS = process.platform === 'win32
 const HOME = 'http://127.0.0.1:7771', BRAIN = 'ws://127.0.0.1:7772';
 // Linux with Wayland never says where the mouse is. There her window only covers the places where something is to see.
 const SHAPED = process.env.ANGEL_SHAPE === '1';
-if (!WINDOWS) app.commandLine.appendSwitch('enable-unsafe-swiftshader');      // computers without a graphics driver, and Macs that run inside another computer: without it she would be invisible there. Only her own page runs here
+if (process.platform === 'linux') app.commandLine.appendSwitch('enable-unsafe-swiftshader');      // computers without a graphics driver; only her own page runs here
 
 // Her name, not the one of the program that draws her. What older versions kept stays where it was.
 app.setPath('userData', path.join(app.getPath('appData'), 'angel-overlay'));
