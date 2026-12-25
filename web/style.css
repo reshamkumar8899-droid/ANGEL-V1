@@ -543,7 +543,7 @@ body.overlay-mode .mate-board.corner { max-height:min(300px, 42vh); pointer-even
 .board-item { display:flex; align-items:baseline; gap:8px; width:100%; padding:7px 14px; border:0; background:none; color:inherit; font:inherit; font-size:calc(15px * var(--big)); line-height:1.4; text-align:start; }
 .board-item span { flex:1; min-width:0; overflow-wrap:anywhere; } .board-item small { font-size:calc(12.5px * var(--big)); color:var(--soft); white-space:nowrap; }
 .board-item[data-id] { cursor:pointer; } .board-item[data-id]:hover, .board-item[data-id]:focus-visible { background:var(--raised); outline:none; }
-.board-item[data-id]::before { content:''; flex:none; align-self:flex-start; width:18px; height:18px; margin-top:1px; border:1.5px solid var(--box); border-radius:5px; font-size:calc(14px * var(--big)); line-height:15px; text-align:center; }
+.board-item[data-id]::before { content:''; flex:none; align-self:flex-start; width:calc(18px * var(--big)); height:calc(18px * var(--big)); margin-top:1px; border:1.5px solid var(--box); border-radius:5px; font-size:calc(14px * var(--big)); line-height:calc(15px * var(--big)); text-align:center; }
 .board-item[aria-checked=true]::before { content:'✓'; color:#0c1c2b; background:#8fe3b0; border-color:var(--c-good); }
 .board-item[aria-checked=true] span { color:var(--soft); text-decoration:line-through; }
 .mate-bubble .to-come { visibility:hidden; }

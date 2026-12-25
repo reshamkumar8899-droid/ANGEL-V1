@@ -176,7 +176,17 @@ export function boardFrame(dt, at) {
     top = Math.max(top, under);
   } else if (at.x > innerWidth - w - 16 - at.room && at.y > innerHeight - h - at.room * 2) left = 16;      // she is standing there
   if (kind === 'found') left = side ||= left;                       // the user is about to click: it stays where it is
+  if (at.aside && !box().classList.contains('corner')) [left, top] = beside(at.aside, at.me, left, top, w, h); else spot = null;
   stand(left, top);
+}
+/** Her settings are open: the board goes where it hides the least of them and of her, and stays there. */
+let spot = null;
+function beside(a, me, left, top, w, h) {
+  if (spot?.a === a && spot.kind === kind && Math.abs(spot.x - me.x0) < 120) return spot.at;
+  const r = innerWidth - w - 8, low = innerHeight - h - 8, over = (l, t, o) => Math.max(0, Math.min(l + w, o.x1) - Math.max(l, o.x0)) * Math.max(0, Math.min(t + h, o.y1) - Math.max(t, o.y0)), hides = ([l, t]) => over(l, t, a) + over(l, t, me) * 3;
+  const places = [[Math.min(Math.max(8, left), r), Math.min(Math.max(8, top), low)], [r, 8], [8, 8], [r, low], [8, low]];
+  spot = { a, kind, x: me.x0, at: places.reduce((best, p) => hides(p) < hides(best) ? p : best) };
+  return spot.at;
 }
 /** Always whole on the screen */
 function stand(left, top) {

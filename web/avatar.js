@@ -22,6 +22,8 @@ const { sin, cos, abs, min, max, hypot, PI, exp } = Math;
 
 // ── Scene ─────────────────────────────────────────────────
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
+// No graphics card: the processor draws every picture itself, so she gets by with fewer
+const weak = (() => { const g = renderer.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); return /basic render|swiftshader|llvmpipe|softpipe|software/i.test(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''); })();
 let sharp = 2;                          // at most this many dots for one pixel of the page, less on battery
 const dots = () => renderer.setPixelRatio(min(devicePixelRatio, sharp));
 dots();
@@ -572,7 +574,7 @@ function dress(model) {
   sortSprings(model); findFolds(model);
   model.scene.position.y = body.baseY;
   const arm = limbs.rightArm;
-  if (MATE) mate?.start({ THREE, renderer, scene, camera, vrm, body, height: body.height, hips: body.hips, floor: 0, reach: arm.reach, leg: limbs.leftLeg.reach, thigh: limbs.leftLeg.la, joint: abs(limbs.leftLeg.joint.dot(LEFT)),
+  if (MATE) mate?.start({ weak, THREE, renderer, scene, camera, vrm, body, height: body.height, hips: body.hips, floor: 0, reach: arm.reach, leg: limbs.leftLeg.reach, thigh: limbs.leftLeg.la, joint: abs(limbs.leftLeg.joint.dot(LEFT)),
     ankle: limbs.leftLeg.joint.y - limbs.leftLeg.reach - body.floor, hipJoint: limbs.leftLeg.joint.y - body.floor, shoulder: arm.joint.y - body.floor, raw: n => vrm.humanoid.getRawBoneNode(n), bone, about: about(model.meta) });
   frame();
   step(0);

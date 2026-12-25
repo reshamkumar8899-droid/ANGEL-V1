@@ -39,7 +39,10 @@ let state = 'LISTENING', stateFor = 0, asleep = 0, sleepy = '', toldAt = -99, da
 const hipH = () => rig.hips * P;               // hips above the soles
 const headY = () => y - (rig.shoulder - rig.hips + (rig.height - rig.shoulder) * 0.56) * P;        // the middle of her face, when she is upright
 const quiet = ['stand', 'sit', 'walk'];
+// So high up that her head would be outside the screen when she stands: there she only sits
+const tight = () => !!surface?.id && surface.y < H * 1.06;
 const go = (m, wait = 0) => {
+  if (tight() && ['stand', 'land', 'walk'].includes(m)) { m = 'sit'; wait = max(wait, 18); }
   if (m === 'sit' && mode !== 'sit') { sitSide = x < innerWidth / 2 ? 1 : -1; Object.assign(sits, { kick: 0.6, to: random(), for: 4, cross: 0, hands: 'lap' }); }   // face the middle of the screen
   if (m === 'walk' && mode !== 'walk') startSteps();
   if (!quiet.includes(m) || m === 'walk') wakeUp();
@@ -308,7 +311,7 @@ function update(dt) {
     y = restY(false);
     Object.assign(out, rest(dt), { arms: {} });
     reachForMouse(out);
-    if (since > next && !attention) decide();
+    if (tight()) go('sit', 20); else if (since > next && !attention) decide();
   } else if (mode === 'walk') {
     const w = walking(dt, attention);
     y = restY(false);
@@ -443,6 +446,7 @@ export function act(what) {
   wakeUp();
   if (!surface || !quiet.includes(mode) || mode === 'walk' && !['left', 'right', 'corner', 'here'].includes(what)) { wish = [what, clock + 15]; return; }
   calmUntil = min(calmUntil, clock);
+  if (tight() && what !== 'sit' && what !== 'here' && !GESTURES[what]?.sits) { hopTo(ground(), x); if (what !== 'stand') wish = [what, clock + 15]; return; }      // there is more room below
   if (what === 'sit') { if (mode !== 'sit') go('sit', 90); else next = since + 90; return; }
   if (what === 'stand') { if (mode === 'sit') go('stand', 12); return; }
   const to = { left: H * 0.3, right: innerWidth - H * 0.3, corner: x < innerWidth / 2 ? H * 0.22 : innerWidth - H * 0.22, here: clamp(mouse.x > -900 ? mouse.x + (x < mouse.x ? -1 : 1) * H * 0.3 : innerWidth / 2, H * 0.22, innerWidth - H * 0.22) }[what];
@@ -503,7 +507,7 @@ function hopTo(to, at = x + between(-260, 260)) {
 function stepAside() {
   if (!aside || job || grab || !surface || !quiet.includes(mode)) return;
   const half = H * 0.2, hidden = at => max(0, min(at + half, aside.x1) - max(at - half, aside.x0));
-  const covers = at => surface.y - H < aside.y1 && surface.y > aside.y0 && hidden(at) > 0;
+  const covers = at => surface.y - H < aside.y1 && surface.y + (mode === 'sit' && surface.id ? H * 0.36 : 0) > aside.y0 && hidden(at) > 0;
   if (mode === 'walk') { if (!covers(walkTo) || posing.aside) return; }
   else if (!covers(x) || posing.aside === aside) return;
   const places = [aside.x1 + half, aside.x0 - half].map(at => clamp(at, -H * 0.02, innerWidth + H * 0.02)).sort((a, b) => hidden(a) - hidden(b) || abs(a - x) - abs(b - x));
@@ -893,7 +897,7 @@ function placeUi() {
     let best = null;
     [[x - w / 2, face - r - h], [x + side, face - h / 2], [x - side - w, face - h / 2], [x - w / 2, face + r]].forEach(([l, t], n) => {
       l = clamp(l, 8, max(8, innerWidth - w - 8)); t = clamp(t, 8, max(8, innerHeight - h - 8));
-      const cost = over(l, t, [x - r * 0.95, face - r * 0.95, x + r * 0.95, face + r * 0.95]) * 9 + (wall ? over(l, t, wall) : 0) + (n === place3 ? 0 : 60) + n * 30;
+      const cost = over(l, t, [x - r * 0.95, face - r * 0.95, x + r * 0.95, face + r * 0.95]) * 9 + (wall ? over(l, t, wall) : 0) + (aside ? over(l, t, [aside.x0, aside.y0, aside.x1, aside.y1]) * 0.3 : 0) + (n === place3 ? 0 : 60) + n * 30;
       if (!best || cost < best[0]) best = [cost, l, t, n];
     });
     place3 = best[3];
@@ -907,7 +911,8 @@ function placeUi() {
     said.style.top = clamp(y + (mode === 'sit' ? H * 0.38 : hipH() - 34), 8, innerHeight - 40) + 'px';
   }
   if (wordsAt < words.length) showWords(tick);
-  boardFrame(tick, { x, y: y - H * 0.1, room: max(H * 0.42, 166), talk: bubble.classList.contains('open') && bubble.getBoundingClientRect() });      // the speech bubble fits in between
+  boardFrame(tick, { x, y: y - H * 0.1, room: max(H * 0.42, 166), talk: bubble.classList.contains('open') && bubble.getBoundingClientRect(), aside,
+    me: { x0: (mode === 'walk' ? walkTo : x) - H * 0.2, x1: (mode === 'walk' ? walkTo : x) + H * 0.2, y0: headY() - H * 0.15, y1: y + hipH() } });      // the speech bubble fits in between
   const doing = $('mateDoing');
   if (doing.classList.contains('open')) {
     doing.style.left = clamp(x - doing.offsetWidth / 2, 8, innerWidth - doing.offsetWidth - 8) + 'px';
@@ -991,7 +996,7 @@ const driver = {
   gap() {
     if (locked && !job) return 0;
     if (!rig || job || grab) return 16;
-    const fast = max(moving, rig.body.moving * P), least = battery ? 25 : 16;
+    const fast = max(moving, rig.body.moving * P), least = rig.weak ? 33 : battery ? 25 : 16;
     if (gaming && !speaking && !hearing && quiet.includes(mode) && mode !== 'walk' && wordsAt >= words.length) return performance.now() - nearAt > 4000 ? 0 : 125;       // a game or a film has the whole screen: she holds still until somebody needs her
     if (!quiet.includes(mode) || mode === 'walk') return least;
     if (speaking || patted > 0 || board.writing || wordsAt < words.length) return clamp(1100 / fast, least, 33);

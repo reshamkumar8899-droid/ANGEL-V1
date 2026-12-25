@@ -310,3 +310,22 @@ def test_settings_wait_until_her_body_is_there(tmp_path):
 for (const type of ['config', 'windows', 'config', 'lips']) toHer({{ type }});
 window.mateEvent = m => got.push(m.type); {ready}\ntoHer({{ type: 'act' }}); console.log(got.join());""", encoding="utf-8")
     assert subprocess.run([NODE, str(tmp_path / "early.js")], capture_output=True, text=True, timeout=30).stdout.strip() == "config,lips,act"
+
+
+@pytest.mark.skipif(not NODE, reason="needs Node.js")
+def test_the_board_leaves_her_settings_and_her_free(tmp_path):
+    code = open(os.path.join(ROOT, "web", "board.js"), encoding="utf-8").read()
+    beside = re.search(r"let spot = null;\nfunction beside.*?\n}\n", code, re.S).group(0)
+    (tmp_path / "beside.js").write_text("const innerWidth = 1024, innerHeight = 768, kind = 'list';\n" + beside + """
+const her = { x0: 880, x1: 1020, y0: 420, y1: 768 }, settings = { x0: 150, y0: 60, x1: 874, y1: 700 };
+const [l, t] = beside(settings, her, 700, 400, 340, 200), again = beside(settings, her, 100, 100, 340, 200);
+console.log(JSON.stringify([l + 340 <= her.x0, l === 8 && t === 560, again[0] === l]));""", encoding="utf-8")
+    assert json.loads(subprocess.run([NODE, str(tmp_path / "beside.js")], capture_output=True, text=True, timeout=30).stdout) == [True, True, True]
+
+
+def test_high_up_she_only_sits():
+    """On a window near the top of the screen there is room for her sitting, not standing."""
+    code = open(os.path.join(ROOT, "web", "mate.js"), encoding="utf-8").read()
+    share = float(re.search(r"const tight = \(\) => .*? H \* ([\d.]+);", code).group(1))
+    lowest = float(re.search(r"if \(w\.y < H \* ([\d.]+)", code).group(1))
+    assert share >= 1.03 and 0.6 < lowest < share and code.count("tight()") >= 3
