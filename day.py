@@ -9,7 +9,7 @@ import routines
 from keeping import and_, capital, home, many
 
 _NICE = {"morning": ("Let's make it a good one!", "You've got this!", "One thing after another, and smile in between!"),
-         "afternoon": ("Half of the day is still yours!", "Keep going, you're doing great!", "Don't forget to drink something!"),
+         "day": ("Half of the day is still yours!", "Keep going, you're doing great!", "Don't forget to drink something!"),
          "evening": ("Then it's time to relax!", "Be nice to yourself tonight!", "Almost done for today!"),
          "night": ("But first: sleep well!", "That can wait until you've slept!")}
 _DAY = r"(?P<day>today|tomorrow)"
@@ -31,7 +31,7 @@ def tell(angel, tomorrow=False) -> str:
     part = home(angel).soul.part_of_day()
     due = [t for t in angel._reminders.pending() if datetime.date.fromtimestamp(t.fire_at + 0.5) == day and not routines.LABEL.fullmatch(t.label) and not t.repeat.startswith("every ") and t.label != "time's up" and not t.label.endswith(" timer")]
     to_do = [r for r in keeping.lists(angel).get("to-do", []) if not r[3]]
-    said = ["[gesture:wave] " + ("Tomorrow, let me see." if tomorrow else {"morning": "Good morning, Daddy!", "afternoon": "Hi, Daddy! Your day:", "evening": "Good evening, Daddy!"}.get(part, "It's late, Daddy!"))]
+    said = ["[gesture:wave] " + ("Tomorrow, let me see." if tomorrow else {"morning": "Good morning, Daddy!", "day": "Hi, Daddy! Your day:", "evening": "Good evening, Daddy!"}.get(part, "It's late, Daddy!"))]
     weather = getattr(home(angel).controls, "weather_line", None)
     if weather and not tomorrow:
         try:

@@ -636,6 +636,17 @@ def test_the_day(her, monkeypatch):
     assert "to-do list" in her.tell("what's my day like?") and "Paris" not in her.tell("what do I have tomorrow?")
 
 
+@pytest.mark.parametrize("hour", range(24))
+def test_the_day_at_every_hour(her, monkeypatch, hour):
+    import day, soul
+    part = "night" if hour < 5 or hour >= 22 else "morning" if hour < 12 else "day" if hour < 17 else "evening"
+    assert soul.part_of_day(hour) == part and part in day._NICE and soul.line("hello_" + part)
+    monkeypatch.setattr(soul, "part_of_day", lambda *a: part)
+    her.tell("add call the bank to my to-do list")
+    text = her.tell("what's my day like?")
+    assert "call the bank" in text and any(nice in text for nice in day._NICE[part])
+
+
 def test_chance(her):
     import re
     assert her.tell("flip a coin") in ("Heads!", "Tails!") and her.tell("heads or tails?") in ("Heads!", "Tails!")
