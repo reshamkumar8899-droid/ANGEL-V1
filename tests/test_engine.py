@@ -308,3 +308,19 @@ def test_a_planned_routine_does_not_start_in_the_middle_of_a_dictation(her, monk
     while not sent and time.time() < until:
         time.sleep(0.01)
     assert sent == ["run the routine study time"]
+
+
+@pytest.mark.parametrize("before, why", [("focus for 25 minutes", "focus"), ("shut down the computer in 40 minutes", "shut the computer down")])
+def test_she_asks_before_something_that_runs_gets_lost(her, monkeypatch, before, why):
+    asked = []
+    monkeypatch.setattr(her.engine, "_confirm", lambda text: asked.append(text) or text.startswith("shut"))
+    monkeypatch.setattr(angel.herself, "_later", lambda *a: her.did.append("gone"))
+    her(before, "restart yourself", "close yourself")
+    assert len([a for a in asked if why in a and "even though" in a]) == 2 and not her.did
+    her.engine._controls.plan and her.engine._controls.plan.over.set()
+
+
+def test_nothing_runs_so_she_just_restarts(her, monkeypatch):
+    monkeypatch.setattr(angel.herself, "_later", lambda *a: her.did.append("gone"))
+    her("set a timer for 10 minutes", "restart yourself")           # the timer goes on afterwards
+    assert her.did == ["gone"]

@@ -530,6 +530,12 @@ def _when_off(angel, state):
     return f"I'll {_ACTION[state.plan.what]} in {clock.lasting(left)}, at {clock.short(clock.datetime.datetime.fromtimestamp(state.plan.at + 0.5))}."
 
 
+def planned(angel) -> str:
+    """'shut the computer down at 11 PM': only while she runs"""
+    plan = _state(angel).plan
+    return f"{_ACTION[plan.what]} at {clock.short(clock.datetime.datetime.fromtimestamp(plan.at + 0.5))}" if plan else ""
+
+
 def stopped(angel) -> bool:
     """The user said "stop". Shortly before a planned shutdown that is about the shutdown, too."""
     state = _state(angel)
