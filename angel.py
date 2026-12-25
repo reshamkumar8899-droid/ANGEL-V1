@@ -558,6 +558,7 @@ def find_start_menu_app(name: str, folders=None) -> str:
     return min(partial, key=len) if partial else ""
 
 
+seconds_until = clock.until
 NO_LABEL = "time's up"
 MISSED = "(missed while Angel was off) "
 
@@ -633,8 +634,8 @@ class AngelReminders:
             return 0
         now = now or datetime.datetime.now()
         hours = [hour % 12 + (12 if half == "p" else 0)] if half else [hour] if hour > 12 or hour == 0 else [hour % 12, hour % 12 + 12]
-        waits = [(now.replace(hour=h, minute=minute, second=0, microsecond=0) - now).total_seconds() for h in hours]
-        return round(min(w if w > 0 else w + 86400 for w in waits))
+        points = [now.replace(hour=h, minute=minute, second=0, microsecond=0) for h in hours]
+        return round(min(seconds_until(p if p > now else p + datetime.timedelta(days=1), now) for p in points))
 
     _NO_ORDER = re.compile(r"(?:please |angel,? )*(?:no,? )?(?:(?:don'?t|do not|never|stop) (?:remind|set|wake|start)|(?:how|why|what|the|my|your|does|did|is|was|has|have|i set|stop|cancel|delete|remove|turn off)\b"
                     r"|write\b(?!.*\bremind me\b)|(?:make|build|create|code|program)\b.*\b(?:app|website|web ?page|program|code|script)\b)", re.I)
@@ -761,7 +762,7 @@ class AngelReminders:
         at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
         if far:
             at = at.replace(year=date.year, month=date.month, day=date.day) if date else now
-            return (round((at - now).total_seconds()), label(rest), "") if now < at < now + datetime.timedelta(days=366) else None
+            return (round(seconds_until(at, now)), label(rest), "") if now < at < now + datetime.timedelta(days=366) else None
         what = ((every[3] or "day") if every else day[1]).lower()
         repeat = ("weekly" if what in self._WEEK else "weekdays" if what == "weekday" else "daily") if every else ""
         if what in self._WEEK:
@@ -772,7 +773,7 @@ class AngelReminders:
                 at += datetime.timedelta(days=1)
         else:
             at += datetime.timedelta(days=2 if what.startswith("day") else 1)
-        return max(1, round((at - now).total_seconds())), label(rest), repeat
+        return max(1, round(seconds_until(at, now))), label(rest), repeat
 
     @staticmethod
     def after(fire_at: float, repeat: str, now: float) -> float:

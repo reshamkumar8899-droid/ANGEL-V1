@@ -1,6 +1,7 @@
 """How she understands orders and how her parts fit together: the real engine, with a pretend brain and pretend hands."""
 import datetime
 import os
+import subprocess
 import sys
 import time
 
@@ -349,3 +350,17 @@ def test_a_reminder_from_while_the_computer_was_asleep(monkeypatch):
             break
         time.sleep(0.01)
     assert heard == ["Daddy, you missed this while the computer was asleep: drink water."]
+
+
+def test_nine_in_the_morning_is_nine_also_when_the_clocks_change():
+    """In a program of its own: the time zone counts from the start"""
+    code = """if 1:
+        import datetime, sys
+        sys.path.insert(0, sys.argv[1])
+        import angel
+        r, day = angel.AngelReminders(), datetime.datetime
+        for now in (day(2027, 3, 13, 20), day(2027, 11, 6, 20)):
+            for wait in (r.plan("remind me tomorrow at 9 am to go", now)[0], r._until(9, 0, "a", now), r.plan("remind me in 3 days at 9 am to go", now)[0], r.plan("remind me every day at 9 am to go", now)[0]):
+                print(day.fromtimestamp(now.timestamp() + wait).hour, end=" ")"""
+    out = subprocess.run([sys.executable, "-c", code, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))], env={**os.environ, "TZ": "EST5EDT"}, capture_output=True, text=True, timeout=60)
+    assert out.stdout.split()[-8:] == ["9"] * 8, out.stderr[-500:]

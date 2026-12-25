@@ -504,7 +504,7 @@ def _power_do(angel, state, what, at):
     then = f"{'tomorrow ' if at.date() > clock.now().date() else ''}at {clock.short(at)}"
     if what != "lock" and not _sure(angel, f"{action} {then}"):
         return "[gesture:nod] Okay, then I don't."
-    left = (at - clock.now()).total_seconds()   # answering took a moment
+    left = clock.until(at, clock.now())         # answering took a moment
     if state.plan:
         state.plan.over.set()
     state.plan = Plan(angel, what, time.time() + max(1.0, left))
