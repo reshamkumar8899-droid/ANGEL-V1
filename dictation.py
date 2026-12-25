@@ -398,8 +398,8 @@ class Dictation:
         return w, box
 
     def _no_place(self, why: str, words=""):
-        """Says it once, and keeps the words"""
-        if words:
+        """Says it once, and keeps the words. Not next to a password: they could be one, and would end up in another place."""
+        if words and why not in ("password", "secret"):
             self.pending.append(words)
             while sum(map(len, self.pending)) > WAITING:
                 self.pending.pop(0)

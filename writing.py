@@ -513,7 +513,7 @@ class Writer:
             return counted(source, order.detail or "word")
         if order.kind == "read":
             self.keep(work, source)
-            return self.reader.begin(source)
+            return self.reader.begin(source, work.private)
         if order.kind == "case":
             new = in_case(source, order.detail)
             if new == source:
@@ -570,7 +570,7 @@ class Writer:
         if done:
             return _SAY["put"]
         if order.kind in ("explain", "define") and len(new) <= 700:
-            if self.angel._mate and not self.angel._dropped():
+            if self.angel._mate and not self.angel._dropped() and not work.private:
                 self.angel._speak(new, mine=False)
             return ""
         return _SAY["show"]

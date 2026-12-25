@@ -3237,11 +3237,12 @@ class AngelEngine:
             self._speaking.set()
             self._saying = text
             kept_quiet, silent = self._interrupt.is_set(), not settings.on("SPEAK") or not has_speaker()        # then her words are only in the bubble
+            online = not (self._writer.reader.private and not mine)     # a private page isn't sent to a voice on the internet
             try:
                 for ready, speak in (
                     (self._xtts,        self._speak_xtts),
-                    (self._eleven_ok,   self._speak_eleven),
-                    (self._edge_tts_ok, self._speak_edge),
+                    (self._eleven_ok and online,   self._speak_eleven),
+                    (self._edge_tts_ok and online, self._speak_edge),
                     (self._tts_ok,      self._speak_pyttsx3),
                 ):
                     if silent or self._interrupt.is_set() or (ready and speak(text)):

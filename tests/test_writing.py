@@ -262,6 +262,7 @@ def test_never_into_a_password(writes):
     assert writes.hear("my secret") == "" and "password box" in writes.spoken[-1] and len(writes.spoken) == 1
     writes.hear("another one")
     assert len(writes.spoken) == 1                              # she says it once
+    assert writes.sign()["words"] == "" and not writes._writer.dictation.pending         # it could have been the password itself
     writes.page.password = False
     writes.page.window = types.SimpleNamespace(**{**vars(WINDOW), "title": "Sam - Bitwarden", "program": "bitwarden"})
     writes.hear("more")
@@ -660,6 +661,35 @@ def test_says_when_nobody_could_hear_it(her, monkeypatch):
     her.page.selected = "Hello Sam"
     monkeypatch.setattr(settings, "on", lambda name: False)
     assert "voice is off" in her.tell("read this out loud")
+
+
+def test_a_private_page_is_not_read_by_a_voice_on_the_internet(her, monkeypatch):
+    used = []
+    monkeypatch.setattr(her, "_speak", types.MethodType(angel.AngelEngine._speak, her))
+    monkeypatch.setattr(angel, "has_speaker", lambda: True)
+    for name in ("eleven", "edge", "pyttsx3"):
+        monkeypatch.setattr(her, f"_speak_{name}", lambda text, name=name: used.append(name) or True)
+    her._eleven_ok, her._edge_tts_ok, her._tts_ok = True, True, True
+    her.page.window = types.SimpleNamespace(**{**vars(WINDOW), "title": "private page"})
+    her.page.selected = "Hello Sam"
+    her.tell("read this out loud")
+    her.page.window = WINDOW
+    her.tell("read this out loud")
+    assert used == ["pyttsx3", "eleven"]
+    her.page.window, her._tts_ok = types.SimpleNamespace(**{**vars(WINDOW), "title": "private page"}), False
+    her.tell("read this out loud")
+    assert used == ["pyttsx3", "eleven", "eleven"] and "private window" in str(her.sent)       # only her own words about it
+
+
+def test_every_example_in_the_help_is_understood():
+    import json
+    with open(os.path.join(os.path.dirname(writing.__file__), "web", "help.json"), encoding="utf-8") as f:
+        group = next(g for g in json.load(f)["groups"] if g["title"] == "Writing for you")
+    for thing in group["things"]:
+        for said in thing["say"]:
+            assert writing.parse(said.replace("{editor}", "Notepad")) or writing.follow(said), said
+        for said in re.findall("“(.+?)”", thing["does"]):
+            assert writing.follow(said) or reader.order(said) or dictation.order(said) or dictation.understand("Hi " + said)[-1][0] == "sign", said
 
 
 def test_buttons_on_her_board(her, monkeypatch):

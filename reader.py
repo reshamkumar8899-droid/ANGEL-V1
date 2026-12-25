@@ -98,10 +98,10 @@ class Reader:
         self.angel, self.on = angel, False          # is she reading right now?
         self.pieces, self.at, self.when, self.serving = [], 0, 0.0, 0
         self.speed, self.tongue = 0, None           # percent faster than she talks, and the language while she reads
-        self.wish, self.hushed = "", False
+        self.wish, self.hushed, self.private = "", False, False
         self.sign, self._ahead, self._lock = {"on": False, "kind": "reading"}, {}, threading.Lock()
 
-    def begin(self, text: str) -> str:
+    def begin(self, text: str, private=False) -> str:
         """Reads all of it. Gives what she says when that isn't possible."""
         import angel as home
         if not settings.on("SPEAK"):
@@ -111,7 +111,9 @@ class Reader:
         some = pieces(self.angel._UNSPOKEN_RE.sub(lambda m: m[0] if m[0].isascii() else " ", text), self.angel._sentences)
         if not some:
             return "[gesture:think] There is nothing in it that I could read out loud, Daddy."
-        self.pieces, self.at, self.speed = some, 0, 0
+        if private and not (self.angel._tts_ok or self.angel._xtts):
+            return "[gesture:shake] That's a private window, Daddy, and my voice comes from the internet, so I don't read it out loud."
+        self.pieces, self.at, self.speed, self.private = some, 0, 0, private
         self._read()
         return ""
 
@@ -189,7 +191,7 @@ class Reader:
     def _fetch(self, piece: str, speed: int):
         """Get it while she still says the one before, so that there is no hole in between."""
         a = self.angel
-        if not a._edge_tts_ok or a._eleven_ok or a._xtts:
+        if not a._edge_tts_ok or a._eleven_ok or a._xtts or self.private:
             return
         try:
             path = a._fetch_voice(piece)

@@ -48,6 +48,19 @@
       ]
     },
     {
+      "title": "Writing for you",
+      "note": "Select a text in any program first. Whatever you had copied is still there afterwards.",
+      "things": [
+        { "say": ["write down what I say", "start dictation in {editor}", "stop dictation"], "does": "Types every sentence you say, in your language, where you clicked. Say “new line”, “question mark” or “scratch that” too." },
+        { "say": ["fix the spelling", "make this more polite", "make this shorter", "turn this into a list"], "does": "Changes the text you selected, right where it is. Say “undo” to get the old one back.", "here": false },
+        { "say": ["translate this into Hindi", "explain this", "summarise this", "answer this"], "does": "Shows the result next to her, with a button to copy it or put it in.", "here": false },
+        { "say": ["a bit shorter still", "in Urdu", "again", "copy it"], "does": "Goes on with the same text.", "here": false },
+        { "say": ["how many words is this", "make this uppercase"], "does": "Works without her brain, too.", "here": false },
+        { "say": ["read this out loud"], "does": "Reads the text you selected. Meanwhile say “pause”, “go on”, “slower”, “faster” or “stop”.", "here": false },
+        { "say": ["what did I copy?", "translate what I copied into English", "read my clipboard", "clear my clipboard"], "does": "Works with what is on your clipboard." }
+      ]
+    },
+    {
       "title": "Making things",
       "things": [
         { "say": ["make me a calculator", "make me a memory game"], "does": "Writes a small app, tests it and opens it. It stays in your folder “Angel apps”.", "needs": "luna" },
@@ -141,6 +154,9 @@
     { "ask": "Hold to talk doesn't work in my game", "answer": "While a game is in front, these keys belong to the game. Say her name instead.", "page": "hearing", "on": ["windows"] }
   ],
   "privacy": [
+    { "what": "A text you selected or copied", "where": "To her brain, only when you ask for something with it. From a private browser window it only goes to the free brain on this computer, and from a password manager nothing is taken. Read out loud, it goes to her voice, like her own words.", "leaves": true },
+    { "what": "What you dictate", "where": "Her ears are on this computer. The words are typed where you clicked, and kept nowhere else.", "leaves": false },
+    { "what": "Your clipboard", "where": "She only looks when you ask, or while she copies a selected text, and puts everything back. She keeps no list of what you copied.", "leaves": false },
     { "what": "One of your lists, now and then", "where": "To her brain, when you talk about a list in another language, or when she can't find a thing on it by herself. The free brain is on this computer. Notes and routines stay in her folder.", "leaves": true },
     { "what": "Passwords she makes for you", "where": "On your clipboard, nowhere else. She never keeps passwords, PINs or card numbers.", "leaves": false },
     { "what": "Web searches and websites", "where": "DuckDuckGo or the website, as if you opened it yourself. Only when you ask for it, or when a question needs something new.", "leaves": true },
