@@ -225,7 +225,11 @@ def test_a_real_window(entry):
     pytest.importorskip("Xlib")
     if h.trouble() or not h.focus(entry.hwnd):
         pytest.skip("no window manager or no accessibility here")
-    boxes = {e.name: e for e in h.things(entry.hwnd) if e.role == "text box"}
+    found = [e for e in h.things(entry.hwnd) if e.role == "text box"]
+    assert [e.password for e in sorted(found, key=lambda e: e.rect[1])] == [False, True]
+    boxes = {e.name: e for e in found}
+    if "Password" not in boxes:
+        pytest.skip("the zenity of Ubuntu 22.04 gives its boxes no names")
     assert boxes["Password"].password and not boxes["Name"].password
     assert h.exists(entry.hwnd) and not h.frozen(entry.hwnd) and not h.covered(entry.hwnd, *boxes["Name"].center) and h.name_at(*boxes["Name"].center)[0] == "Name"
     h.move_mouse(*boxes["Name"].center)

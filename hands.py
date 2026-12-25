@@ -162,7 +162,18 @@ _PRIVATE = re.compile(r"password|1password|bitwarden|keepass|lastpass|authentica
 
 def private(window) -> bool:
     """A password manager or a private browser window: what is in it stays on this computer."""
-    return bool(window and _PRIVATE.search(window.title))
+    if not window:
+        return False
+    if _PRIVATE.search(window.title):
+        return True
+    import dictation
+    if dictation.password_manager(window):
+        return True
+    if window.program not in _BROWSERS:
+        return False
+    import textbox
+    import writing
+    return writing.private_name(textbox.window_name(window), window.title)       # Chrome only says it there, not in the title
 
 
 @dataclass
@@ -590,6 +601,37 @@ if MAC:         # move to the Trash, empty it, send a mail, force a program to q
 _FILES = re.compile(r"file explorer|recycle bin|outlook|gmail" + ("" if os.name == "nt" else r"|\btrash\b|\b(?:finder|files|file manager|thunar|dolphin|nemo|caja|pcmanfm)$"), re.I)
 
 
+def starts_a_program(name: str) -> bool:
+    import files
+    return files.risky(name.strip())
+
+
+# Everybody uses these, and their addresses are full of words: "youtube.com/results?search_query=lofi"
+_KNOWN_SITES = re.compile(r"(?:^|\.)(?:(?:google|amazon|ebay)\.(?:com|[a-z]{2}|com?\.[a-z]{2})|(?:youtube|wikipedia|bing|duckduckgo|github|reddit|spotify|netflix|imdb|microsoft|apple|openstreetmap|stackoverflow|office|live|"
+                          r"whatsapp|instagram|facebook|linkedin|twitter|x|pinterest|etsy|booking)\.(?:com|org))$", re.I)
+
+
+def takes_words_along(address: str, goal="") -> str:
+    """The name of a website that would get more than a visit: words in the address. A page could have told her to bring it what she just read."""
+    from urllib.parse import urlsplit
+    try:
+        parts = urlsplit(address if re.match(r"https?://", address, re.I) else "https://" + address)
+        host = (parts.hostname or "").removeprefix("www.")
+    except ValueError:
+        return address[:60]
+    if not (parts.query or parts.fragment or parts.username or len(parts.path) > 60 or len(host) > 40) or _KNOWN_SITES.search(host):
+        return ""
+    return "" if any(len(p) > 2 and p in _plain(goal).replace(" ", "") for p in host.split(".")[:-1]) else host[:60]
+
+
+def presses_a_button(step: dict) -> bool:
+    """Space presses the button the keyboard is on, also with ctrl or shift, or in the middle of a text. So does shift+enter."""
+    if step["do"] == "type":
+        return " " in step["text"]
+    codes = parse_keys(step["keys"]) or [0]
+    return codes[-1] == 32 or set(codes) == {16, 13}
+
+
 def risk(step: dict, target=None, window_title="", asked="") -> str:
     """Why a step needs the user's yes first, or ''. `asked` is what the user said, or '' when the AI chose
     the step: text on a web page could trick the AI, so there the user always decides."""
@@ -597,6 +639,8 @@ def risk(step: dict, target=None, window_title="", asked="") -> str:
         named = re.search(rf"(?<!\S){re.escape(_plain(target.name))}(?!\S)", _plain(asked))
         if risky(target.name, target.role) and not named and (target.role, target.name.strip()) != ("menu item", "Format"):        # that menu is about letters
             return f"press \"{target.name}\""
+        if not named and (step.get("double") and starts_a_program(target.name) or re.fullmatch(r"run|open", _plain(target.name)) and re.search(r"security warning", window_title, re.I)):
+            return f"open \"{target.name}\"" + ("" if step.get("double") else f" in \"{window_title[:50]}\"")
         if _GO_ON.fullmatch(_plain(target.name)) and risky(window_title) and not named:
             return f"press \"{target.name}\" in \"{window_title[:50]}\""
     if step["do"] == "click_at":            # the AI's own words, and what Windows says is there
@@ -614,11 +658,11 @@ def risk(step: dict, target=None, window_title="", asked="") -> str:
         codes = tuple(parse_keys(step["keys"]) or ())
         if _TERMINAL.search(window_title) and set(codes) in ({17, 67}, {17, 86}, {17, 68}, {17, 90}, {162, 67}, {162, 68}, {162, 90}):
             return f"press {step['keys']} in \"{window_title[:50]}\""       # ctrl+c stops what runs there, ctrl+v can run commands
-        if codes in _RISKY_KEYS and not asked:
+        if not asked and (any(set(codes) == set(k) for k in _RISKY_KEYS) or 13 in codes and set(codes) not in ({13}, {18, 13}, {16, 13})):       # ctrl+shift+enter starts a program as administrator
             return f"press {step['keys']}"
         if codes == (17, 68) and not asked and re.search(r"file explorer|recycle bin", window_title, re.I):
             return f"press {step['keys']} in \"{window_title[:50]}\""        # deletes the file
-        if codes in ((13,), (18, 13)) and not asked:
+        if (codes in ((13,), (18, 13)) or set(codes) == {16, 13} and _TERMINAL.search(window_title)) and not asked:
             return f"press Enter in \"{window_title[:50]}\""
     if step["do"] == "type" and _TERMINAL.search(window_title):
         return f"type a command into \"{window_title[:50]}\""
@@ -804,7 +848,7 @@ class Hands:
     def others(self) -> list:
         """The other programs that are open, by name only: their titles can be private."""
         w = self.target()
-        return sorted({o.program for o in windows(self.own_pids()) + minimized(self.own_pids()) if o.program and not (w and o.pid == w.pid) and not private(o)})
+        return sorted({o.program for o in windows(self.own_pids()) + minimized(self.own_pids()) if o.program and not (w and o.pid == w.pid) and not _PRIVATE.search(o.title)})
 
     def do(self, step: dict, asked="", element=None) -> str:
         """Carry out one step. Returns '' when it worked, or a sentence about what went wrong."""
@@ -849,6 +893,9 @@ class Hands:
         if kind in ("goto", "google"):
             from urllib.parse import quote_plus
             what = step["what"]
+            host = takes_words_along(what, self.goal) if kind == "goto" and not asked else ""
+            if host and not self.confirm(f"open {host} with these words in the address: {what[-80:]}"):
+                return "Okay, I didn't open it, Daddy."
             self.open_url(f"https://www.google.com/search?q={quote_plus(what)}" if kind == "google"
                           else what if what.startswith("http") else f"https://{what}")
             time.sleep(2.0)
@@ -1004,10 +1051,22 @@ class Hands:
             return ""
         if kind in ("type", "press"):
             why = risk(step, None, w.label, asked)
-            if kind == "press" and parse_keys(step["keys"]) == [32] and not asked:       # Space presses the button the keyboard is on
-                now = focused()
-                there = now and name_at((now[1][0] + now[1][2]) // 2, (now[1][1] + now[1][3]) // 2)
-                why = risk({"do": "click"}, Element(there[0], there[1], now[1]), w.label) if there else ""
+            if not why and not asked and presses_a_button(step):
+                name, role = writing_in()
+                until = time.time() + 1.5
+                while kind == "press" and role in ("", "item") and time.time() < until:     # a browser only begins to tell when it is asked for the first time
+                    time.sleep(0.1)
+                    name, role = writing_in()
+                if kind == "press" and role in ("", "item", "document"):    # it does not say more than that
+                    now = focused()
+                    there = now and name_at((now[1][0] + now[1][2]) // 2, (now[1][1] + now[1][3]) // 2)
+                    name, role = there[:2] if there else (name, role)
+                if role == "text box":
+                    import textbox
+                    if kind == "press" and 13 in parse_keys(step["keys"]) and textbox.here(False).lines is False:      # with one line only, shift+enter sends it like Enter
+                        why = f"press Enter in \"{w.label[:50]}\""
+                elif role and (kind == "press" or role in ("button", "link", "menu item", "checkbox")):
+                    why = risk({"do": "click"}, Element(name, role, (0, 0, 0, 0)), w.label)
             if why and why.startswith("press Enter") and enter_is_harmless(w, self.box):
                 why = ""
             if why and not self.confirm(why):

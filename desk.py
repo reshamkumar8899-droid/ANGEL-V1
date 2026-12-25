@@ -3,7 +3,6 @@ On Windows angel.py and hands.py do this themselves, and nothing here is used.""
 import collections
 import configparser
 import glob
-import hashlib
 import os
 import platform
 import re
@@ -469,12 +468,25 @@ class NoHands:
 
 # ── Her desktop window ────────────────────────────────────
 def electron() -> str:
-    return os.path.join(OVERLAY, "node_modules", "electron", "dist", *(("Electron.app", "Contents", "MacOS", "Electron") if MAC else ("electron",)))
+    return os.path.join(OVERLAY, "node_modules", "electron", "dist", *(("Electron.app", "Contents", "MacOS", "Electron") if MAC else ("electron.exe",) if os.name == "nt" else ("electron",)))
+
+
+def _name_her(info: str):
+    """The Mac lists her window under this name, instead of "Electron"."""
+    import plistlib
+    try:
+        with open(info, "rb") as f:
+            told = plistlib.load(f)
+        with open(info, "wb") as f:
+            plistlib.dump({**told, "CFBundleName": "Angel", "CFBundleDisplayName": "Angel"}, f)
+    except (OSError, ValueError):               # not a Mac
+        pass
 
 
 def get_electron(say=print):
-    """Download the program that shows her on the desktop, checked against the list its makers publish."""
+    """Download the program that shows her on the desktop, checked against the list its makers publish. The same on every system."""
     import json
+    from update import fetch
     with open(os.path.join(OVERLAY, "package-lock.json"), encoding="utf-8") as f:
         version = json.load(f)["packages"]["node_modules/electron"]["version"]
     dist = os.path.join(OVERLAY, "node_modules", "electron", "dist")
@@ -485,21 +497,15 @@ def get_electron(say=print):
     except OSError:
         pass
     chip = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
-    name, place = f"electron-v{version}-{'darwin' if MAC else 'linux'}-{chip}.zip", f"https://github.com/electron/electron/releases/download/v{version}/"
-    say("Putting Angel on your desktop. This happens only once.")
+    name, place = f"electron-v{version}-{'darwin' if MAC else 'win32' if os.name == 'nt' else 'linux'}-{chip}.zip", f"https://github.com/electron/electron/releases/download/v{version}/"
+    say("Step 2 of 2: her place on your desktop (about 130 MB)...")
     with urllib.request.urlopen(place + "SHASUMS256.txt", timeout=60) as r:
         want = next(line.split()[0] for line in r.read().decode().splitlines() if line.endswith("*" + name))
     new, file = dist + ".new", dist + ".zip"
     shutil.rmtree(new, ignore_errors=True)
     os.makedirs(new)
     try:
-        have = hashlib.sha256()
-        with urllib.request.urlopen(place + name, timeout=60) as r, open(file, "wb") as f:
-            while block := r.read(1 << 20):
-                have.update(block)
-                f.write(block)
-        if have.hexdigest() != want:
-            raise OSError("the download is damaged")
+        fetch(place + name, file, want)         # goes on where a broken download stopped, also the next time
         with zipfile.ZipFile(file) as z:        # links and "may be run" marks too, which extractall forgets
             for item in z.infolist():
                 path, mode = z.extract(item, new), item.external_attr >> 16
@@ -510,6 +516,10 @@ def get_electron(say=print):
                     os.symlink(to, path)
                 elif mode and not item.is_dir():
                     os.chmod(path, mode & 0o755)
+        _name_her(os.path.join(new, "Electron.app", "Contents", "Info.plist"))
+        box = os.path.join(dist, "chrome-sandbox")
+        if os.name != "nt" and os.path.exists(box) and os.stat(box).st_uid == 0 and os.stat(box).st_mode & stat.S_ISUID:
+            os.replace(box, os.path.join(new, "chrome-sandbox"))        # Linux allowed this one already: no password for an update
         shutil.rmtree(dist, ignore_errors=True)
         os.replace(new, dist)
     finally:
@@ -523,8 +533,9 @@ def boxed() -> bool:
     if MAC:
         return True
     try:
-        s = os.stat(os.path.join(os.path.dirname(electron()), "chrome-sandbox"))
-        if s.st_uid == 0 and s.st_mode & stat.S_ISUID:
+        box = os.path.join(os.path.dirname(os.path.realpath(electron())), "chrome-sandbox")
+        s = os.stat(box)
+        if s.st_uid == 0 and s.st_mode & stat.S_ISUID and not re.search(r"\s", box):       # Chromium cuts this path at a space
             return True
     except OSError:
         pass
@@ -539,7 +550,7 @@ def overlay() -> tuple:
     if not os.path.exists(electron()):
         return None, None
     if not boxed():
-        print("[Angel] Your Linux doesn't let my desktop window start yet. Run the installer again and allow it. For now I open in your browser.")
+        print("[Angel] Your Linux doesn't let my desktop window start yet. Run the installer again and allow it (it can't work in a folder with a space in its name). For now I open in your browser.")
         return None, None
     env = {k: v for k, v in os.environ.items() if not k.startswith(("ELECTRON_", "VSCODE_"))}
     if WAYLAND:
@@ -547,8 +558,48 @@ def overlay() -> tuple:
     return [electron(), *([] if MAC else ["--ozone-platform=x11", "--enable-transparent-visuals"]), OVERLAY], env
 
 
+def _owner(port: int, to: int):
+    """True when the program at this end of a connection on this computer belongs to the user, False when it is somebody else's, None when nobody can tell"""
+    if sys.platform.startswith("linux"):
+        with open("/proc/net/tcp", encoding="ascii") as f:
+            for line in f:
+                part = line.split()
+                if part[1:3] == [f"0100007F:{port:04X}", f"0100007F:{to:04X}"]:
+                    return int(part[7]) == os.getuid()
+        return None
+    if MAC:                                     # lsof only shows the user's own programs
+        out = subprocess.run(["/usr/sbin/lsof", "-nP", "-a", "-u", str(os.getuid()), f"-iTCP@127.0.0.1:{port}", "-Fpn"], capture_output=True, text=True, timeout=8)
+        return True if f":{port}->" in out.stdout else None if out.stderr.strip() else False
+    import ctypes
+    import psutil
+    mine, its = ctypes.c_ulong(), ctypes.c_ulong()
+    pid = next((c.pid for c in psutil.net_connections("tcp4") if c.laddr and c.raddr and (c.laddr.port, c.raddr.port) == (port, to) and c.pid), 0)
+    session = ctypes.windll.kernel32.ProcessIdToSessionId
+    if not pid or not session(os.getpid(), ctypes.byref(mine)) or not session(pid, ctypes.byref(its)):
+        return None
+    return mine.value == its.value              # everybody who is signed in has a session of their own
+
+
+def ours(port: int, to: int) -> bool:
+    """Is it the user who connects to her? On a computer that several people use at once, everybody can reach 127.0.0.1."""
+    for _ in range(2):
+        try:
+            answer = _owner(port, to)
+        except Exception as e:                  # no way to tell here: better she works
+            print(f"[Angel] Who is connecting: {type(e).__name__}")
+            return True
+        if answer:
+            return True
+        time.sleep(0.15)                        # the list can be a moment behind
+    return answer is None
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["electron"]:
-        get_electron()
+        try:
+            get_electron()
+        except Exception as e:
+            print(f"Download: {type(e).__name__}: {str(e)[:200]}")
+            sys.exit(not os.path.exists(electron()))        # an older one still works
     elif sys.argv[1:] == ["boxed"]:
         sys.exit(not boxed())

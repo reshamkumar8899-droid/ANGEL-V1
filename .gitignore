@@ -45,6 +45,10 @@ desktop.ini
 # Logs
 *.log
 
+# Updates, and the list of files an installer put here
+.update/
+FILES.txt
+
 # Her lines in other languages
 my_languages.json
 

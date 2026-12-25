@@ -1,5 +1,6 @@
 """Facts, lists, notes, routines, timers, the look at the day and the little helpers."""
 import os
+import re
 import sys
 import threading
 import time
@@ -496,16 +497,21 @@ def test_length_and_name_of_a_timer(said, seconds, label):
     assert angel.AngelReminders().plan(said) == (seconds, label, "")
 
 
+def left(minutes: int, said: str) -> bool:
+    """A slow computer needs some seconds between two questions"""
+    return bool(re.search(rf"\b(?:{minutes} minutes(?! and)|{minutes - 1} minutes and \d+ seconds?)", said))
+
+
 def test_a_timer(her):
     assert "No timer" in her.tell("how long is left on my timer?")
     assert "how long" in her.tell("set a timer")
     assert "10 minutes" in her.tell("ten minutes")
     for said in ("how long is left on my timer?", "how much time is left?", "How long left?", "check the timer"):
-        assert "10 minutes left" in her.tell(said), said
+        assert left(10, her.tell(said)), said
     her.tell("remind me tomorrow at 5 pm to call mom")                               # a reminder is no timer
-    assert "15 minutes" in her.tell("add five minutes to the timer") and "14 minutes" in her.tell("take a minute off the timer")
+    assert left(15, her.tell("add five minutes to the timer")) and left(14, her.tell("take a minute off the timer"))
     assert "Paused" in her.tell("pause the timer") and len(her._reminders.pending()) == 1
-    assert "14 minutes" in her.tell("continue the timer") and len(her._reminders.pending()) == 2
+    assert left(14, her.tell("continue the timer")) and len(her._reminders.pending()) == 2
     her.tell("stop the timer")
     assert [t.label for t in her._reminders.pending()] == ["call mom"]
 
@@ -513,7 +519,7 @@ def test_a_timer(her):
 def test_two_timers(her):
     her.tell("set a pasta timer for 10 minutes")
     her.tell("set a timer for 20 minutes")
-    assert "2 timers" in her.tell("how long left?") and "10 minutes left on the pasta timer" in her.tell("how long is left on the pasta timer?")
+    assert "2 timers" in her.tell("how long left?") and left(10, her.tell("how long is left on the pasta timer?"))
     assert "Which one" in her.tell("stop the timer") and len(her._reminders.pending()) == 2
     her.tell("cancel the pasta timer")
     assert len(her._reminders.pending()) == 1

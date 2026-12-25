@@ -595,6 +595,7 @@ def save_chats(engine, msg, tell):
             path, n = os.path.join(folder, f"Angel chats {time.strftime('%Y-%m-%d')} ({n}).txt"), n + 1
         try:
             with open(path, "w", encoding="utf-8-sig" if NT else "utf-8", newline="\r\n" if NT else "\n") as f:
+                settings.only_me(path)
                 f.write("\n".join(lines) + "\n")
             break
         except OSError:

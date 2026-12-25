@@ -32,7 +32,7 @@ def clean(text):
     if not m or not re.search(r"<head[^>]*>", m[0], re.I):
         return ""
     page = m[0].replace(POLICY, "")
-    return re.sub(r"<head[^>]*>", lambda h: h[0] + POLICY, page, count=1, flags=re.I)
+    return re.sub(r"<!DOCTYPE html[^>]*>", lambda first: first[0] + POLICY, page, count=1, flags=re.I)      # before everything that could run
 
 
 def browser():

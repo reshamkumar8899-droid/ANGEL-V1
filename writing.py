@@ -750,8 +750,7 @@ class Writer:
 
     def _private(self, w) -> bool:
         import hands
-        import textbox
-        return hands.private(w) or private_name(textbox.window_name(w), w.title)
+        return hands.private(w)
 
     def _copy(self, w, box, soft=False) -> tuple:
         """(the selected words, '') or (None, why not). What the user had on the clipboard is there again afterwards."""

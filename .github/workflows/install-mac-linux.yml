@@ -4,7 +4,7 @@ name: "Install on a Mac and on Linux"
 on:
   push:
     branches: [ "master", "mac-linux" ]
-    paths: [ "install.sh", "ANGEL.sh", "*.py", "requirements.txt", "web/**", "overlay/**", "tests/**", ".github/workflows/install-mac-linux.yml" ]
+    paths: [ "install.sh", "uninstall.sh", "ANGEL.sh", "*.py", "requirements.txt", "web/**", "overlay/**", "tests/**", ".github/workflows/install-mac-linux.yml" ]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,7 @@ jobs:
         os: [ macos-15, macos-15-intel, ubuntu-24.04, ubuntu-22.04 ]
     runs-on: ${{ matrix.os }}
     defaults: { run: { shell: bash } }
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       ANGEL_BRAIN: "no"
       ANGEL_NO_START: "1"
@@ -30,7 +30,7 @@ jobs:
       if: startsWith(matrix.os, 'ubuntu')
       run: |
         sudo apt-get update -q >/dev/null
-        sudo apt-get install -y -q xvfb openbox picom xdotool x11-apps x11-utils gnome-calculator scrot xterm hsetroot dbus-x11 pulseaudio libgtk-3-0* libnss3 libgbm1 >/dev/null
+        sudo apt-get install -y -q xvfb openbox picom xdotool x11-apps x11-utils gnome-calculator scrot xterm hsetroot dbus-x11 pulseaudio at-spi2-core zenity libgtk-3-0* libnss3 libgbm1 >/dev/null
         (Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &) ; sleep 2
         (openbox >/dev/null 2>&1 &) ; (picom --backend xrender >/dev/null 2>&1 &) ; sleep 1
         hsetroot -solid "#4a7a9c"
@@ -42,10 +42,14 @@ jobs:
       timeout-minutes: 12
       run: |
         exec > >(tee -a ~/install.txt) 2>&1
-        curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install.sh" | sh
+        curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install.sh" | sh
         a="$HOME/.angel"
         for f in "$a/.venv/installed.txt" "$a/.env" "$a/overlay/node_modules/electron/dist/version"; do [ -e "$f" ] && echo "ok       $f" || { echo "MISSING  $f"; exit 1; }; done
-        ls -la "$HOME/Desktop/Angel.command" 2>/dev/null || ls -la "$HOME/.local/share/applications/angel.desktop"
+        ls -lad "$HOME/Applications/Angel.app" 2>/dev/null || ls -la "$HOME/.local/share/applications/angel.desktop"
+
+    - name: Without the welcome window, which would lie over what the next steps click on
+      run: |
+        sed -i.old '/^WELCOMED=/d' "$HOME/.angel/.env"; rm -f "$HOME/.angel/.env.old"; printf '\nWELCOMED=on\n' >> "$HOME/.angel/.env"
 
     - name: Open her and talk to her
       timeout-minutes: 6
@@ -85,11 +89,27 @@ jobs:
 
     - name: Run all her tests there
       if: always()
-      timeout-minutes: 6
+      timeout-minutes: 12
       run: |
         cd "$HOME/.angel"
         .uv/uv pip install -q --python .venv/bin/python pytest
+        [ "$(uname)" = Darwin ] || export XDG_SESSION_TYPE=x11       # the tests of her hands need the older kind of desktop
         .venv/bin/python -m pytest -q tests -o faulthandler_timeout=60 2>&1 | tee -a log.txt; exit ${PIPESTATUS[0]}
+
+    - uses: actions/checkout@v4
+      if: ${{ !cancelled() }}
+      with: { path: source }
+    - name: Open from her icon, restart, update, remove
+      if: ${{ !cancelled() }}
+      timeout-minutes: 10
+      run: |
+        exec > >(tee -a ~/install.txt) 2>&1
+        mkdir -p ~/angel-pictures; cp "$HOME/.angel"/*.png "$HOME/.angel/log.txt" ~/angel-pictures/ 2>/dev/null || true
+        # With another copy of Python, because hers goes when she is removed
+        cp "$HOME/.angel/.uv/uv" "$RUNNER_TEMP/uv"; export UV_PYTHON_INSTALL_DIR="$RUNNER_TEMP/python"
+        "$RUNNER_TEMP/uv" venv -q --managed-python --python 3.12 "$RUNNER_TEMP/try"
+        "$RUNNER_TEMP/uv" pip install -q --python "$RUNNER_TEMP/try/bin/python" websockets
+        "$RUNNER_TEMP/try/bin/python" -u source/tests/new_computer.py "$HOME/.angel"
 
     - name: Keep the picture
       if: always()
@@ -97,8 +117,7 @@ jobs:
       with:
         name: new-${{ matrix.os }}
         path: |
-          ~/.angel/*.png
-          ~/.angel/log.txt
+          ~/angel-pictures/*
           ~/install.txt
         include-hidden-files: true
         if-no-files-found: ignore

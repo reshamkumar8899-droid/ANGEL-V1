@@ -25,6 +25,10 @@ import urllib.parse
 import webbrowser
 import sys
 
+import starting
+if __name__ == "__main__":
+    starting.log_prints()       # first of all, so angel.log also tells about a start that failed
+
 from dotenv import load_dotenv
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -953,7 +957,7 @@ class AngelReminders:
                 if repeat:
                     self.schedule(remaining, label, emit_fn, speak_fn, memory, rid, repeat)
                 elif remaining <= 0:
-                    self.schedule(5, MISSED + label.removeprefix(MISSED), emit_fn, speak_fn, memory, rid)
+                    self.schedule(8, MISSED + label.removeprefix(MISSED), emit_fn, speak_fn, memory, rid)
                 else:
                     self.schedule(int(remaining) + 1, label, emit_fn, speak_fn, memory, rid)
 
@@ -971,6 +975,7 @@ class AngelMemory:
     def __init__(self, db_path: str):
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        settings.only_me(db_path)
         try:
             self._create_tables()
             if self._conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
@@ -983,6 +988,7 @@ class AngelMemory:
             os.replace(db_path, kept)
             print(f"[Angel] My memory file was damaged. I kept it as {os.path.basename(kept)} and started a new one.")
             self._conn = sqlite3.connect(db_path, check_same_thread=False)
+            settings.only_me(db_path)
             self._create_tables()
 
     def _create_tables(self):
@@ -1167,6 +1173,7 @@ class AngelEngine:
         self._available_models = []
         self._clients     = set()       # all connected WebSocket clients
         self._loop        = None
+        self._reachable   = False               # her window can connect
         self._memory      = AngelMemory(db_path)
         self._reminders   = AngelReminders()
         self._reminders.special = lambda label: skills.reminded(self, label)
@@ -1183,6 +1190,8 @@ class AngelEngine:
         self._lips, self._piece = {}, {}        # for every sound that is ready: the plan for her mouth, and the words
         self._watching    = False               # looks for games while she is hidden
         self._own_pids    = {os.getpid()}       # never click on Angel herself
+        self._window      = None                # the program that shows her
+        self._leaving     = False               # she is closing it herself, for a restart
         self._glide_id    = 0
         self._glide_done  = threading.Event()
         self._last_cursor = None
@@ -1222,6 +1231,7 @@ class AngelEngine:
 
     def _init_all(self):
         settings.begin()
+        self._reminders.restore(self._memory, self._emit, self._speak_surely)      # first of all: she may be asked about them right away
         if LLM_BACKEND == "local":
             threading.Thread(target=self._wake_local_ai, daemon=True).start()
         self._init_gemini()
@@ -1231,7 +1241,6 @@ class AngelEngine:
         if sys.platform.startswith("linux"):    # browsers only tell what is in them when they start after somebody has asked
             threading.Thread(target=self._no_hands, daemon=True).start()
         threading.Thread(target=installed_apps, daemon=True).start()        # takes a second or two, so not at the first "open ..."
-        self._reminders.restore(self._memory, self._emit, self._speak_surely)
         self._emit("status", {"state": "LISTENING"})
         threading.Thread(target=self._keep_company, daemon=True).start()
         threading.Thread(target=self._battery_monitor, daemon=True).start()
@@ -1359,7 +1368,7 @@ class AngelEngine:
                 print(f"[Angel] Warning: model '{GEMINI_MODEL}' may not be available. "
                       f"Set GEMINI_MODEL in .env to override.")
         except Exception as e:
-            print(f"[Angel] Gemini error: {e}")
+            print(f"[Angel] Gemini error: {type(e).__name__}")
 
     def _wake_local_ai(self):
         """Start Ollama if it is installed but closed, and load the model so the first answer is quick."""
@@ -1531,7 +1540,7 @@ class AngelEngine:
             return
         if problem:
             self._board("Stopped")
-            print(f"[Angel] App not finished: {problem}")
+            print("[Angel] App not finished")
             self._reply_local(message, "[gesture:sad] I tried, Daddy, but it didn't come out right, so I didn't keep it. Want me to try again?")
             return
         self._luna_works()
@@ -1582,7 +1591,7 @@ class AngelEngine:
         dropped = self._dropped()
         self._board("Stopped" if problem or dropped else "Done")
         if problem or dropped:
-            print(f"[Angel] Program not finished: {'stopped' if dropped else problem[:200]}")
+            print(f"[Angel] Program not finished{': stopped' if dropped else ''}")
             if same and written:                    # keep the version that worked
                 with open(path, "w", encoding="utf-8") as f:
                     f.write(old)
@@ -1611,7 +1620,7 @@ class AngelEngine:
         if apps.changed(path):                  # the user edited it in VS Code
             problem, _ = apps.build(name, path)
             if problem:
-                print(f"[Angel] Program not started: {problem[:200]}")
+                print("[Angel] Program not started")
                 self._reply_local(message, "[gesture:think] There is a mistake in the code now, Daddy, so it can't start. Say \"fix it\" and I'll repair it.")
                 return
         if apps.powerful(path):
@@ -1640,7 +1649,7 @@ class AngelEngine:
                 role = "user" if msg["role"] == "user" else "assistant"
                 self._history.append({"role": role, "content": msg["content"]})
             self._trim_history()
-            print(f"[Angel] OpenAI-compatible backend ready ({self._current_model} @ {base_url}).")
+            print(f"[Angel] OpenAI-compatible backend ready ({self._current_model} @ {urllib.parse.urlsplit(base_url).hostname}).")
             print(f"[Angel] Restored {len(self._history)} messages.")
         except Exception as e:
             print(f"[Angel] OpenAI backend error: {e}")
@@ -2013,10 +2022,10 @@ class AngelEngine:
             lines = [f"[Web Search Results for: '{query}']"]
             for i, r in enumerate(results, 1):
                 lines.append(f"{i}. {r.get('title', '')}: {r.get('body', '')}")
-            print(f"[Angel] Web search: {query} → {len(results)} results")
+            print(f"[Angel] Web search: {len(results)} results")
             return "\n".join(lines)
         except Exception as e:
-            print(f"[Angel] Web search failed: {e}")
+            print(f"[Angel] Web search failed: {type(e).__name__}")
             return ""
 
     def _needs_search(self, message: str) -> bool:
@@ -2094,7 +2103,7 @@ class AngelEngine:
             reply = "Opening YouTube for you, Daddy~"
         try:
             self._launch(url)
-            print(f"[Angel] YouTube: {url}")
+            print("[Angel] YouTube opened")
         except Exception as e:
             return f"Couldn't open YouTube, Daddy: {e}"
         return reply
@@ -2111,7 +2120,7 @@ class AngelEngine:
             return "Opening Spotify for you, Daddy."
         try:
             self._launch("spotify:search:" + urllib.parse.quote(query))
-            print(f"[Angel] Spotify search: {query}")
+            print("[Angel] Spotify search")
             return f"Searching Spotify for '{query}', Daddy. Hit play on what you want."
         except Exception:
             webbrowser.open("https://open.spotify.com/search/" + urllib.parse.quote(query))
@@ -2185,7 +2194,7 @@ class AngelEngine:
                 pyautogui.screenshot(path)
             else:
                 desk.screenshot(path)
-            print(f"[Angel] Screenshot saved: {path}")
+            print("[Angel] Screenshot saved")
             return f"Screenshot saved as angel_screenshot_{ts}.png in {os.path.basename(folder)}, Daddy."
         except Exception as e:
             return f"Couldn't take screenshot, Daddy: {e}"
@@ -2500,7 +2509,7 @@ class AngelEngine:
         """What is on screen, as the numbered list the AI reads."""
         from hands import private
         window, items = self.hands().look()
-        if self._luna and private(window):          # these words must not leave the computer
+        if (self._luna or LLM_BACKEND != "local") and private(window):          # these words must not leave the computer
             return items, "", "WINDOW: a private one\nON SCREEN:\nhidden. You never read password managers and private browser windows: say so, and stop there"
         if self._luna and window and getattr(window, "shell", "") != "menu" and hasattr(self.hands(), "others"):
             others = self.hands().others()
@@ -2874,6 +2883,25 @@ class AngelEngine:
                 print(f"[Angel] Window watch: {e}")
             time.sleep(0.12 if os.name == "nt" else 0.25)
 
+    def leave(self):
+        """Quiet, window closed, microphone free: for a restart. Reminders are in her memory file and come back from there."""
+        self._leaving = True
+        self._interrupt.set()
+        try:
+            self.listen(False) if self._ears else None
+        except Exception as e:
+            print(f"[Angel] Ears off: {type(e).__name__}")
+        window = self._window
+        if window and window.poll() is None:
+            if self._shell:                     # then her picture next to the clock goes too
+                self._emit("quit", {})
+            for wait, end in ((4 if self._shell else 0, window.terminate), (4, window.kill)):
+                try:
+                    window.wait(wait)
+                    break
+                except subprocess.TimeoutExpired:
+                    end()
+
     def clear_memory(self):
         self._memory.clear()
         with self._history_lock:
@@ -2965,7 +2993,7 @@ class AngelEngine:
             if not self._cancelled:
                 self._process(message)
         except Exception as e:
-            print(f"[Angel] Error: {type(e).__name__}: {str(e)[:300]}")
+            print(f"[Angel] Error: {starting.problem(e)}")
             self._emit("status", {"state": "LISTENING"})
             sorry = "Oh no, something went wrong, Daddy. Can you ask me again?"
             self._emit("message", {"role": "assistant", "content": sorry})
@@ -3508,7 +3536,8 @@ class AngelEngine:
         """Where the sound of one of her fixed lines is kept ("Yes, Daddy?"). Nothing from a conversation is kept."""
         if text not in soul.spoken():
             return ""
-        folder = os.path.join(tempfile.gettempdir(), "angel_voice")
+        shared = sys.platform.startswith("linux")      # there everybody can put something into /tmp first, also a link to a file of the user
+        folder = os.path.join(os.path.expanduser("~/.cache") if shared else tempfile.gettempdir(), "angel_voice")
         os.makedirs(folder, exist_ok=True)
         key = hashlib.md5(f"{self.EDGE_VOICE}|{self.VOICE_STYLE}|{text}".encode()).hexdigest()
         return os.path.join(folder, key + ".mp3")
@@ -3740,6 +3769,16 @@ class SilentHandler(http.server.SimpleHTTPRequestHandler):
             return looks.served(urllib.parse.unquote(path.split("?")[0][9:])) or os.path.join(WEB_DIR, "no such file")
         return super().translate_path(path)
 
+    def send_head(self):
+        # A website can let its own name point at this computer. Its page would then be "at home" here and could read the avatars of the user
+        port = self.server.server_address[1]
+        if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+            return self.send_error(403)
+        return self.send_error(404) if "%00" in self.path else super().send_head()
+
+    def list_directory(self, path):
+        return self.send_error(404)
+
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
@@ -3753,12 +3792,21 @@ class WebServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = os.name != "nt"       # on Windows this would let two programs share the port
 
+    def handle_error(self, request, address):
+        """A window that closes while it is still loading is no error."""
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, address)
+
 
 # ── WebSocket server ──────────────────────────────────────
 engine = None   # created in main()
 
 
 async def ws_handler(websocket):
+    import desk
+    if not await asyncio.to_thread(desk.ours, websocket.remote_address[1], websocket.local_address[1]):
+        print("[Angel] Somebody else on this computer tried to talk to me. I didn't answer.")
+        return await websocket.close(1008)
     import websockets
     engine._clients.add(websocket)
     engine._loop = asyncio.get_running_loop()
@@ -3852,7 +3900,7 @@ async def ws_handler(websocket):
                             except Exception:
                                 pass
             except Exception as e:
-                print(f"[Angel] WS message error: {e}")
+                print(f"[Angel] WS message error: {starting.problem(e)}")
     except websockets.exceptions.ConnectionClosed:
         pass
     finally:
@@ -3873,16 +3921,14 @@ async def run_ws():
         max_size=64 * 1024,
     ):
         print(f"[Angel] WebSocket on ws://127.0.0.1:{WS_PORT}")
+        if engine:
+            engine._reachable = True
         await asyncio.Future()          # run forever
 
 
 def note(text):
     """Keep a short record of when and why her window closed (angel.log, stays on this computer)."""
-    try:
-        with open(os.path.join(BASE_DIR, "angel.log"), "a", encoding="utf-8") as f:
-            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + text + "\n")
-    except OSError:
-        pass
+    starting.log(text)
 
 
 def come_back(code, crashes, now):
@@ -3894,24 +3940,41 @@ def come_back(code, crashes, now):
 
 
 # ── Launch browser in app mode ────────────────────────────
+def in_browser() -> bool:
+    electron = os.path.join(BASE_DIR, "overlay", "node_modules", "electron", "dist", "electron.exe")
+    return "window" in sys.argv or os.name == "nt" and not os.path.exists(electron)
+
+
 def open_browser():
     """Put Angel on the desktop, or open her in a Chrome window ("window", or without Electron)."""
     electron = os.path.join(BASE_DIR, "overlay", "node_modules", "electron", "dist", "electron.exe")
-    command, env = ([electron, os.path.join(BASE_DIR, "overlay")] if os.path.exists(electron) else None, None) if os.name == "nt" else desk.overlay()
-    if "window" not in sys.argv and command:
+    command, env = (None, None) if in_browser() else ([electron, os.path.join(BASE_DIR, "overlay")], None) if os.name == "nt" else desk.overlay()
+    if command:
         crashes = []
         while True:
-            shell = subprocess.Popen(command, env=env)
+            began = time.time()
+            shell = engine._window = subprocess.Popen(command, env=env)
             engine._own_pids.add(shell.pid)
             code = shell.wait()
             engine._own_pids.discard(shell.pid)
             note(f"window closed, code {code}")
+            if engine._leaving:
+                return
             if not come_back(code, crashes, time.time()):
-                break
+                if code and time.time() - began < 15:
+                    engine._window = None
+                    print("[Angel] Her desktop window can't start here. She opens in the browser.")
+                    break
+                print("[Angel] Goodbye.")
+                os._exit(0)     # closing her on the desktop closes everything
             print("[Angel] Her window crashed. Bringing her back...")
             time.sleep(2)
-        print("[Angel] Goodbye.")
-        os._exit(0)             # closing her on the desktop closes everything
+    open_page()
+    if not starting.console():                  # nothing else could close her then
+        threading.Thread(target=end_with_page, daemon=True).start()
+
+
+def open_page():
     # Add a timestamp query param so Chrome never serves a cached page.
     url = f"http://127.0.0.1:{HTTP_PORT}/?_={int(time.time())}"
     import apps
@@ -3926,10 +3989,70 @@ def open_browser():
                 "--disk-cache-size=1",
                 "--aggressive-cache-discard",
             ])
-            print(f"[Angel] Opened in Chrome app mode: {url}")
+            print("[Angel] Opened in Chrome app mode")
             return
     webbrowser.open(url)
-    print(f"[Angel] Opened in default browser: {url}")
+    print("[Angel] Opened in default browser")
+
+
+def end_with_page(seconds=120.0):
+    """In a browser and without a console she ends some time after her page was closed. Reminders come back at the next start."""
+    seen = None
+    while not engine._leaving:
+        time.sleep(1)
+        if engine._clients or seen is None:
+            seen = time.time() if engine._clients else None
+        elif time.time() - seen > seconds and not engine._working and not engine._busy.locked() and not engine._speaking.is_set():
+            print("[Angel] Her page was closed. Goodbye.")
+            os._exit(0)
+
+
+# ── Knocks from a second start ────────────────────────────
+def welcome():
+    """She was opened once more: she shows herself."""
+    if not engine or not engine._loop:
+        return "ok"                             # she is just waking up
+    print("[Angel] Opened once more")
+    if engine._clients:
+        engine._emit("come_back", {})
+    elif in_browser() or not engine._window:
+        threading.Thread(target=open_page, daemon=True).start()      # her page was closed
+
+
+def good_night():
+    """Somebody closes her: the menu of the desktop, an installer"""
+    def end():
+        print("[Angel] Goodbye.")
+        engine.leave() if engine else None
+        os._exit(0)
+    threading.Timer(0.3, end).start()
+
+
+def awake() -> str:
+    return "here" if engine and engine._clients else "awake" if engine and engine._reachable else "starting"
+
+
+KNOCKS = {"come back": welcome, "auto": lambda: None, "awake?": awake, "close": good_night, "window": welcome,
+          "settings": lambda: engine and engine._emit("open_settings", {}),
+          "restart": lambda: threading.Timer(0.3, update.message, (engine, {"type": "restart"})).start()}
+
+
+def check():
+    """Can she run on this computer? The updater asks this before it opens a new version."""
+    import apps, luna, screen  # noqa: E401, F401
+    try:
+        import ears  # noqa: F401
+    except OSError as e:                        # no part for the microphone: she talks and reads without it
+        print(f"No ears: {e}")
+    global engine
+    engine = AngelEngine(db_path=":memory:", autostart=False)
+    engine._prompt()
+    for page in ("index.html", "app.js", "mate.js"):
+        with open(os.path.join(WEB_DIR, page), encoding="utf-8") as f:
+            if not f.read().strip():
+                raise OSError(f"{page} is empty")
+    settings.view(engine)
+    print("Everything is here")
 
 
 # ── Main ──────────────────────────────────────────────────
@@ -3938,17 +4061,34 @@ def main():
     for out in (sys.stdout, sys.stderr):        # Hindi in a log file must not stop her
         if hasattr(out, "reconfigure"):
             out.reconfigure(errors="replace")
+    wish = next((a for a in sys.argv[1:] if a in KNOCKS), "come back")
+    before = os.environ.pop("ANGEL_AFTER", "")
+    if before.isdigit():                        # a restart: the one before is still closing
+        starting.wait_gone(int(before))
     print("=" * 45)
-    print(f"  A.N.G.E.L — Variant I  |  Starting up...")
+    print("  A.N.G.E.L  |  Starting up...")
     print("=" * 45)
 
-    # Two Angels would both listen and both use the mouse. This port is only a "she is here" sign.
-    here = socket.socket()
-    try:
-        here.bind(("127.0.0.1", HERE_PORT))
-    except OSError:
-        print("[Angel] I'm already here! Look around on your desktop.")
-        time.sleep(4)
+    settings.only_me(ENV_PATH, os.path.join(BASE_DIR, "angel.log"))
+    # Two Angels would both listen and both use the mouse. This port says that she is here, and a second start talks to her through it.
+    here = None
+    for _ in range(20):
+        try:
+            here = starting.take_place(HERE_PORT)
+            break
+        except OSError:
+            said = starting.knock(wish, HERE_PORT)
+            if said and said != "other":
+                print("[Angel] I'm already here! Look around on your desktop.")
+                return
+            if said == "other":
+                break
+            time.sleep(0.25)                    # one that is just closing
+    if not here:
+        print("[Angel] Couldn't start: another Angel is already here (maybe of another user of this computer), or another program uses port "
+              f"{HERE_PORT}. Close it, or restart the computer.")
+        return starting.BUSY
+    if wish == "close":
         return
 
     opening = threading.Timer(1.2, open_browser)
@@ -3956,13 +4096,17 @@ def main():
         web = WebServer(("127.0.0.1", HTTP_PORT), SilentHandler)
         threading.Thread(target=web.serve_forever, daemon=True).start()
         engine = AngelEngine()
+        import desk
+        starting.answer_knocks(here, KNOCKS, desk.ours)
+        threading.Thread(target=update.watch, args=(engine,), daemon=True).start()
         print(f"[Angel] HTTP server on http://127.0.0.1:{HTTP_PORT}")
         opening.start()
         asyncio.run(run_ws())
     except OSError as e:
         opening.cancel()                        # no window that can't reach her
-        print(f"\n[Angel] Couldn't start: {e}")
-        print(f"        Ports {HTTP_PORT}/{WS_PORT} may already be in use — is Angel already running?")
+        print(f"\n[Angel] Couldn't start: {starting.problem(e)}")
+        print(f"        Another program uses port {HTTP_PORT} or {WS_PORT}. Close it, or restart the computer.")
+        return starting.BUSY
     except KeyboardInterrupt:
         if engine:
             engine._reminders.cancel_all()
@@ -3971,4 +4115,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2] == ["check"]:
+        check()
+        os._exit(0)
+    sys.exit(main())
