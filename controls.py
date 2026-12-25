@@ -459,6 +459,9 @@ def _now(angel, what):
         angel._reply_aside("[gesture:think] The computer is still on, Daddy. One of your programs probably asks whether to save something.")
 
 
+ASLEEP = 30             # seconds late: then the computer slept
+
+
 class Plan:
     """The computer goes off, or to sleep, at a certain time. Angel waits for it herself: Windows would close programs by force."""
     CHECK = 1.0
@@ -469,17 +472,19 @@ class Plan:
         threading.Thread(target=self._wait, daemon=True).start()
 
     def _wait(self):
-        while (left := self.at - time.time()) > 0:
+        while (left := self.at - time.time()) > 0 or not self.warned and left > -ASLEEP:
             if not self.warned and left <= WARN:
                 self.warned = True
+                if left < WARN - ASLEEP:        # the computer just woke up: two minutes from now
+                    self.at = time.time() + WARN
                 self._tell(f"Daddy, I'll {_ACTION[self.what]} in two minutes. Save your work, or say \"Angel, stop\" if you still need it.")
-            if self.over.wait(min(self.CHECK, left)):
+            if self.over.wait(max(0.01, min(self.CHECK, left))):
                 return
         if self.over.is_set():
             return
         self.over.set()
         _state(self.angel).plan = None
-        if left < -300:                         # it was asleep at that time: don't surprise anybody now
+        if left < -ASLEEP:                      # it was asleep at that time: don't surprise anybody now
             return self._tell(f"Daddy, I wanted to {_ACTION[self.what]} at {clock.short(clock.datetime.datetime.fromtimestamp(self.at))}, but it was asleep. So I left it on.")
         self.angel._reply_aside(_BYE[self.what])
         _afterwards(self.angel, lambda: _now(self.angel, self.what))

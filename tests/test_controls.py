@@ -641,3 +641,20 @@ def test_small_programs_with_a_window_count_too(monkeypatch):
     monkeypatch.setattr(machine, "_processes", lambda: some)
     monkeypatch.setattr(machine, "_name", lambda name, path: (name, False))
     assert "small" not in [p["name"] for p in machine.programs((), 0)] and "small" in [p["name"] for p in machine.programs((), 0, {50})]
+
+
+@pytest.mark.parametrize("warned", [True, False])
+def test_no_shutdown_when_the_lid_opens_a_minute_later(me, clockwork, warned):
+    me("shut down in 30 minutes")
+    if warned:
+        assert clockwork(28 * 60 + 5, lambda: reminders(me))
+    clockwork(31 * 60 if not warned else 3 * 60, lambda: any("asleep" in r for r in reminders(me)))
+    assert "asleep" in reminders(me)[-1] and me.did == []
+
+
+def test_awake_again_shortly_before_the_shutdown(me, clockwork):
+    me("shut down in 30 minutes")
+    assert clockwork(30 * 60 - 5, lambda: reminders(me)) and "two minutes" in reminders(me)[0]
+    clockwork(60, lambda: False if clockwork.pause() else True)
+    assert me.did == [] and "1 minute" in me("how long until shutdown?")
+    assert clockwork(61, lambda: me.did) and me.did == [("power", "off")]
