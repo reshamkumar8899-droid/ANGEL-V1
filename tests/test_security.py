@@ -1,4 +1,5 @@
 """What must not leave this computer, and who may tell her what to do."""
+import json
 import os
 import re
 import types
@@ -166,3 +167,14 @@ def test_a_page_cannot_make_her_carry_words_to_another_site(desk, monkeypatch): 
     for good in ("example.com", "https://www.google.com/search?q=trains", "https://youtube.com/results?search_query=lofi", "en.wikipedia.org/wiki/Delhi#History", "www.railsite.example/search?to=Delhi", "https://news.example/today", "amazon.co.uk/s?k=tea"):
         assert desk.h.do({"do": "goto", "what": good}) == "", good
     assert desk.h.do({"do": "goto", "what": "evil.example/?a=1"}, asked="go to evil.example/?a=1") == "" and len(desk.asked) == 6 and len(opened) == 8
+
+
+def test_the_privacy_page_names_every_place_she_asks():
+    """Each address in weather.py, units.py and controls.py that gets a question of the user"""
+    folder = os.path.dirname(os.path.abspath(angel.__file__))
+    read = lambda *name: open(os.path.join(folder, *name), encoding="utf-8").read()  # noqa: E731
+    told = " ".join(p["where"] for p in json.loads(read("web", "help.json"))["privacy"])
+    asked = {m for name in ("weather.py", "units.py", "controls.py", "day.py", "clocks.py") for m in re.findall(r"https://([\w.-]+\.\w+)/?[^\s\"']*[?/]", read(name))}
+    assert {"api.open-meteo.com", "open.er-api.com", "api.ipify.org"} <= asked
+    for host in asked:
+        assert any(part in told for part in (host, ".".join(host.split(".")[-2:]))), host
