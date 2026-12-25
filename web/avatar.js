@@ -23,7 +23,7 @@ const { sin, cos, abs, min, max, hypot, PI, exp } = Math;
 // ── Scene ─────────────────────────────────────────────────
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
 // No graphics card: the processor draws every picture itself, so she gets by with fewer
-const weak = (() => { const g = renderer.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); return /basic render|swiftshader|llvmpipe|softpipe|software/i.test(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''); })();
+const weak = (() => { const g = renderer.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'), by = e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''; return /swiftshader|llvmpipe|softpipe/i.test(by) ? 3 : /basic render|software/i.test(by) ? 2 : 1; })();      // 1: a graphics card, 2: the processor draws, 3: and slowly
 let sharp = 2;                          // at most this many dots for one pixel of the page, less on battery
 const dots = () => renderer.setPixelRatio(min(devicePixelRatio, sharp));
 dots();
@@ -544,6 +544,7 @@ export async function wear(name) {
     await slim(model, gltf);
     if (mine !== asked) { VRMUtils.deepDispose(gltf.scene); return false; }          // something else was chosen meanwhile
     if (name === 'Angel') for (const m of model.materials) m.matcapFactor?.multiplyScalar(0.1);      // the shine at her edges: at full strength the back of her skirt turns white when she sits
+    if (weak > 2) for (const m of model.materials || []) if (m.isOutline) m.visible = false;      // a thin line that would cost a quarter more
     dress(model);
   } catch (e) {
     console.warn('[Angel3D]', e);

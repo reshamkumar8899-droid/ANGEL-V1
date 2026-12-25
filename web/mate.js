@@ -439,9 +439,10 @@ function startFall() { fellFrom = y; vy = 0; surface = null; hop = null; seat = 
 /** what: "dance" or one of the dances, "sleep", "wake", "sit", "stand", "turn", "hop", "left", "right", "corner", "here", "stop", or a gesture. Returns nothing: when it can't be now, it comes a little later. */
 export function act(what) {
   if (!rig) return;
+  if (mode === 'dance' && what !== 'wake') go('stand', 5);            // the new order counts, not the rest of the dance
   if (what === 'sleep') { toldAt = clock; wish = ['sleep', clock + 30, clock + 2.5]; return; }           // first she says good night
   if (what === 'wake') return wakeUp(true);
-  if (what === 'stop') { wish = null; if (mode === 'dance') go('stand', 5); else if (mode === 'walk') walkTo = x + sign(walkTo - x) * min(abs(walkTo - x), H * 0.1); return; }
+  if (what === 'stop') { wish = null; if (mode === 'walk') walkTo = x + sign(walkTo - x) * min(abs(walkTo - x), H * 0.1); return; }
   wakeUp();
   if (!surface || !quiet.includes(mode) || mode === 'walk' && !['left', 'right', 'corner', 'here'].includes(what)) { wish = [what, clock + 15]; return; }
   calmUntil = min(calmUntil, clock);
@@ -995,7 +996,7 @@ const driver = {
   gap() {
     if (locked && !job) return 0;
     if (!rig || job || grab) return 16;
-    const fast = max(moving, rig.body.moving * P), weak = rig.weak ? 2 : 1, least = weak > 1 ? 33 : battery ? 25 : 16;
+    const fast = max(moving, rig.body.moving * P), weak = rig.weak, least = weak > 1 ? 33 : battery ? 25 : 16;
     if (gaming && !speaking && !hearing && quiet.includes(mode) && mode !== 'walk' && wordsAt >= words.length) return performance.now() - nearAt > 4000 ? 0 : 125;       // a game or a film has the whole screen: she holds still until somebody needs her
     if (!quiet.includes(mode) || mode === 'walk') return least;
     if (speaking || patted > 0 || board.writing || wordsAt < words.length) return clamp(weak * 1100 / fast, least, weak > 1 ? 45 : 33);
