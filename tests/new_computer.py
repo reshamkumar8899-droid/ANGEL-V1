@@ -195,7 +195,7 @@ def main():
     expect("a broken version goes back", wait(here, 90) and version() == "99.0.1")
     expect("with exactly the old files", before == {n: update.digest(os.path.join(FOLDER, n)) for n in update.hers()})
 
-    remove = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(FOLDER, "uninstall.ps1"), "-Quiet"] if NT else ["sh", os.path.join(FOLDER, "uninstall.sh"), "--quiet"]
+    remove = f"{starting.removal()} -Quiet" if NT else ["sh", os.path.join(FOLDER, "uninstall.sh"), "--quiet"]
     out = subprocess.run(remove, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", cwd=HOME)
     print(out.stdout, out.stderr, flush=True)
     expect("she is closed and gone from the system", wait(lambda: not places() and not processes(), 20))

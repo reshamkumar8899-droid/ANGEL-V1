@@ -1,9 +1,9 @@
 # Removes Angel from Windows. It is what "Uninstall" in Settings, Apps, Installed apps runs.
 # -Quiet asks nothing and keeps chats and settings. -Everything deletes those too.
 # It deletes the files in FILES.txt that nobody changed, what she made while she ran, and her places in Windows. Nothing else, and it never follows a link.
-param([switch]$Quiet, [switch]$Everything)
+param([switch]$Quiet, [switch]$Everything, [string]$Folder = $PSScriptRoot)
 $ErrorActionPreference = 'Continue'
-$folder = $PSScriptRoot.TrimEnd('\')
+$folder = $Folder.TrimEnd('\')
 # Opened from PowerShell 7, the older one that is part of Windows would find the wrong tools
 if ($PSVersionTable.PSVersion.Major -lt 6) { $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine') }
 Set-Location -LiteralPath ([IO.Path]::GetTempPath())                 # a folder that somebody is in can't be removed

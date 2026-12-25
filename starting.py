@@ -403,10 +403,16 @@ def _size() -> int:
     return sum(os.path.getsize(os.path.join(at, f)) for at, _, files in os.walk(HERE) for f in files if os.path.exists(os.path.join(at, f))) // 1024
 
 
+def removal() -> str:
+    """The command that removes her. With -File it does nothing where script files are forbidden by policy, as in many companies and schools."""
+    file, folder = (re.sub("(['‘’‚‛])", r"\1\1", path) for path in (os.path.join(HERE, "uninstall.ps1"), HERE))
+    return f'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ([ScriptBlock]::Create([IO.File]::ReadAllText(\'{file}\'))) -Folder \'{folder}\'"'
+
+
 def register():
     """Her line in the "Installed apps" of Windows"""
     import winreg
-    remove = f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{os.path.join(HERE, "uninstall.ps1")}"'
+    remove = removal()
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, UNINSTALL) as key:
         for name, value in {"DisplayName": "Angel", "DisplayVersion": version(), "Publisher": "ANGEL", "InstallLocation": HERE, "DisplayIcon": picture("ico") or PYTHON[:-4] + "w.exe",
                             "UninstallString": remove, "QuietUninstallString": remove + " -Quiet", "URLInfoAbout": "https://github.com/reshamkumar8899-droid/ANGEL-V1",
