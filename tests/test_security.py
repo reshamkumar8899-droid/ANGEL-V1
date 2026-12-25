@@ -196,3 +196,14 @@ def test_a_key_never_goes_over_the_internet_without_https():
             settings.row("OPENAI_BASE_URL").clean(bad)
     for good in ("https://api.example.com/v1", "http://127.0.0.1:1234/v1", "http://localhost:1234/v1", "http://192.168.1.20:11434/v1", "http://[::1]:8080/v1", "http://my-server:8000/v1", "http://pc.local/v1", ""):
         assert settings.row("OPENAI_BASE_URL").clean(good) == good
+
+
+def test_her_quick_answers_are_not_kept_where_other_people_can_write(engine, tmp_path, monkeypatch):  # noqa: F811
+    """Somebody else on the same Linux computer could put a link in /tmp/angel_voice, and she wrote over a file of the user."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    monkeypatch.setattr(angel.tempfile, "gettempdir", lambda: str(tmp_path / "tmp"))
+    line = next(iter(angel.soul.spoken()))
+    for system, place in (("linux", "home"), ("darwin", "tmp"), ("win32", "tmp")):      # the other two have a temp folder for each user
+        monkeypatch.setattr(angel.sys, "platform", system)
+        assert os.path.relpath(engine._kept_line(line), tmp_path).split(os.sep)[0] == place, system

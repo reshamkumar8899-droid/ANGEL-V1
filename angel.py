@@ -3312,7 +3312,8 @@ class AngelEngine:
         """Where the sound of one of her fixed lines is kept ("Yes, Daddy?"). Nothing from a conversation is kept."""
         if text not in soul.spoken():
             return ""
-        folder = os.path.join(tempfile.gettempdir(), "angel_voice")
+        shared = sys.platform.startswith("linux")      # there everybody can put something into /tmp first, also a link to a file of the user
+        folder = os.path.join(os.path.expanduser("~/.cache") if shared else tempfile.gettempdir(), "angel_voice")
         os.makedirs(folder, exist_ok=True)
         key = hashlib.md5(f"{self.EDGE_VOICE}|{self.VOICE_STYLE}|{text}".encode()).hexdigest()
         return os.path.join(folder, key + ".mp3")
