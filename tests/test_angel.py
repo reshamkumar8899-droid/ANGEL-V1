@@ -68,6 +68,37 @@ def test_open_only_real_things(engine, monkeypatch):
     assert engine.opened == [r"C:\menu\Blender.lnk", "https://example.com"]
 
 
+def test_a_program_that_is_not_there(engine, monkeypatch):
+    """"spotify:" and "steam:" without the program brought an error window of Windows, and "open word" said [WinError 2]"""
+    def launch(what):
+        if what.endswith(".exe"):
+            raise FileNotFoundError(2, "The system cannot find the file specified", what)
+        engine.opened.append(what)
+    monkeypatch.setattr(engine, "_launch", launch)
+    monkeypatch.setattr(angel, "find_start_menu_app", lambda name: "")
+    monkeypatch.setitem(angel.APP_MAP, "word", "winword.exe")
+    assert engine._open_app("open", "word") == "I can't find word on this computer, Daddy."
+    for name in ("spotify", "steam", "discord"):
+        assert engine._open_app("open", name).startswith("Opening")
+    monkeypatch.setattr(angel.os, "name", "nt")
+    assert "web" in engine._handle_spotify("play coldplay on spotify")
+    assert len(engine.opened) == 4 and all(what.startswith("https://") for what in engine.opened)
+    monkeypatch.setitem(angel._installed, "apps", {"spotify": "Spotify!App"})
+    engine._open_app("open", "spotify")
+    engine._handle_spotify("play coldplay on spotify")
+    assert engine.opened[4:] == ["shell:AppsFolder\\Spotify!App", "spotify:search:coldplay"]
+
+
+def test_a_screenshot_goes_to_the_desktop_the_user_sees(engine, monkeypatch, tmp_path):
+    """OneDrive moves the desktop. The old folder is often still there, and nobody looks into it."""
+    import machine
+    saved = []
+    monkeypatch.setattr(machine, "folders", lambda: {"desktop": str(tmp_path)})
+    monkeypatch.setitem(sys.modules, "pyautogui", types.SimpleNamespace(screenshot=saved.append))
+    monkeypatch.setattr(angel.os, "name", "nt")
+    assert "Screenshot saved" in engine._take_screenshot() and os.path.dirname(saved[0]) == str(tmp_path)
+
+
 def test_start_menu_prefers_exact_and_skips_uninstallers(tmp_path):
     for n in ("Blender 4.lnk", "Uninstall Blender.lnk", "Steam.lnk", "Steam Support.url"):
         (tmp_path / n).touch()
@@ -2482,7 +2513,7 @@ def test_makes_only_what_was_asked(did, said, want):
 @pytestmark_hands
 @pytest.mark.parametrize("said, want", [
     ("make it stop", "chat"), ("make it louder", "volumeup"), ("change the game mode", "work on the screen"), ("add milk to my to do list", "says something"),
-    ("launch the discord app", "open discord:"), ("start the minecraft game", "chat"),
+    ("launch the discord app", "says something"), ("start the minecraft game", "chat"),
     ("now make it better", "change to C"), ("change it to python", "change to Python"), ("in python", "change to Python"), ("convert it to python", "change to Python"),
     ("yes run it", "run"), ("Run the program, please.", "run"), ("run the code you wrote", "run"), ("in hindi", "chat"), ("in minecraft", "chat"),
     ("open the calculator", "run"), ("open the notepad", "open notepad.exe"), ("start the quiz", "chat")])

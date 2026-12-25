@@ -239,13 +239,13 @@ REMINDER_KEYWORDS = (
 
 # App name → what to launch. ONLY these can be opened; nothing else is ever executed.
 # Values are passed to os.startfile (never a shell), so names, App Paths entries
-# and URI schemes (spotify:, discord:, ms-settings:) all work.
+# and URI schemes (ms-settings:, shell:) all work.
 APP_MAP = {
-    "spotify":         "spotify:",
+    "spotify":         "https://open.spotify.com",     # only when the program isn't there: "spotify:" would open a window of Windows with an error
     "chrome":          "chrome.exe",
     "google chrome":   "chrome.exe",
     "edge":            "msedge.exe",
-    "discord":         "discord:",
+    "discord":         "https://discord.com/app",
     "notepad":         "notepad.exe",
     "calculator":      "calc.exe",
     "calc":            "calc.exe",
@@ -257,7 +257,7 @@ APP_MAP = {
     "terminal":        "wt.exe",
     "vs code":         "code.exe",
     "vscode":          "code.exe",
-    "steam":           "steam://open/main",
+    "steam":           "https://store.steampowered.com",
     "vlc":             "vlc.exe",
     "paint":           "mspaint.exe",
     "word":            "winword.exe",
@@ -2029,14 +2029,15 @@ class AngelEngine:
     def _handle_spotify(self, cmd: str) -> str:
         query = spotify_query(cmd)
         if not query:
-            self._launch("spotify:")
-            return "Opening Spotify for you, Daddy."
+            return self._open_app("open", "spotify")
         try:
+            if os.name == "nt" and not (find_installed("spotify") or find_start_menu_app("spotify")):
+                raise OSError("no Spotify")     # Windows itself would only show an error
             self._launch("spotify:search:" + urllib.parse.quote(query))
             print("[Angel] Spotify search")
             return f"Searching Spotify for '{query}', Daddy. Hit play on what you want."
         except Exception:
-            webbrowser.open("https://open.spotify.com/search/" + urllib.parse.quote(query))
+            self._launch("https://open.spotify.com/search/" + urllib.parse.quote(query))
             return f"Opening Spotify web search for '{query}', Daddy."
 
     def _open_app(self, verb: str, raw_name: str) -> str:
@@ -2085,7 +2086,8 @@ class AngelEngine:
                 self._last_open = name
                 return f"Opening {name} for you, Daddy~"
             except Exception as e:
-                return f"Couldn't open {name}, Daddy: {e}"
+                print(f"[Angel] Opening {name}: {type(e).__name__}: {e}")
+                return f"I can't find {name} on this computer, Daddy." if isinstance(e, FileNotFoundError) else f"I couldn't open {name}, Daddy. Try it once by hand, maybe it says why."
 
         # A web address ("open example.com")
         if re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z]{2,}", name):
@@ -2097,8 +2099,9 @@ class AngelEngine:
 
     def _take_screenshot(self) -> str:
         try:
-            folder = os.path.join(os.path.expanduser("~"), "Desktop")
-            if not os.path.isdir(folder):          # e.g. OneDrive-redirected Desktop
+            import machine
+            folder = machine.folders().get("desktop") or os.path.join(os.path.expanduser("~"), "Desktop")       # OneDrive may have moved it, and an old empty one is still there
+            if not os.path.isdir(folder):
                 folder = os.path.expanduser("~")
             ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
             path = os.path.join(folder, f"angel_screenshot_{ts}.png")
