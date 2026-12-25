@@ -2,7 +2,7 @@
    mouse, and flies to buttons to press them with her own hand.
    Everything here is in screen (CSS) pixels; avatar.js turns poses into bones. */
 import { drive, look, pose } from './avatar.js?v=25';
-import { board, boardClose, boardEvent, boardFrame, boardSide } from './board.js?v=25';
+import { board, boardClose, boardList, boardEvent, boardFrame, boardSide } from './board.js?v=25';
 import { hideMenu, showMenu } from './menu.js?v=25';
 
 const api = window.angelOverlay || {           // lets the page also open in a normal browser, for tests
@@ -32,7 +32,7 @@ let x = innerWidth * between(0.55, 0.8), y = -200, vx = 0, vy = 0;       // x, y
 let handMoved = 0;
 let yaw = 0, roll = 0, dip = 0, fellFrom = -1e4, landed = false;
 let sitSide = 1, surface = null, walkTo = 0, hop = null, job = null, calmUntil = 0;
-let mouse = { x: -999, y: -999 }, grab = null, pat = 0, patted = 0, speaking = false, gaming = false;
+let mouse = { x: -999, y: -999 }, grab = null, pat = 0, patted = 0, speaking = false, gaming = false, talkKey = true;
 let seat = null, stride = 0, pace = 0, swing = 0, swingV = 0, lifts = [], crossFor = 0, feel = null, feelNext = 5, faceNow = {};
 const hipH = () => rig.hips * P;               // hips above the soles
 const headY = () => y - (rig.height - rig.hips) * P * 0.82;
@@ -196,7 +196,7 @@ function update(dt) {
   clock += dt; since += dt; tick = dt;
   const out = { arms: {}, legs: straight, head: [0, 0, 0], face: {}, spine: 0 };
   let wantYaw = 0, wantRoll = 0, wantDip = 0;
-  const attention = speaking || hearing || gaming || board.writing || clock < calmUntil || composer.classList.contains('open');
+  const attention = speaking || hearing || gaming || board.writing || board.reading || clocks.some(c => c.calm) || clock < calmUntil || composer.classList.contains('open');
 
   if (['stand', 'walk', 'sit', 'land'].includes(mode) && !ride()) startFall();
 
@@ -464,7 +464,7 @@ function onHer(px, py) {
   if (near(top, y + H * 0.1, H * 0.13)) return 'body';
   return mode === 'sit' ? near(y, y + H * 0.33, H * 0.12) && 'body' : near(y, y + hipH(), H * 0.1) && 'body';
 }
-const ui = '.composer.open, .mate-board.open.code, .mate-bubble.open, .mate-menu.open, .chat-overlay.open';
+const ui = '.composer.open, .mate-board.open.code, .mate-board.open.found, .mate-board.open.list:not(.corner), .mate-bubble.open, .mate-menu.open, .chat-overlay.open';
 const overUi = (px, py) => document.elementFromPoint(px, py)?.closest(ui);
 let part = false, heardUntil = 0, tick = 0;
 /** Linux with Wayland: the places where her window exists. Around her there is room for her hair and the signs next to her head. */
@@ -559,6 +559,18 @@ function closeComposer() {
 }
 $('composerX').onclick = closeComposer;
 $('boardX').onclick = () => { boardClose(); api.blur(); };
+$('boardBody').addEventListener('click', e => {        // a line of a list
+  const row = e.target.closest('.board-item[data-id]');
+  if (!row) return;
+  const done = row.getAttribute('aria-checked') !== 'true';
+  row.setAttribute('aria-checked', done);
+  send({ type: 'tick_item', id: +row.dataset.id, done, list: boardList() });
+  if (e.detail) { row.blur(); api.blur(); }             // with the mouse: the keyboard goes back
+});
+$('boardBody').addEventListener('click', e => {        // a file to choose
+  const row = e.target.closest('.board-found');
+  if (row) { send({ type: 'message', content: `open number ${row.dataset.number}` }); api.blur(); }
+});
 $('bubbleX').onclick = () => { bubble.classList.remove('open'); api.blur(); };    // give the keyboard back
 // Clicking anywhere else closes the empty box too
 addEventListener('blur', () => {
@@ -606,6 +618,7 @@ const set = (name, value) => send({ type: 'set', name, value });
 function useSetting(name, value) {
   if (name === 'SIZE' && value in SIZES && value !== size) setSize(value);
   if (name === 'SPEAK') aloud = value === 'on';
+  if (name === 'TALK_KEY') { talkKey = value === 'on'; api.setGame(gaming || !talkKey); }
 }
 /** Older versions kept these two in this window. */
 function moveOldSettings() {
@@ -638,16 +651,40 @@ function placeUi() {
     said.style.top = clamp(y + (mode === 'sit' ? H * 0.38 : hipH() - 34), 8, innerHeight - 40) + 'px';
   }
   if (wordsAt < words.length) showWords(tick);
-  boardFrame(tick, { x, y: y - H * 0.1, room: max(H * 0.42, 166) });      // the speech bubble fits in between
+  boardFrame(tick, { x, y: y - H * 0.1, room: max(H * 0.42, 166), talk: bubble.classList.contains('open') && bubble.getBoundingClientRect() });      // the speech bubble fits in between
   const doing = $('mateDoing');
   if (doing.classList.contains('open')) {
     doing.style.left = clamp(x - doing.offsetWidth / 2, 8, innerWidth - doing.offsetWidth - 8) + 'px';
     doing.style.top = clamp(y + (mode === 'sit' ? H * 0.38 : hipH() - 34) + (said.classList.contains('open') ? said.offsetHeight + 6 : 0), 8, innerHeight - 40) + 'px';
   }
+  const time = $('mateClock');
+  if (clocks.length) {
+    time.classList.toggle('open', !said.classList.contains('open') && !doing.classList.contains('open') && !gaming);
+    time.style.left = clamp(x - clockSize[0] / 2, 8, innerWidth - clockSize[0] - 8) + 'px';
+    time.style.top = clamp(y + (mode === 'sit' ? H * 0.38 : hipH() + 4), 8, innerHeight - clockSize[1] - 4) + 'px';
+  }
   if (composer.classList.contains('open')) {
     composer.style.left = clamp(x, composer.offsetWidth / 2 + 8, innerWidth - composer.offsetWidth / 2 - 8) + 'px';
     composer.style.top = clamp(y + (mode === 'sit' ? H * 0.4 : hipH() - 40), 8, innerHeight - 62) + 'px';
   }
+}
+
+// ── The small clock under her: a timer, the stopwatch or the focus ──
+let clocks = [], clockSize = [0, 0], ticking = 0;
+const two = n => String(n).padStart(2, '0');
+function clockText({ label, until, since, text }) {
+  const s = max(0, until ? Math.ceil(until - Date.now() / 1000) : Math.floor(Date.now() / 1000 - since)), h = Math.floor(s / 3600);
+  return `${label} ${text || (h ? h + ':' + two(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + two(s % 60)}`;
+}
+function showClocks() {
+  const now = clocks.slice(0, 2).map(clockText).join('  ·  ') + (clocks.length > 2 ? `  ·  +${clocks.length - 2}` : ''), el = $('mateClock');
+  if (el.textContent !== now) { el.textContent = now; clockSize = [el.offsetWidth, el.offsetHeight]; }
+}
+function setClocks(list) {
+  clocks = list || [];
+  clearInterval(ticking);
+  $('mateClock').classList.toggle('open', clocks.length > 0);
+  if (clocks.length) { $('mateClock').textContent = ''; showClocks(); ticking = setInterval(showClocks, 500); }
 }
 
 // ── Messages from Angel's brain ───────────────────────────
@@ -664,11 +701,13 @@ window.mateEvent = msg => {
     asking = hearing = false; bubble.classList.remove('asking'); $('mateEar').classList.remove('open');
     Object.entries(msg.settings).forEach(([name, value]) => useSetting(name, value));
     moveOldSettings();
+    setClocks(msg.clocks);
     if (rig) send({ type: 'mate' });
   }
+  if (msg.type === 'clock') setClocks(msg.clocks);
   if (msg.type === 'setting') useSetting(msg.name, msg.value);
   if (msg.type === 'come_back') hello();
-  if (msg.type === 'game') { gaming = msg.on; api.setGame(gaming); }
+  if (msg.type === 'game') { gaming = msg.on; api.setGame(gaming || !talkKey); }
   if (msg.type === 'ear') { hearing = msg.on; $('mateEar').classList.toggle('open', hearing); }
   if (msg.type === 'notice') { $('mateHeard').textContent = msg.text; $('mateHeard').classList.add('open'); heardUntil = clock + 5; }
   if (msg.type === 'heard') { $('mateHeard').textContent = msg.text; $('mateHeard').classList.add('open'); heardUntil = clock + 4; calmUntil = clock + 4; }

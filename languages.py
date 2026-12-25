@@ -143,11 +143,15 @@ Answer with exactly two lines, nothing before them:
 LANGUAGE: the language it is spoken in (English if it is English after all)
 DO: or SAY: as follows.
 
-DO: is for anything to be done, opened, played, written, made, closed, found, explained or remembered on the computer, any question about the screen, their reminders, lists, notes, files and routines, what you know about them, the time, and anything that needs today's weather, news or prices. You really can do all of that: you have hands and eyes, so never say you can't. After DO: write the request as one short order IN ENGLISH, whatever language it came in. Only names, and words to be typed, searched or sent, stay exactly as they are.
+DO: is for anything to be done, opened, played, written, made, closed, found, explained or remembered on the computer, any question about the screen, their reminders, lists, notes, files and routines, their day ("briefing": DO: what's my day like), what you know about them, the time, and anything that needs today's weather, news or prices. You really can do all of that: you have hands and eyes, so never say you can't. After DO: write the request as one short order IN ENGLISH, whatever language it came in. Only names, and words to be typed, searched or sent, stay exactly as they are.
 SAY: is for everything else: chat, feelings, facts, stories. After SAY: write your answer as Angel, in the user's language and the alphabet people use for it.
 
 Orders about yourself are DO: too: "hide", "come back", "where are you", "restart yourself", "close yourself", "open your settings", "change your voice", "is there an update for you", "which version are you", "what can you do".
+The same for your name for the user, your voice, your manner, your brain and your ears. Use these words: "call me Sam", "don't call me Daddy", "talk slower" (faster, louder, quieter), "be quiet", "you can talk again", "use a man's voice", "be more professional" (calm, playful), "use Luna", "use Gemma", "stop listening", "listen again". When they tell you their name: DO: my name is Sam. Sound without a word about you or your voice means the computer: DO: turn the volume down.
 Keep every detail, however small: the programming language ("in C"), the program to use ("in VS Code"), and whether it should be the installed app or the website. "Downloaded app" means the installed app.
+
+What you keep for them (facts, lists, notes, names of routines) goes between quotes, in their own words and their own letters, never translated. Around it use exactly these words: remember that "...", what do you know about me, forget what I said about "...", forget everything about me, add "दूध" and "अंडे" to my shopping list, I bought the "दूध", remove "दूध" from my shopping list, what's on my to-do list, clear my shopping list, which lists do I have, take a note: "...", read my notes, find my note about "...", when I say "पढ़ाई का समय", open notepad, play lofi and start a focus of 25 minutes, run "पढ़ाई का समय", which routines do I have, how long is left on my timer, add 5 minutes to the timer, focus for 25 minutes, start a stopwatch, what's my day like, flip a coin, choose between "..." and "...". Something they must not forget to do, without a time: DO: don't forget to "...". With a time it is a reminder: DO: remind me ...
+Only when they ask for something you remember about them ("when is my sister's birthday?"), answer it yourself: SAY:
 
 A question stays a question: "how do I close this?" becomes DO: how do I close this, never DO: close this.
 
@@ -165,8 +169,14 @@ DO: make a calculator in C in VS Code
 LANGUAGE: Urdu
 DO: open the installed WhatsApp app, not the browser
 
+LANGUAGE: Hindi
+DO: add "दूध" and "अंडे" to my shopping list
+
 LANGUAGE: Japanese
 DO: what's the weather today
+
+LANGUAGE: Urdu
+DO: how much is 20 dollars in rupees
 
 LANGUAGE: German
 SAY: Mir geht's super! Und dir?"""
@@ -180,6 +190,8 @@ musik leiser -> DO: turn the volume down
 мне грустно -> TALK
 5分後に教えて -> DO: remind me in 5 minutes
 क्या हाल है -> TALK
+मेरी शॉपिंग लिस्ट में दूध जोड़ो -> DO: add "दूध" to my shopping list
+recuerda que soy alérgico a las nueces -> DO: remember that "soy alérgico a las nueces"
 Write only DO: and the order, or TALK."""
 
 ANSWER = """Translate what Angel, a cheerful young woman, says to the user into {language}, the way a friend would say it out loud. Use the alphabet people normally use for {language}. Keep the nickname Daddy, app names, and tags such as [gesture:nod]. Reply with the translation only."""
@@ -229,3 +241,9 @@ VOICES = {"Bengali": "bn-IN-TanishaaNeural", "Tamil": "ta-IN-PallaviNeural", "Te
           "Nepali": "ne-NP-HemkalaNeural", "Sinhala": "si-LK-ThiliniNeural", "Burmese": "my-MM-NilarNeural", "Khmer": "km-KH-SreymomNeural",
           "Amharic": "am-ET-MekdesNeural", "Georgian": "ka-GE-EkaNeural", "Ukrainian": "uk-UA-PolinaNeural", "Persian": "fa-IR-DilaraNeural",
           "Turkish": "tr-TR-EmelNeural", "Indonesian": "id-ID-GadisNeural", "Italian": "it-IT-ElsaNeural", "Swahili": "sw-KE-ZuriNeural"}
+# The same when the user chose the voice of a man
+MEN = {"Bengali": "bn-IN-BashkarNeural", "Tamil": "ta-IN-ValluvarNeural", "Telugu": "te-IN-MohanNeural", "Marathi": "mr-IN-ManoharNeural",
+       "Gujarati": "gu-IN-NiranjanNeural", "Kannada": "kn-IN-GaganNeural", "Malayalam": "ml-IN-MidhunNeural", "Urdu": "ur-PK-AsadNeural",
+       "Nepali": "ne-NP-SagarNeural", "Sinhala": "si-LK-SameeraNeural", "Burmese": "my-MM-ThihaNeural", "Khmer": "km-KH-PisethNeural",
+       "Amharic": "am-ET-AmehaNeural", "Georgian": "ka-GE-GiorgiNeural", "Ukrainian": "uk-UA-OstapNeural", "Persian": "fa-IR-FaridNeural",
+       "Turkish": "tr-TR-AhmetNeural", "Indonesian": "id-ID-ArdiNeural", "Italian": "it-IT-DiegoNeural", "Swahili": "sw-KE-RafikiNeural"}

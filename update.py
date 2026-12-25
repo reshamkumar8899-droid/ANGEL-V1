@@ -24,7 +24,7 @@ WORK = os.path.join(HERE, ".update")            # downloads, the new files, and 
 FILES = "FILES.txt"                             # which files are hers, so the ones the user added are never touched
 DAY = 24 * 3600
 # Never part of an update, whatever a download contains
-OWN = re.compile(r"(?:\.env|angel_memory\.db.*|my_languages\.json|angel_voice\.wav|.*\.log|FILES\.txt|(?:avatars|\.venv|\.uv|\.git|\.update|overlay/node_modules)(?:/.*)?)", re.I)
+OWN = re.compile(r"(?:\.env(?:\.new)?|angel_memory\.db.*|my_languages\.json|angel_voice\.wav|.*\.log|FILES\.txt|(?:avatars|\.venv|\.uv|\.git|\.update|overlay/node_modules)(?:/.*)?)", re.I)
 
 _now = {"newer": "", "notes": "", "state": "", "busy": False}
 _found = None                                   # the newest release: {"version", "notes", "zip", "size", "sums"}

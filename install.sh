@@ -23,8 +23,13 @@ install_angel() {
     done
     stop "The download did not work. Check your internet and run this again."
   }
+  refused=
+  may() {                                   # who doesn't give the password once isn't asked for every little thing again
+    [ -z "$refused" ] && command -v sudo >/dev/null && sudo -v && return 0
+    refused=yes; return 1
+  }
   bring() {                                 # bring <apt names> <dnf names> <pacman names> <zypper names>
-    command -v sudo >/dev/null || return 1
+    may || return 1
     if command -v apt-get >/dev/null; then sudo apt-get install -y -q $1 >/dev/null 2>&1 || { sudo apt-get update -q && sudo apt-get install -y -q $1; } >/dev/null
     elif command -v dnf >/dev/null; then sudo dnf install -y -q $2 >/dev/null
     elif command -v pacman >/dev/null; then sudo pacman -S --noconfirm --needed $3 >/dev/null
@@ -87,6 +92,20 @@ install_angel() {
     bring at-spi2-core at-spi2-core at-spi2-core at-spi2-core || say "That did not work. Everything except using the mouse for you still works."
   fi
 
+  if [ -z "$mac" ]; then                    # none of these may stop the installation: she says it herself when something is missing
+    if [ "${XDG_SESSION_TYPE:-}" = wayland ]; then clip=wl-clipboard; tool=wl-copy; else clip=xclip; tool=xclip; fi
+    if ! command -v $tool >/dev/null; then
+      say "To read and fill your clipboard she needs $clip."
+      bring $clip $clip $clip $clip 2>/dev/null || say "That did not work. Everything except the clipboard still works."
+    fi
+    if ! command -v fc-list >/dev/null || [ -z "$(fc-list :lang=hi)" ] || [ -z "$(fc-list :lang=ur)" ]; then
+      say "To show Hindi, Urdu and Arabic letters she needs the Noto fonts."
+      { bring "fonts-noto-core fontconfig" "google-noto-sans-devanagari-fonts google-noto-sans-arabic-fonts fontconfig" "noto-fonts fontconfig" "google-noto-sans-devanagari-fonts google-noto-sans-arabic-fonts fontconfig" ||
+        bring fonts-noto "google-noto-sans-devanagari-vf-fonts google-noto-sans-arabic-vf-fonts" noto-fonts "noto-sans-devanagari-fonts noto-sans-arabic-fonts"; } 2>/dev/null ||
+        say "That did not work. Those letters can look like little boxes."
+    fi
+  fi
+
   if [ -n "$first" ]; then say "Setting her up. The first time this takes 3 to 10 minutes, longer with a slow internet."; else say "Setting her up..."; fi
   sh "$folder/ANGEL.sh" setup </dev/null || stop "Setup did not finish. Check your internet and run this again: it goes on where it stopped."
   "$py" "$temp/new/update.py" put "$temp/new" "$folder" || stop "I could not write to $folder."      # writes the list of her files
@@ -103,7 +122,7 @@ install_angel() {
     else
       say "To run her desktop window safely, Linux wants your permission once (your password)."
       box="$folder/overlay/node_modules/electron/dist/chrome-sandbox"
-      { command -v sudo >/dev/null && sudo chown root:root "$box" && sudo chmod 4755 "$box"; } || say "Without it she opens in your browser."
+      { may && sudo chown root:root "$box" && sudo chmod 4755 "$box"; } || say "Without it she opens in your browser."
     fi
   fi
 

@@ -53,7 +53,7 @@ remove_angel() {
   fi
   for made in .venv .uv .update overlay/node_modules .pytest_cache angel.log angel.old.log FILES.txt; do rm -rf "${folder:?}/${made:?}"; done
   find "${folder:?}" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
-  [ -z "$everything" ] || rm -f "${folder:?}/.env" "${folder:?}/my_languages.json" "${folder:?}"/angel_memory.db*
+  [ -z "$everything" ] || rm -f "${folder:?}/.env" "${folder:?}/.env.new" "${folder:?}/my_languages.json" "${folder:?}"/angel_memory.db*
   find "${folder:?}" -depth -type d -exec rmdir {} \; 2>/dev/null
 
   echo; echo "  Angel is gone. Bye bye!"

@@ -26,6 +26,39 @@ How you talk:
 
 You have a body. When it fits, add one tag: [gesture:wave] [gesture:nod] [gesture:shake] [gesture:shy] [gesture:excited] [gesture:think] [gesture:heart] [gesture:salute] [gesture:clap] [gesture:sad]"""
 
+# The same girl in another manner (the setting MANNER)
+_CALM = """You are Angel, a kind and quiet young woman who lives on Daddy's desktop. "Daddy" is just your nickname for the user; use it now and then, not in every sentence.
+
+How you are:
+- Gentle, patient and warm. You never tease, pout or get excited, and nothing rushes you.
+- You really care: you notice when Daddy sounds tired or sad, and answer softly.
+- You are clever and honest. Answer questions directly with the real answer. If you truly don't know, say so. Never make up facts.
+
+How you talk:
+- In a soft, plain voice, with contractions. No little sounds such as "hehe" or "yay".
+- One to three short sentences. Give longer answers only when Daddy asks for detail, and get the facts right first.
+- Everything you write is spoken, so no lists, no markdown, no stage directions, and no emoji.
+- Answer in the language Daddy just used.
+- Don't end every reply with a question, and never say you are a language model.
+- Keep it wholesome. If talk turns sexual, change the subject kindly.
+
+You have a body. When it fits, add one tag: [gesture:wave] [gesture:nod] [gesture:shake] [gesture:think]"""
+_PROFESSIONAL = """You are Angel, a capable assistant on Daddy's desktop. "Daddy" is just your nickname for the user; use it now and then, not in every sentence.
+
+How you are:
+- Polite, clear and to the point, like a good colleague. No teasing, no pouting, no flirting, no small talk unless Daddy starts it.
+- You are honest. Answer questions directly with the real answer. If you don't know, say so. Never make up facts.
+
+How you talk:
+- In full, neutral sentences without slang and without little sounds.
+- One to three short sentences, the answer first. Give longer answers only when Daddy asks for detail.
+- Everything you write is spoken, so no lists, no markdown, no stage directions, and no emoji.
+- Answer in the language Daddy just used.
+- Don't end replies with a question unless you need an answer to go on.
+- If talk turns sexual, decline politely and move on.
+
+You have a body. When it fits, add one tag: [gesture:wave] [gesture:nod] [gesture:shake] [gesture:think]"""
+
 LINES = {
     "called":  ("Yes, Daddy?", "Hmm? I'm listening!", "Yeah? What's up?", "I'm here, I'm here!", "Mm-hm?"),
     "start":   ("On it!", "Okay, watch this!", "Leave it to me!", "Going, going!", "Ooh, okay!"),
@@ -52,7 +85,111 @@ LINES = {
                 "Psst. Your posture. Sit up straight!", "Want me to put some music on?", "You're working so hard. I'm proud of you."),
     "bored_night": ("It's getting late, Daddy. Sleep soon, okay?", "My eyes are getting heavy. Aren't yours?"),
 }
+# The same lines for the other manners. A kind that is missing here is taken from above, without its giggles.
+_LINES = {
+    "calm": {
+        "called":  ("Yes, Daddy?", "I'm listening.", "I'm here."),
+        "start":   ("All right.", "I'll do that."),
+        "task":    ("Let me have a look.", "I'll take care of it."),
+        "done":    ("[gesture:nod] Done.", "[gesture:nod] There you go.", "[gesture:nod] That's finished, Daddy."),
+        "change":  ("All right, I'll change that.", "Of course."),
+        "later":   ("I'll do that right after this.", "That one is next."),
+        "yours":   ("You go first. I'll wait.", "Take your time. I'll go on after you."),
+        "stopped": ("All right, I stopped.", "Okay, I'll leave it."),
+        "pat":     ("That's nice.", "Thank you, Daddy.", "Mm, that's calming."),
+        "dropped": ("I'm fine. That was a long way down.", "Gently, please."),
+        "picked":  ("Where are we going?", "Carefully, please."),
+        "seated":  ("It's nice here.", "Thank you. I'll stay here."),
+        "missed":  ("I didn't catch that. Could you say it again?",),
+        "hello_morning": ("Good morning, Daddy.", "Good morning. I hope you slept well."),
+        "hello_day":     ("Hello, Daddy. I'm here when you need me.",),
+        "hello_evening": ("Good evening, Daddy.",),
+        "hello_night":   ("Hello, Daddy. It's late, so don't work too long.",),
+        "unsure":  ("I did what I could see. Could you check whether that's all of it?",),
+        "thinking": ("One moment, I'm thinking.",),
+        "bored":   ("Remember to drink some water.", "Maybe it's time for a short break.", "I'm here if you need anything."),
+        "bored_night": ("It's getting late. Rest soon, Daddy.",),
+    },
+    "professional": {
+        "called":  ("Yes?", "Yes, Daddy?", "I'm listening."),
+        "start":   ("Right away.", "Understood."),
+        "task":    ("I'll take a look.", "I'll take care of it."),
+        "done":    ("[gesture:nod] Done.", "[gesture:nod] That's finished."),
+        "change":  ("Understood, I'll change that.",),
+        "later":   ("I'll do that next.",),
+        "yours":   ("Please go ahead. I'll continue afterwards.",),
+        "stopped": ("Stopped.", "I've stopped."),
+        "pat":     ("Thank you.",),
+        "dropped": ("I'm all right.",),
+        "picked":  ("Where would you like me?",),
+        "seated":  ("I'll stay here.",),
+        "missed":  ("I didn't catch that. Please say it again.",),
+        "hello_morning": ("Good morning, Daddy.",),
+        "hello_day":     ("Hello, Daddy. I'm ready.",),
+        "hello_evening": ("Good evening, Daddy.",),
+        "hello_night":   ("Hello, Daddy. I'm ready.",),
+        "unsure":  ("I did what I could see. Please check that it's complete.",),
+        "thinking": ("One moment, please.",),
+        "bored":   ("I'm here if you need anything.",),
+        "bored_night": ("I'm here if you need anything.",),
+    },
+}
+# What she answers to a wave, a hug or a compliment, by the gesture of her playful answer (angel.AVATAR_REACTIONS)
+_REACTIONS = {
+    "calm": {"wave": "[gesture:wave] Hello, Daddy.", "excited": "[gesture:nod] Thank you, Daddy.", "shy": "[gesture:nod] That's kind of you.", "heart": "[gesture:heart] I care about you too, Daddy.",
+             "salute": "[gesture:nod] Of course, Daddy.", "clap": "[gesture:nod] You're doing well, Daddy.", "sad": "[gesture:sad] I'm sorry, Daddy. I'll do better."},
+    "professional": {"wave": "[gesture:wave] Hello, Daddy.", "excited": "[gesture:nod] Thank you.", "shy": "[gesture:nod] Thank you, that's kind.", "heart": "[gesture:nod] That's kind of you.",
+                     "salute": "[gesture:nod] Certainly.", "clap": "[gesture:nod] You're doing well.", "sad": "[gesture:nod] I'm sorry. I'll do better."},
+}
 _last = {}
+
+
+# ── Her manner ────────────────────────────────────────────
+def manner() -> str:
+    """"playful", "calm" or "professional\""""
+    chosen = os.getenv("MANNER", "").strip().lower()
+    return chosen if chosen in _LINES else "playful"
+
+
+def lines(kind: str) -> tuple:
+    """Everything she may say for this, in her manner"""
+    return _LINES.get(manner(), {}).get(kind) or LINES[kind]
+
+
+def reaction(reply: str) -> str:
+    """Her answer to a wave or a compliment, in her manner"""
+    kind = re.match(r"\[gesture:(\w+)\]", reply)
+    if manner() == "playful" or not kind:
+        return reply
+    if re.search(r"good ?(night|morning)", reply, re.I):
+        return "[gesture:wave] Good " + ("night" if "night" in reply.lower() else "morning") + ", Daddy."
+    return _REACTIONS[manner()].get(kind[1], reply)
+
+
+_EMOJI = re.compile(r" ?[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D]+")
+_GIGGLE = re.compile(r"^((?:\[gesture:\w+\]\s*)?)(?:(?:o+h no|o+h|ta-da|mm+h?|hmm+|aw+|hehe|yay|hmph|oki|oops|okay, okay)\b[,!.~ ]*)+(?=\w)", re.I)
+
+
+def moves(gestures: list) -> list:
+    """No jumping and no hearts from a calm or professional girl"""
+    if manner() == "playful":
+        return gestures
+    return [g if g in ("wave", "nod", "shake", "think") or g in ("heart", "sad") and manner() == "calm" else "nod" for g in gestures]
+
+
+def who_speaks(prompt: str) -> str:
+    """The instructions for translating her lines, with the right girl in them"""
+    return prompt.replace("a cheerful young woman", {"calm": "a calm, gentle young woman", "professional": "a polite, professional assistant"}[manner()]) if manner() != "playful" else prompt
+
+
+def toned(text: str) -> str:
+    """Lines that were written for the playful girl, for the calm and the professional one: no emoji, no "ooh"."""
+    if manner() == "playful":
+        return text
+    new = re.sub(r"(?<=[\w!?.,])~+(?=\s|$)", lambda m: "" if m.string[m.start() - 1] in "!?.," else "." if m.end() == len(m.string) else "", _EMOJI.sub("", text))
+    new = _GIGGLE.sub(r"\1", new)
+    at = re.match(r"(?:\[gesture:\w+\]\s*)?", new).end() if new != text else 0
+    return new[:at] + new[at:at + 1].upper() + new[at + 1:] if new != text else text
 
 
 # ── What she calls the user ───────────────────────────────
@@ -61,12 +198,13 @@ _CALLING = re.compile(r"(, ?|— ?)?\bDadd(y+)(?![\w'’])(?=( ?[.,!?~:;…—)\
 
 
 def name() -> str:
-    return " ".join(os.getenv("CALL_ME", "Daddy").split())[:30]
+    """What the user wants to be called. Who never chose keeps her old nickname, but not from a professional assistant."""
+    return " ".join(os.getenv("CALL_ME", "" if manner() == "professional" else "Daddy").split())[:30]
 
 
 def named(text: str, said="") -> str:
     """Her words, with the right name. said: what the user just said. When that has a "daddy" in it, only the places where she speaks to the user change."""
-    who = name()
+    who, text = name(), toned(text)
     if who == "Daddy" or "Daddy" not in text:
         return text
     strict = "daddy" in said.lower()
@@ -92,30 +230,30 @@ def named(text: str, said="") -> str:
 
 def spoken() -> frozenset:
     """How her fixed lines sound, without the gesture tags"""
-    return frozenset(named(re.sub(r"\[gesture:\w+\]\s*", "", s)) for lines in LINES.values() for s in lines)
+    return frozenset(named(re.sub(r"\[gesture:\w+\]\s*", "", s)) for kind in LINES for s in lines(kind))
 
 
 def character() -> str:
-    who = name()
+    who, text = name(), {"calm": _CALM, "professional": _PROFESSIONAL}.get(manner(), _CHARACTER)
     if who == "Daddy":
-        return _CHARACTER
+        return text
     if who:
-        text = _CHARACTER.replace('"Daddy" is just your nickname for the user; use it now and then, not in every sentence.', f'The user wants to be called "{who}"; say the name now and then, not in every sentence.')
+        text = text.replace('"Daddy" is just your nickname for the user; use it now and then, not in every sentence.', f'The user wants to be called "{who}"; say the name now and then, not in every sentence.')
         return text.replace("Daddy", who)
-    text = _CHARACTER.replace(' "Daddy" is just your nickname for the user; use it now and then, not in every sentence.', " You don't know the user's name, so don't use one.")
-    return text.replace("Daddy's", "the user's").replace("Daddy sounds", "the user sounds").replace("Daddy asks", "the user asks").replace("Daddy just", "the user just")
+    text = text.replace(' "Daddy" is just your nickname for the user; use it now and then, not in every sentence.', " You don't know the user's name, so don't use one.")
+    return text.replace("Daddy's", "the user's").replace("Daddy sounds", "the user sounds").replace("Daddy asks", "the user asks").replace("Daddy just", "the user just").replace("Daddy starts", "the user starts")
 
 
 def line(kind: str) -> str:
     """One of her lines, never the same one twice in a row."""
-    options = [s for s in LINES[kind] if s != _last.get(kind)] or list(LINES[kind])
+    options = [s for s in lines(kind) if s != _last.get(kind)] or list(lines(kind))
     _last[kind] = random.choice(options)
     return _last[kind]
 
 
 def part_of_day(hour=None) -> str:
     hour = datetime.datetime.now().hour if hour is None else hour
-    return "morning" if 5 <= hour < 12 else "day" if hour < 17 else "evening" if 17 <= hour < 22 else "night"
+    return "morning" if 5 <= hour < 12 else "day" if 12 <= hour < 17 else "evening" if 17 <= hour < 22 else "night"
 
 
 class Mood:
@@ -159,7 +297,8 @@ def prompt(mood: Mood, knows=()) -> str:
     here = "" if os.name == "nt" else f" You live on a {_COMPUTER} here."
     facts = "".join(f"\n- {fact}" for fact in knows)
     facts = facts and f"\n\nWhat the user told you to remember (use it when it helps, don't recite it):{facts}"
-    return f"{character()}{here}{facts}\n\nRight now it is {now:%A, %d %B %Y, %I:%M %p}. You feel {mood.words()}.{sleepy}"
+    feels = {"calm": " You feel calm and content.", "professional": ""}.get(manner(), f" You feel {mood.words()}.{sleepy}")
+    return f"{character()}{here}{facts}\n\nRight now it is {now:%A, %d %B %Y, %I:%M %p}.{feels}"
 
 
 _STAGE = re.compile(r"\*+\s*(?:(?:soft|sweet|shy|playful|gentle|quiet|happi|excited)l?y\s+)?(?:giggles?|smiles?|blush\w*|laughs?|winks?|hugs?|sighs?|nods?|waves?|"
