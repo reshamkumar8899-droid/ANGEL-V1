@@ -239,3 +239,12 @@ def test_how_it_is_in_hindi_is_no_order(sentence):
                                              ("awaaz kam", "volume down"), ("battery kitni hai", "how much battery is left"), ("کمپیوٹر بند کر دو", "shut down the computer")])
 def test_orders_in_hindi_stay_orders(sentence, order):
     assert angel.hindi.order(sentence)[0] == order
+
+
+@pytest.mark.parametrize("words, meant", [("y", True), ("of course", True), ("Sure thing!", True), ("n", False), ("please don't", False), ("of course not", False), ("y tu?", None), ("absolutely not", False), ("I'm not sure", None)])
+def test_more_ways_to_say_yes_and_no(words, meant):
+    assert angel.yes_or_no(words) is meant
+
+
+def test_shut_up_stops_her():
+    assert angel.is_stop("shut up") and angel.is_stop("Angel, shut up!") and not angel.is_stop("shut up and take my money")

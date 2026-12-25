@@ -142,12 +142,12 @@ RUN_RE = re.compile(_LEADS + r"(?:(?:run|start|execute|launch|test|try|open|show
 CODE_VIEW_RE = re.compile(_LEADS + r"(?:open|show|see|view)(?: me)? (?:(?:the|this|that|my|its) (?:[\w+#]+ )?(?:source|code|file)(?: code)?|" + _MADE + r" in (?:the )?(?:vs|v s|visual studio) ?code)"
                           r"(?: (?:now|please|for me|again|in vs code))*[.!]*", re.I)
 BRAIN_RE = re.compile(r"^(?:which|what) (?:brain|ai|model)\b.*(?:using|you|on|now)\b.*$|^are you (?:using|on) (?:luna|gemma)\b.*$", re.I)
-STOP_RE = re.compile(r"(?:(?:angel|hey|ok|okay|no|please|just)[ ,.!]+)*(?:stop|cancel|wait|never ?mind|quit it|abort)"
+STOP_RE = re.compile(r"(?:(?:angel|hey|ok|okay|no|please|just)[ ,.!]+)*(?:stop|cancel|wait|never ?mind|quit it|abort|shut up)"
                      r"(?:[ ,.!]+(?:stop|cancel|wait|no|it|that|this|now|right now|please|angel|daddy|clicking|typing|scrolling|talking|everything))*[ ,.!]*"
                      r"|(?:(?:angel|no)[ ,.!]+)*(?:hold on|no[ ,.!]+no|don['’]?t do (?:it|that))[ ,.!]*(?:angel)?[.!]*", re.I)
 YES_RE = re.compile(r"(?:angel[, ]*)?(?:(?:(?:yes|yeah|yep|yup)[ ,.!]*){1,3}(?:sure|of course|go ahead|(?:please )?(?:do|send|press|post|delete|buy) it)?"
-                    r"|ok|okay|sure|do it|go ahead|confirm)[ ,.!]*(?:please|do it|angel|daddy)?[.!]*", re.I)
-NO_RE = re.compile(r"(?:angel[, ]*)?(?:(?:no|nope|nah|don['’]?t|do not|not (?:yet|now))[ ,.!]*)+"
+                    r"|ok|okay|sure|do it|go ahead|confirm|y|yea|of course|absolutely|sure thing|go for it)[ ,.!]*(?:please|do it|angel|daddy)?[.!]*", re.I)
+NO_RE = re.compile(r"(?:angel[, ]*)?(?:(?:no|n|nope|nah|(?:please )?(?:don['’]?t|do not)|(?:of course |absolutely |definitely |certainly )?not (?:yet|now)|(?:of course|absolutely|definitely|certainly) not)[ ,.!]*)+"
                    r"(?:thanks|thank you|angel|daddy|(?:do|send|delete|buy|post|press|click) (?:it|that|this))?[.!]*", re.I)
 
 
