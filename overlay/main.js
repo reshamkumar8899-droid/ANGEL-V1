@@ -222,9 +222,10 @@ function openSettings(page) {
 }
 
 // ── Notices, while she is hidden ──────────────────────────
-let card = null, cardEnd = null, cardText = null;
+let card = null, cardEnd = null, cardText = null, theme = process.env.THEME || 'system', big = process.env.TEXT_SIZE || 'normal';
 function notice(text, kind = '') {
-  cardText = { text: String(text).replace(/\[gesture:\w+\]/g, '').trim().slice(0, 2000), kind };
+  cardText = { text: String(text).replace(/\[gesture:\w+\]/g, '').trim().slice(0, 2000), kind, big: { large: 1.2, larger: 1.45 }[big] || 1,
+    light: theme === 'light' || theme !== 'dark' && nativeTheme.shouldUseDarkColors === false };
   if (!cardText.text) return;
   if (card) return card.webContents.send('text', cardText);
   const w = card = new BrowserWindow({
@@ -299,10 +300,12 @@ function news() {
   drawTray();
 }
 const HEARD = {
-  config: m => { listens = m.wake_on !== false; talks = m.settings?.SPEAK !== 'off'; holds = m.settings?.TALK_KEY !== 'off'; talkKey(!playing); drawTray(); },
+  config: m => { theme = m.settings?.THEME; big = m.settings?.TEXT_SIZE; listens = m.wake_on !== false; talks = m.settings?.SPEAK !== 'off'; holds = m.settings?.TALK_KEY !== 'off'; talkKey(!playing); drawTray(); },
   setting: m => {
     if (m.name === 'LISTEN') listens = m.value === 'on';
     if (m.name === 'SPEAK') talks = m.value === 'on';
+    if (m.name === 'THEME') theme = m.value;
+    if (m.name === 'TEXT_SIZE') big = m.value;
     if (m.name === 'TALK_KEY') { holds = m.value === 'on'; talkKey(!playing); }
     if (m.name === 'PRIVATE_WINDOW') { secret = m.value === 'on'; for (const w of BrowserWindow.getAllWindows()) w.setContentProtection(secret); }
     drawTray();
