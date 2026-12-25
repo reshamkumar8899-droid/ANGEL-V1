@@ -515,6 +515,14 @@ body.overlay-mode .mate-board.steps .mate-x { display:none; }
 .board-step.now::before { content:'▸'; color:var(--accent); } .board-step.now b { font-weight:600; }
 .board-step.said { color:#f0c274; }
 .board-step p { margin:2px 0 0; font-size:13px; color:#a9c0d1; white-space:pre-wrap; overflow-wrap:anywhere; }
+/* A list of the user: every line has a box to tick */
+body.overlay-mode .mate-board.list { width:min(340px, 40vw); }
+.board-item { display:flex; align-items:baseline; gap:8px; width:100%; padding:7px 14px; border:0; background:none; color:inherit; font:inherit; font-size:15px; line-height:1.4; text-align:start; }
+.board-item span { flex:1; min-width:0; overflow-wrap:anywhere; } .board-item small { font-size:12.5px; color:#8fa9bc; white-space:nowrap; }
+.board-item[data-id] { cursor:pointer; } .board-item[data-id]:hover, .board-item[data-id]:focus-visible { background:#1a3a56; outline:none; }
+.board-item[data-id]::before { content:''; flex:none; align-self:flex-start; width:18px; height:18px; margin-top:1px; border:1.5px solid #6d8ca3; border-radius:5px; font-size:14px; line-height:15px; text-align:center; }
+.board-item[aria-checked=true]::before { content:'✓'; color:#0c1c2b; background:#8fe3b0; border-color:#8fe3b0; }
+.board-item[aria-checked=true] span { color:#8fa9bc; text-decoration:line-through; }
 .mate-bubble .to-come { visibility:hidden; }
 @keyframes board-blink { to { opacity:0; } }
 @media (prefers-reduced-motion:reduce) { .board-line.now::after { animation:none; } }

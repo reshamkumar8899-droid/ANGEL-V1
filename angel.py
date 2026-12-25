@@ -1075,6 +1075,7 @@ class AngelEngine:
         self._luna_rest   = 0                   # Luna failed: use the local AI until then
         self._tongue = ""               # the language of the last request, "" for English
         self._said = ""                 # that request in the user's own words
+        self._private = False           # it stays out of the chat history (a password, or something she has to forget)
         self._known_lines, self._learning = None, set()
         self._last_open   = ""                  # the program she opened last
         self._last_app    = None                # (file, time) of the app she made last
@@ -1769,7 +1770,7 @@ class AngelEngine:
     def _prompt(self) -> str:
         """Who she is, how she feels, and what the user told her to remember"""
         try:
-            facts = [text for _, _, text, *_ in self._memory.kept("fact")][-60:]
+            facts = skills.for_prompt(self)
         except sqlite3.Error:                   # a broken memory file is no reason to be silent
             facts = []
         return soul.prompt(self._mood, facts)
@@ -2002,7 +2003,7 @@ class AngelEngine:
         import apps
         plain = TAIL_RE.sub(r"\1", LEAD_RE.sub("", message.strip()))
         later = AFTER_RE.match(message.strip())
-        if later or self._reminders.plan(plain) or self._reminders.order(plain, act=False) or CODE_RE.match(plain) and apps.language(plain):
+        if later or self._reminders.plan(plain) or self._reminders.order(plain, act=False) or skills.knows(plain) or CODE_RE.match(plain) and apps.language(plain):
             self._send_thread(message[later.end():] if later else message, queued=True)
             return
         with self._notes_lock:
@@ -2660,8 +2661,9 @@ class AngelEngine:
 
     def _reply_local(self, message: str, reply: str):
         """Send a reply that didn't need Gemini (reminders, PC control)."""
-        self._memory.save("user", self._said or message)
-        self._memory.save("assistant", reply)
+        if reply and not self._private:         # a password that somebody told her isn't written down
+            self._memory.save("user", self._said or message)
+            self._memory.save("assistant", reply)
         clean_text = self._emit_with_gestures(self._local(reply))
         if clean_text:
             self._speak(clean_text)
@@ -2723,7 +2725,7 @@ class AngelEngine:
         """Her commands are English. For other languages the brain turns a request into English,
         or answers right away when it is only talk: then this returns None."""
         if (languages.english(message) and not languages.HINGLISH.search(message)) or not self._client or (
-                not languages.HINGLISH.search(message) and (parse_pc_command(message) or steps_in(message))):
+                not languages.HINGLISH.search(message) and (parse_pc_command(message) or steps_in(message)) or skills.knows(message)):
             self._tongue = ""
             return message
         if not self._luna_ready():
@@ -2815,12 +2817,24 @@ class AngelEngine:
         names = [next(name for name, code in languages.CODES.items() if code == c).title() for c in codes]
         return f"[gesture:nod] Okay, Daddy! From now on I'll expect {' and '.join(names)}."
 
+    def _remind(self, secs: int, label: str, repeat="") -> str:
+        """Set it, and what she says about it"""
+        mins = secs // 60
+        when = (self._reminders.when(time.time() + secs, repeat) if repeat or mins >= 90
+                else f"in {mins} minute{'s' if mins != 1 else ''}" if mins >= 1 else f"in {secs} second{'s' if secs != 1 else ''}")
+        self._reminders.schedule(secs, label, self._emit, self._speak_surely, self._memory, repeat=repeat)
+        return f"Got it, Daddy. I'll tell you {when}" + ("." if label == "time's up" else f": {label}.")
+
     def _process(self, message: str):
         self._emit("status", {"state": "THINKING"})
-        self._said = message
+        self._said, self._private = message, False
         wish = languages.wanted(message)
         if wish is not None:
             self._reply_local(message, self._listen_in(wish))
+            return
+        answer = skills.before(self, message)
+        if answer is not None:
+            self._reply_local(message, answer)
             return
         try:
             message = self._in_english(message)
@@ -2833,15 +2847,16 @@ class AngelEngine:
         self._mood.hear(message)
         message = TAIL_RE.sub(r"\1", LEAD_RE.sub("", message.strip()))
 
+        # 1. What she keeps for the user ("remember that ...", "add milk to my shopping list"): the words in it can be anything
+        answer = skills.first(self, message)
+        if answer is not None:
+            self._reply_local(message, answer)
+            return
+
         # 1. Reminders (local — works without any AI)
         plan = self._reminders.plan(message)
         if plan:
-            secs, label, repeat = plan
-            mins = secs // 60
-            when = (self._reminders.when(time.time() + secs, repeat) if repeat or mins >= 90
-                    else f"in {mins} minute{'s' if mins != 1 else ''}" if mins >= 1 else f"in {secs} second{'s' if secs != 1 else ''}")
-            self._reminders.schedule(secs, label, self._emit, self._speak_surely, self._memory, repeat=repeat)
-            self._reply_local(message, f"Got it, Daddy. I'll tell you {when}" + ("." if label == "time's up" else f": {label}."))
+            self._reply_local(message, self._remind(*plan))
             return
         making = self._last_app and time.time() - self._last_app[1] < 1800         # "remove the timer" from the game she just made
         about = "" if making and not self._reminders.pending() else self._reminders.order(message, self._memory)
@@ -3418,6 +3433,8 @@ async def ws_handler(websocket):
                     await websocket.send(json.dumps(settings.view(engine)))
                 elif t == "set":
                     threading.Thread(target=settings.change, args=(engine, msg.get("name"), msg.get("value")), daemon=True).start()
+                elif t in skills.MESSAGES:           # a click on her board
+                    threading.Thread(target=skills.MESSAGES[t], args=(engine, msg), daemon=True).start()
                 elif t in update.MESSAGES:
                     threading.Thread(target=update.message, args=(engine, msg), daemon=True).start()
                 elif t == "ping":

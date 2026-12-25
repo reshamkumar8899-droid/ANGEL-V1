@@ -6,7 +6,7 @@ const WORDS = /\b(?:abstract|and|as|async|await|bool|boolean|break|case|catch|ch
 const PARTS = new RegExp(`(\\/\\/.*|\\/\\*.*?(?:\\*\\/|$)|<!--.*?(?:-->|$)|^\\s*#(?!include|define|if|endif|pragma|[\\w-]+\\s*[{,]).*)|("(?:[^"\\\\]|\\\\.)*"?|'(?:[^'\\\\]|\\\\.)*')|(\\b\\d[\\w.]*)|(#\\w+|<\\/?[a-zA-Z][\\w-]*|${WORDS.source})`, 'g');
 const KINDS = ['note', 'text', 'number', 'word'];
 
-let kind = '', goal = '', shown = 0, lines = [], final = '', hideIn = 0, step = null, stepShown = 0;
+let kind = '', goal = '', shown = 0, lines = [], final = '', hideIn = 0, step = null, stepShown = 0, which = '', side = 0;
 const box = () => $('mateBoard'), body = () => $('boardBody');
 export const board = { get open() { return box().classList.contains('open'); }, get writing() { return kind === 'code' && !final && this.open; }, get kind() { return kind; } };
 
@@ -52,16 +52,38 @@ function say(state) {
   box().dataset.state = state === 'Done' ? 'done' : state === 'Stopped' ? 'stopped' : 'busy';
 }
 function close() { box().classList.remove('open'); kind = ''; }
+/** A list of the user: a click on a line ticks it (mate.js sends that). It stays where it is while somebody reads or clicks. */
+function listed(msg) {
+  const top = msg.quiet ? body().scrollTop : 0, on = body().contains(document.activeElement) ? document.activeElement.dataset.id : '';
+  body().replaceChildren(...msg.items.map(item => {
+    const row = document.createElement(item.id === undefined ? 'div' : 'button'), name = document.createElement('span');
+    row.className = 'board-item' + (item.now ? ' now' : ''); row.dir = 'auto';
+    name.textContent = item.text; row.append(name);
+    if (item.small) { const small = document.createElement('small'); small.textContent = item.small; row.append(small); }
+    if (item.id !== undefined) { row.dataset.id = item.id; row.setAttribute('role', 'checkbox'); row.setAttribute('aria-checked', !!item.done); }
+    return row;
+  }));
+  if (!msg.items.length) { const row = document.createElement('div'); row.className = 'board-item'; row.textContent = 'Nothing on it'; body().append(row); }
+  body().scrollTop = top;
+  if (on) body().querySelector(`[data-id="${CSS.escape(on)}"]`)?.focus();
+  which = msg.list || ''; hideIn = Math.min(60, 20 + msg.items.length); if (!msg.quiet) side = 0;
+  $('boardTitle').textContent = msg.title;
+  $('boardState').textContent = msg.state;
+  box().dataset.state = msg.state === 'All done' ? 'done' : 'busy';
+}
 
 let state = '';
 export function boardEvent(msg) {
   if (msg.type === 'board') {
+    if (msg.quiet && (kind !== 'list' || which !== msg.list)) return;        // a change of a list that isn't on the board
     if (msg.kind) {
       kind = msg.kind; goal = ''; shown = 0; lines = []; final = ''; hideIn = 0; step = null;
-      body().replaceChildren();
+      if (kind !== 'list') body().replaceChildren();
       box().className = `mate-board open ${kind}`;
       $('boardTitle').textContent = msg.title || '';
+      if (kind === 'list') listed(msg);
     }
+    if (kind === 'list') return;
     if (!kind || final) return;
     if (msg.text !== undefined) {
       if (!msg.text.startsWith(goal.slice(0, Math.floor(shown)))) shown = 0;      // she starts again
@@ -101,6 +123,10 @@ export function boardEvent(msg) {
 /** Every frame. at: where she stands, so the board can stand next to her. */
 export function boardFrame(dt, at) {
   if (!kind) return;
+  if (kind === 'list') {
+    hideIn -= box().matches(':hover, :focus-within') ? 0 : dt;
+    if (hideIn < 0) return close();
+  }
   if (kind === 'code' && shown < goal.length) {
     shown = calm.matches ? goal.length : Math.min(goal.length, shown + dt * pace(goal.length - shown));
     const text = goal.slice(0, wordEnd(goal, Math.floor(shown)));
@@ -119,6 +145,10 @@ export function boardFrame(dt, at) {
   let left = innerWidth - w - 16, top = innerHeight - h - 16;      // steps: in the corner, away from the work
   if (kind === 'code') {
     left = at.x + at.room + w + 8 < innerWidth ? at.x + at.room : at.x - at.room - w;
+    top = at.y - h * 0.55;
+  } else if (kind === 'list') {
+    side ||= at.x + at.room + w + 8 < innerWidth ? 1 : -1;
+    left = side > 0 ? at.x + at.room : at.x - at.room - w;
     top = at.y - h * 0.55;
   } else if (at.x > innerWidth - w - 16 - at.room && at.y > innerHeight - h - at.room * 2) left = 16;      // she is standing there
   box().style.left = Math.min(Math.max(8, left), innerWidth - w - 8) + 'px';
