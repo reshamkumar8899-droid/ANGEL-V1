@@ -2646,13 +2646,13 @@ global.window = { location: { search: '' }, addEventListener: (_n, fn) => fn() }
 global.setTimeout = () => 0;
 let line;
 global.WebSocket = class { static OPEN = 1; constructor() { line = this; this.readyState = 0; } send(t) { out.push(JSON.parse(t).content); } };
-new Function(require('fs').readFileSync(process.argv[2], 'utf8'))();
+new Function('load', require('fs').readFileSync(process.argv[2], 'utf8').replace('\nimport(', '\nload('))(() => Promise.reject(new Error('no graphics')));
 const type = text => { part('cmdInput').value = text; window.sendMessage(); return part('cmdInput').value; };
 const kept = type('hello');
 line.readyState = 1; line.onopen();
 line.onmessage({ data: '{"type":"status","state":"THINKING"}' });
 type('stop');
-console.log(JSON.stringify({ kept, out }));
+setImmediate(() => setImmediate(() => console.log(JSON.stringify({ kept, out, tag: part('avatarStateTag').textContent }))));
 """
 
 
@@ -2660,6 +2660,7 @@ def test_typed_words_are_sent_or_kept(tmp_path):
     r = in_node(tmp_path, PAGE, "web/app.js")
     assert r["kept"] == "hello"                             # not connected: the text stays in the box
     assert r["out"] == ["stop"]                             # "stop" works while she is thinking
+    assert "can't draw me" in r["tag"]                      # and not "Loading..." for ever
 
 
 def test_the_page_loads_one_version_of_every_file():
