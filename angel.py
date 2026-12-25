@@ -891,6 +891,7 @@ class AngelMemory:
     def __init__(self, db_path: str):
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        settings.only_me(db_path)
         try:
             self._create_tables()
             if self._conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
@@ -903,6 +904,7 @@ class AngelMemory:
             os.replace(db_path, kept)
             print(f"[Angel] My memory file was damaged. I kept it as {os.path.basename(kept)} and started a new one.")
             self._conn = sqlite3.connect(db_path, check_same_thread=False)
+            settings.only_me(db_path)
             self._create_tables()
 
     def _create_tables(self):
@@ -3744,6 +3746,7 @@ def main():
     print(f"  A.N.G.E.L — Variant I  |  Starting up...")
     print("=" * 45)
 
+    settings.only_me(ENV_PATH, os.path.join(BASE_DIR, "angel.log"))
     # Two Angels would both listen and both use the mouse. This port is only a "she is here" sign.
     here = socket.socket()
     try:

@@ -217,6 +217,16 @@ def number(name: str) -> int:
     return int(value(name))
 
 
+def only_me(*paths):
+    """Other people who use this computer cannot read these files. On Windows the folder of the user already sees to that."""
+    for path in paths:
+        try:
+            if os.name != "nt":
+                os.chmod(path, 0o600)
+        except OSError:                             # not there yet, or a disk that knows no rights
+            pass
+
+
 def save(name: str, text: str):
     """Write one setting to .env and keep everything else in it."""
     with _writing:
@@ -232,6 +242,7 @@ def save(name: str, text: str):
         # "Sam #1" or a key with a $ in it must come back the same
         kept = text if re.fullmatch(r"(?:[^\s'\"#$\\`](?:[^'\"#$\\`\r\n]*[^\s'\"#$\\`])?)?", text) else "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
         with open(ENV_PATH + ".new", "w", encoding="utf-8", newline="") as f:
+            only_me(ENV_PATH + ".new")                  # there can be keys in it
             f.write(end.join([*lines, f"{name}={kept}", ""]))
         os.replace(ENV_PATH + ".new", ENV_PATH)         # never half a file
         os.environ[name] = text

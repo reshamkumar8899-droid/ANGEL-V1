@@ -1,10 +1,12 @@
 """What must not leave this computer, and who may tell her what to do."""
+import os
 import types
 
 import pytest
 
 import angel
 import hands
+import settings
 from test_angel import engine, pytestmark_hands  # noqa: F401
 
 
@@ -26,3 +28,25 @@ def test_a_private_window_is_hidden_from_every_brain_on_the_internet(engine, mon
         monkeypatch.setattr(angel, "LLM_BACKEND", backend)
         _, listed, screen = engine._screen()
         assert ("hunter2" in listed + screen) != (hidden and online), (luna, backend)
+
+
+def test_other_people_on_this_computer_cannot_read_keys_and_chats(tmp_path, monkeypatch):
+    """The rights of the files, asked before anything is written into them"""
+    done = []
+    monkeypatch.setattr(settings.os, "chmod", lambda path, mode: done.append((os.path.basename(path), mode)))
+    monkeypatch.setattr(settings, "ENV_PATH", str(tmp_path / ".env"))
+    monkeypatch.setitem(os.environ, "CALL_ME", "")
+    monkeypatch.setattr(settings, "os", types.SimpleNamespace(**{**vars(os), "name": "posix"}))
+    settings.save("CALL_ME", "Sam")
+    angel.AngelMemory(str(tmp_path / "chats.db"))
+    assert done == [(".env.new", 0o600), ("chats.db", 0o600)]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no such rights")
+def test_the_files_are_really_private(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "ENV_PATH", str(tmp_path / ".env"))
+    monkeypatch.setitem(os.environ, "CALL_ME", "")
+    settings.save("CALL_ME", "Sam")
+    memory = angel.AngelMemory(str(tmp_path / "chats.db"))
+    memory.keep("fact", "My locker is number 12")
+    assert {f.name: oct(f.stat().st_mode & 0o777) for f in tmp_path.iterdir()} == {".env": "0o600", "chats.db": "0o600"}
