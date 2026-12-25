@@ -347,3 +347,131 @@ def test_the_settings_page_shows_what_she_keeps(her):
     ask(type="forget", kind="fact", id=got[-1]["facts"][0]["id"])
     ask(type="forget", kind="item", all=True, name="shopping")
     assert "nuts" not in her._prompt() and "Nothing yet" in her.tell("what do you know about me?") and "empty" in her.tell("what's on my shopping list?")
+
+
+# ── Routines ──────────────────────────────────────────────
+@pytest.fixture
+def busy_bee(her, monkeypatch):
+    """her.did: the orders that a routine gave, in this order"""
+    her.did = []
+    real = her._carry_out
+    monkeypatch.setattr(her, "_carry_out", lambda m: (her.did.append(m), real(m))[1])
+    monkeypatch.setattr(her, "_reply_aside", lambda text: None)
+    monkeypatch.setattr(angel, "find_installed", lambda name, again=True: "")
+    return her
+
+
+@pytest.mark.parametrize("said, name, steps", [
+    ("when I say study time, open Notepad, play lofi and start a focus of 25 minutes", "study time", ["open Notepad", "play lofi", "start a focus of 25 minutes"]),
+    ("Whenever I say movie night, turn off the lights and then open Netflix.", "movie night", ["turn off the lights", "open Netflix"]),
+    ("when I say movie night turn off the lights and open Netflix", "movie night", ["turn off the lights", "open Netflix"]),
+    ("create a routine called good night: pause the music, turn on dark mode and lock the computer", "good night", ["pause the music", "turn on dark mode", "lock the computer"]),
+    ('make a routine named "deep work": open {0}, type hello, mom and dad'.format("Notepad"), "deep work", ["open Notepad and type hello, mom and dad"]),
+    ('when I say "पढ़ाई का समय", open notepad and play lofi', "पढ़ाई का समय", ["open notepad", "play lofi"]),
+    ("when I say letter, open Notepad and type hello and press enter", "letter", ["open Notepad and type hello and press enter"])])
+def test_makes_a_routine(busy_bee, said, name, steps):
+    assert "Done!" in busy_bee.tell(said)
+    assert [(r[1], r[2].split("\n")) for r in busy_bee._memory.kept("routine")] == [(name, steps)]
+
+
+@pytest.mark.parametrize("said", [
+    "when I say hello you never answer", "if I say hello, what do you say?", "when I say I love you I mean it", "my morning routine is long", "what's a good morning routine?", "make me a workout routine", "create a skincare routine for me",
+    "routine work is boring", "when I say something, listen", "I have a routine", "how do I build a routine?", "run the program", "study time", "good night story"])
+def test_makes_no_routine(busy_bee, said):
+    busy_bee.tell(said)
+    assert not busy_bee._memory.kept("routine") and not any(kind == "board" for kind, _ in busy_bee.sent)
+
+
+@pytest.mark.parametrize("name", ["open youtube", "stop", "volume up", "yes", "what's 2 plus 2", "read my notes", "take a screenshot", "hide", "remind me at 5 to eat"])
+def test_a_name_that_means_something_else(busy_bee, name):
+    said = busy_bee.tell(f'when I say "{name}", play lofi')
+    assert "another name" in said and not busy_bee._memory.kept("routine")
+
+
+def test_runs_all_steps_one_after_another(busy_bee):
+    busy_bee.tell("when I say study time, open Notepad, play lofi, say good luck and add tea to my shopping list")
+    assert "all done" in busy_bee.tell("Study time!")
+    assert busy_bee.did[-3:] == ["open Notepad", "play lofi on youtube", "add tea to my shopping list"] and busy_bee.on("shopping") == ["tea"]
+    assert busy_bee.spoken == ["good luck", "Study time: all done!"]                 # no "Opening Notepad" in between
+    board = busy_bee.board()
+    assert board["state"] == "Done" and [i["mark"] for i in board["items"]] == ["ok"] * 4 and board["corner"]
+    for said in ("run study time", "start my study time routine", "run the routine study time", "study time please", "it's study time"):
+        busy_bee.did.clear()
+        busy_bee.tell(said)
+        assert "open Notepad" in busy_bee.did, said
+
+
+def test_a_broken_step_is_told(busy_bee, monkeypatch):
+    monkeypatch.setattr(busy_bee, "_handle_pc_command", lambda m: "[gesture:sad] I can't find Slack." if "slack" in m.lower() else "Okay")
+    busy_bee.tell("when I say work mode, open Slack and open Notepad")
+    said = busy_bee.tell("work mode")
+    assert "didn't work: open Slack" in said and [i["mark"] for i in busy_bee.board()["items"]] == ["not", "ok"]
+
+
+def test_stop_ends_the_whole_routine(busy_bee, monkeypatch):
+    def pc(m):
+        if "slack" in m:
+            busy_bee._busy.acquire(blocking=False)
+            busy_bee.send_message("stop")
+        return "Okay"
+    monkeypatch.setattr(busy_bee, "_handle_pc_command", pc)
+    busy_bee.tell("when I say work mode, open notepad, open slack, wait 5 minutes, open chrome")
+    busy_bee.tell("work mode")
+    assert busy_bee.did[-1] == "open slack" and busy_bee.board()["state"] == "Stopped" and not skills.busy(busy_bee)
+    busy_bee._cancelled = False
+
+
+def test_routines_in_routines_but_not_in_circles(busy_bee):
+    busy_bee.tell("when I say one time, open notepad and open chrome")
+    busy_bee.tell("when I say two time, say hi and run one time")
+    assert "all done" in busy_bee.tell("two time") and busy_bee.did[-2:] == ["open notepad", "open chrome"]
+    assert "can't start itself" in busy_bee.tell("add two time to one time")
+    busy_bee._memory.keep("routine", "run two time", "one time")                       # written in the settings window
+    assert "circles" in busy_bee.tell("two time") and not skills.busy(busy_bee)
+
+
+def test_changes_a_routine(busy_bee):
+    busy_bee.tell("when I say study time, open Notepad and play lofi")
+    assert "1 routine: study time" in busy_bee.tell("which routines do I have?")
+    assert "open Notepad and play lofi" in busy_bee.tell("what does study time do?")
+    busy_bee.tell("add close Chrome to study time")
+    busy_bee.tell("remove play lofi from study time")
+    assert busy_bee._memory.kept("routine")[0][2] == "open Notepad\nclose Chrome"
+    busy_bee.yes = False
+    busy_bee.tell("when I say study time, open Slack")
+    busy_bee.tell("delete the routine study time")
+    assert len(busy_bee.asked) == 1 and len(busy_bee._memory.kept("routine")) == 1
+    busy_bee.yes = True
+    busy_bee.tell("delete my study time routine")
+    assert not busy_bee._memory.kept("routine")
+
+
+def test_asks_for_the_steps(busy_bee):
+    assert "What should I do" in busy_bee.tell("create a routine called deep work")
+    busy_bee.tell("open Notepad and then mute")
+    assert busy_bee._memory.kept("routine")[0][2] == "open Notepad\nmute"
+    busy_bee.tell("create a routine called tea time")
+    assert busy_bee.tell("what is the capital of France?") == "CHAT" and len(busy_bee._memory.kept("routine")) == 1
+
+
+def test_a_routine_at_a_time(busy_bee, monkeypatch):
+    assert "every weekday at 8 am" in busy_bee.tell("every weekday at 8 run my good morning routine")
+    busy_bee.tell("when I say study time, open Notepad")
+    assert "every day at 5 pm" in busy_bee.tell("run study time every day at 5 pm")
+    assert sorted((t.label, t.repeat) for t in busy_bee._reminders.pending()) == [("run the routine good morning", "weekdays"), ("run the routine study time", "daily")]
+    busy_bee.tell("delete the routine study time")
+    assert [t.label for t in busy_bee._reminders.pending()] == ["run the routine good morning"]
+
+
+@pytest.mark.parametrize("there", [True, False])
+def test_a_planned_routine_waits_for_the_user_and_asks(busy_bee, monkeypatch, there):
+    import routines
+    busy_bee.tell("when I say study time, open Notepad")
+    monkeypatch.setattr(routines, "CHECK", 0.01)
+    monkeypatch.setattr(routines, "away", lambda e, seen=[]: not there and (seen.append(1) or len(seen) < 3))
+    done = __import__("threading").Event()
+    monkeypatch.setattr(busy_bee, "_send_thread", lambda m: (busy_bee._process(m), done.set()))
+    busy_bee.sent.clear(), busy_bee.asked.clear()
+    assert busy_bee._reminders.special("run the routine study time") is True and done.wait(5)
+    assert busy_bee.asked == ([] if there else ["start your routine study time now"]) and busy_bee.did[-1] == "open Notepad"
+    assert busy_bee._reminders.special("drink water") is False

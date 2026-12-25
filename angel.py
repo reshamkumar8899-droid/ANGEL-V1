@@ -582,6 +582,7 @@ class AngelReminders:
 
     def __init__(self):
         self._timers = []
+        self.special = lambda label: False      # True when it is a routine that starts now, so nothing is said
         self._lock = threading.Lock()
         self._arming = threading.RLock()        # one at a time, or a reminder made while she starts is armed twice
 
@@ -814,9 +815,10 @@ class AngelReminders:
             _fire()
 
         def _fire():
-            msg = f"Daddy, just a reminder — {label}."
-            emit_fn("reminder", {"content": msg})
-            speak_fn(msg)
+            if not self.special(label):
+                msg = f"Daddy, just a reminder — {label}."
+                emit_fn("reminder", {"content": msg})
+                speak_fn(msg)
             print("[Angel] Reminder fired")
             if repeat and not stop.is_set():        # cancelled while she was saying it
                 then = self.after(fire_at, repeat, time.time())
@@ -1063,6 +1065,7 @@ class AngelEngine:
         self._loop        = None
         self._memory      = AngelMemory(db_path)
         self._reminders   = AngelReminders()
+        self._reminders.special = lambda label: skills.reminded(self, label)
         self._busy        = threading.Lock()    # one request at a time
         self._history_lock = threading.Lock()  # protect conversation history
         self._speak_lock  = threading.Lock()    # one voice at a time
@@ -1078,6 +1081,7 @@ class AngelEngine:
         self._glide_done  = threading.Event()
         self._last_cursor = None
         self._pushed      = 0                   # how far the user moved the mouse while she carried it
+        self._ended       = ""                  # how her last work with mouse and keyboard ended, for a routine
         self._answer      = None                # her open yes/no question
         self._question    = ""                  # and its words
         self._answered    = threading.Event()
@@ -2309,7 +2313,7 @@ class AngelEngine:
             if show:
                 reply = self._show(message)
             elif steps:
-                if any(s["do"] not in ("scroll", "press", "window") for s in steps):     # quick things need no words
+                if any(s["do"] not in ("scroll", "press", "window") for s in steps) and not skills.busy(self):     # quick things need no words
                     self._say_aside(self._local(soul.line("start"), wait=False))
                 reply = ""
                 for step in steps:
@@ -2332,6 +2336,7 @@ class AngelEngine:
             reply, end = soul.line("stopped"), "stopped"
         finally:
             self._journal.end(self._parse_gestures(soul.named(reply, self._said))[0], end)
+            self._ended = end
             with self._notes_lock:
                 self._working = self._steering = False
                 missed, self._notes = self._notes, []
@@ -2761,15 +2766,15 @@ class AngelEngine:
 
     def _reply_local(self, message: str, reply: str):
         """Send a reply that didn't need Gemini (reminders, PC control)."""
-        if reply and not self._private:         # a password that somebody told her isn't written down
+        if reply and not self._private and not skills.busy(self):      # a password that somebody told her isn't written down, and the steps of a routine aren't the user's words
             self._memory.save("user", self._said or message)
             self._memory.save("assistant", reply)
         clean_text = self._emit_with_gestures(self._local(reply))
-        if clean_text:
+        if clean_text and skills.aloud(self, message, reply):
             self._speak(clean_text)
 
     def _send_thread(self, message: str, queued=False):
-        queued = queued or self._working        # her hands are busy: this one is next
+        queued = queued or self._working or skills.busy(self)        # her hands are busy: this one is next
         self._newest += 1
         mine, waited = self._newest, time.time() + 12
         if queued:
@@ -2943,6 +2948,10 @@ class AngelEngine:
         if message is None or self._dropped():
             return
         self._mood.hear(message)
+        self._carry_out(message)
+
+    def _carry_out(self, message: str):
+        """An order or a question in English, or a step of a routine"""
         message = TAIL_RE.sub(r"\1", LEAD_RE.sub("", message.strip()))
 
         # 1. What she keeps for the user ("remember that ...", "add milk to my shopping list"): the words in it can be anything

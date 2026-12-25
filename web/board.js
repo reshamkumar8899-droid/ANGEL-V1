@@ -57,7 +57,7 @@ function listed(msg) {
   const top = msg.quiet ? body().scrollTop : 0, on = body().contains(document.activeElement) ? document.activeElement.dataset.id : '';
   body().replaceChildren(...msg.items.map(item => {
     const row = document.createElement(item.id === undefined ? 'div' : 'button'), name = document.createElement('span');
-    row.className = 'board-item' + (item.now ? ' now' : ''); row.dir = 'auto';
+    row.className = `board-item ${item.mark || ''}`; row.dir = 'auto';
     name.textContent = item.text; row.append(name);
     if (item.small) { const small = document.createElement('small'); small.textContent = item.small; row.append(small); }
     if (item.id !== undefined) { row.dataset.id = item.id; row.setAttribute('role', 'checkbox'); row.setAttribute('aria-checked', !!item.done); }
@@ -65,11 +65,13 @@ function listed(msg) {
   }));
   if (!msg.items.length) { const row = document.createElement('div'); row.className = 'board-item'; row.textContent = 'Nothing on it'; body().append(row); }
   body().scrollTop = top;
+  body().querySelector('.now')?.scrollIntoView({ block: 'nearest' });
   if (on) body().querySelector(`[data-id="${CSS.escape(on)}"]`)?.focus();
-  which = msg.list || ''; hideIn = Math.min(60, 20 + msg.items.length); if (!msg.quiet) side = 0;
+  which = msg.list || ''; hideIn = msg.last ? 6 : msg.corner ? 1200 : Math.min(60, 20 + msg.items.length); if (!msg.quiet) side = 0;
   $('boardTitle').textContent = msg.title;
   $('boardState').textContent = msg.state;
-  box().dataset.state = msg.state === 'All done' ? 'done' : 'busy';
+  box().classList.toggle('corner', !!msg.corner);          // a routine that runs: away from the work, and clicks go through it
+  box().dataset.state = ['All done', 'Done'].includes(msg.state) ? 'done' : msg.state === 'Stopped' ? 'stopped' : 'busy';
 }
 
 let state = '';
@@ -146,7 +148,7 @@ export function boardFrame(dt, at) {
   if (kind === 'code') {
     left = at.x + at.room + w + 8 < innerWidth ? at.x + at.room : at.x - at.room - w;
     top = at.y - h * 0.55;
-  } else if (kind === 'list') {
+  } else if (kind === 'list' && !box().classList.contains('corner')) {
     side ||= at.x + at.room + w + 8 < innerWidth ? 1 : -1;
     left = side > 0 ? at.x + at.room : at.x - at.room - w;
     top = at.y - h * 0.55;

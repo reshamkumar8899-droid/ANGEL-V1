@@ -3,6 +3,7 @@
 import sqlite3
 
 import keeping
+import routines
 
 for_prompt = keeping.for_prompt
 MESSAGES = {"tick_item": keeping.ticked}        # what her window sends for this part
@@ -22,14 +23,16 @@ def _safely(do):
 
 @_safely
 def before(angel, message: str):
-    """Before anything is translated: the answer to a question she asked. None when it is something else."""
-    return keeping.follow_up(angel, message)
+    """Before anything is translated: the answer to a question she asked, or the name of a routine. None when it is something else."""
+    said = keeping.follow_up(angel, message)
+    return routines.started(angel, message) if said is None else said
 
 
 @_safely
 def first(angel, message: str):
     """Clear orders whose words can be anything, so they come before the reminders and the sums."""
-    return keeping.first(angel, message)
+    said = routines.first(angel, message)
+    return keeping.first(angel, message) if said is None else said
 
 
 @_safely
@@ -40,4 +43,21 @@ def answer(angel, message: str):
 
 def knows(message: str) -> bool:
     """Is this surely an order for this part, in English? Then it needs no translation, and it waits for its turn while she works."""
+    return known_order(message) or routines.knows(message)
+
+
+def known_order(message: str) -> bool:
+    """The same without the routines: such an order can't be the name of one."""
     return keeping.knows(message)
+
+
+busy = routines.running
+aloud = routines.aloud
+
+
+def reminded(angel, label: str) -> bool:
+    """A reminder is due. True when it was a planned routine, so there is nothing to say."""
+    m = routines.LABEL.fullmatch(label)
+    if m:
+        routines.due(angel, m[1])
+    return bool(m)
