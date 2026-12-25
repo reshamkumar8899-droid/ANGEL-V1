@@ -784,7 +784,7 @@ def _ticked(angel, found: list, done=True) -> str:
 
 def tick_off(angel, m):
     """'cross off milk', 'tick the milk off my shopping list'"""
-    what, name = _from(angel, m["rest"], "off|on|from|off of|in")
+    what, name = _from(angel, re.sub(r" as (?:done|bought|finished|completed?)(?= (?:on|off|from|in) )", "", m["rest"], flags=re.I), "off|on|from|off of|in")
     if what is None:
         return None
     if re.fullmatch(r"(?:everything|all(?: of (?:it|them))?|them all)", what, re.I):
@@ -1257,6 +1257,9 @@ def follow_up(angel, message: str):
 # ── For the engine ────────────────────────────────────────
 def first(angel, message: str):
     text = tidy(message)
+    m = re.fullmatch(r"(.+?) (?:(my|the) )?list (?:called |named )?(\"[^\"]+\"|[^\" ]+(?: [^\" ]+)?)", text, re.I)
+    if m and canon(m[3].strip('"')) in lists(angel):              # "delete the list Party"
+        text = f"{m[1]} {m[2] or 'the'} {m[3]} list"
     for pattern, do in ORDERS:
         m = pattern.fullmatch(text)
         if m:

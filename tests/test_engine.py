@@ -414,3 +414,22 @@ def test_a_timer_starts_at_once_while_she_works(her, monkeypatch, way):
     finally:
         her.engine._working = her.engine._steering = False
         her.engine._busy.release()
+
+
+@pytest.mark.parametrize("said, want", [('what\'s on the list "party"', "balloons"), ("show the list party", "balloons"), ("read my list called party", "balloons")])
+def test_the_name_of_a_list_after_the_word(her, said, want):
+    her("add balloons to my party list")
+    assert want in her(said)
+
+
+@pytest.mark.parametrize("said", ['delete the list "Party"', "delete the list party", "clear the list party"])
+def test_deleting_a_list_by_its_name_is_no_work_for_the_mouse(her, said):
+    her("add balloons to my party list")
+    her(said)
+    assert [d[0] for d in her.did] == ["asked"] and her.list("party") == ["balloons"]            # she asks, and the answer here is no
+
+
+@pytest.mark.parametrize("said", ["mark milk as bought on my shopping list", 'mark "milk" as done on my shopping list', "check off milk as bought from my shopping list"])
+def test_marked_as_bought(her, said):
+    her("add milk and eggs to my shopping list")
+    assert "ticked" in her(said)
