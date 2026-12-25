@@ -473,3 +473,10 @@ def test_no_in_the_middle_of_a_routine_stops_it(her, word):
 def test_with_her_name_in_the_middle_of_a_dictation(her, said, hers):
     her("remind me in 20 minutes to eat")
     assert her.engine._writer.dictation._is_order(said) is hers and len(her.reminders()) == 1
+
+
+def test_a_stopwatch_and_a_clock_that_was_set_back(her, monkeypatch):
+    her("start a stopwatch")
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() - 3600)
+    assert "Stop! 0.0 seconds" in her("stop the stopwatch")

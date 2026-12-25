@@ -248,7 +248,7 @@ def watch_start(angel, m):
 
 
 def _watched(s) -> float:
-    return s.watch["before"] + (time.time() - s.watch["since"] if s.watch["since"] else 0)
+    return s.watch["before"] + (max(0, time.time() - s.watch["since"]) if s.watch["since"] else 0)        # never less than nothing: the clock can be set back
 
 
 def watch_look(angel, m=None):
