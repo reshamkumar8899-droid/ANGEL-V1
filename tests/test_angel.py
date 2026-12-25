@@ -1941,6 +1941,7 @@ def test_no_window_when_she_could_not_start(monkeypatch, free_ports, capsys):
     monkeypatch.setattr(angel, "run_ws", taken)
     monkeypatch.setattr(angel, "AngelEngine", lambda: None)
     monkeypatch.setattr(angel, "open_browser", lambda: opened.append(1))
+    monkeypatch.setattr(angel.update, "watch", lambda engine: None)         # it would go on during all the other tests, and ask GitHub
     angel.main()
     angel.time.sleep(1.4)
     assert opened == [] and "Couldn't start" in capsys.readouterr().out
