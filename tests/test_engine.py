@@ -433,3 +433,17 @@ def test_deleting_a_list_by_its_name_is_no_work_for_the_mouse(her, said):
 def test_marked_as_bought(her, said):
     her("add milk and eggs to my shopping list")
     assert "ticked" in her(said)
+
+
+@pytest.mark.parametrize("said, changed, did", [("call me Sam and talk slower", ["CALL_ME", "VOICE_SPEED"], []), ("be quiet and open youtube", ["SPEAK"], ["youtube"]), ("open youtube and talk slower", ["VOICE_SPEED"], ["youtube"])])
+def test_two_orders_and_one_is_about_her_voice(her, monkeypatch, said, changed, did):
+    new = []
+    monkeypatch.setattr(settings, "change", lambda angel, name, value: new.append(name) or True)
+    her(said)
+    assert new == changed and [name for do, name in her.did if do == "open"] == did and not her.talk
+
+
+@pytest.mark.parametrize("said", ["call me later and tell me about it", "be quiet and gentle with him", "talk to me and my sister"])
+def test_talk_about_talking_is_no_order(her, monkeypatch, said):
+    monkeypatch.setattr(settings, "change", lambda angel, name, value: pytest.fail(name))
+    her(said)

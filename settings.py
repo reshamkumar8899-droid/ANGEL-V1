@@ -420,6 +420,13 @@ def _brain(angel, luna: bool) -> str:
     return _set(angel, "LUNA", "on", "[gesture:excited] Okay, Luna is my brain now. What you ask me goes to OpenAI from now on, and it uses your ChatGPT plan.")
 
 
+def meant(message: str) -> bool:
+    """Is this surely an order about her voice, her manner, her ears or her name for the user?"""
+    text = re.sub(r"\s+", " ", message.replace("’", "'")).strip(" .!")
+    name = _CALL_ME.fullmatch(text)
+    return any(p.fullmatch(text) for p in (_TALK, _NORMAL, _MUTE, _UNMUTE, _USE_VOICE, _BE, _BE_NOT, _BRAIN, _DEAF, _HEAR, _ALONE)) or bool(name and len(name["name"].split()) == 1 and not _NO_NAME.fullmatch(name["name"]))
+
+
 def answer(angel, message: str):
     """What she says to a message about her settings ("call me Sam"), or None. `angel` is the AngelEngine."""
     text = re.sub(r"\s+", " ", message.replace("’", "'")).strip(" .!")

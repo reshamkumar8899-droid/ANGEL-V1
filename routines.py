@@ -7,6 +7,7 @@ import time
 import herself
 import keeping
 import languages
+import settings
 from keeping import and_, capital, home, tidy
 
 MOST_STEPS = 20
@@ -66,7 +67,7 @@ def named(angel, said: str, near=False) -> str:
 
 # ── Making one ────────────────────────────────────────────
 def is_step(angel, text: str) -> bool:
-    return bool(_STEP.match(text) or languages.foreign(text) or named(angel, text) or keeping._other_order(angel, text))
+    return bool(_STEP.match(text) or settings.meant(text) or languages.foreign(text) or named(angel, text) or keeping._other_order(angel, text))
 
 
 def steps(angel, text: str) -> list:
