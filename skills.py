@@ -1,5 +1,6 @@
 """Facts she remembers, lists, notes, routines, timers, the look at the day and the little helpers. The parts are in files of their own; angel.py only knows this one."""
 
+import re
 import sqlite3
 import time
 
@@ -78,5 +79,5 @@ def reminded(angel, label: str) -> bool:
     if m:
         routines.due(angel, m[1])
     else:
-        clocks.state(angel).rang = label, time.time()
+        clocks.state(angel).rang = re.sub(r"^\(missed while Angel was off\) ", "", label), time.time()
     return bool(m)

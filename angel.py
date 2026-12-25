@@ -559,6 +559,7 @@ def find_start_menu_app(name: str, folders=None) -> str:
 
 
 NO_LABEL = "time's up"
+MISSED = "(missed while Angel was off) "
 
 
 # ── Reminder Engine ───────────────────────────────────────
@@ -911,7 +912,10 @@ class AngelReminders:
         def _fire():
             self.changed()
             if not self.special(label):
-                msg = f"Daddy, your {label} is done!" if label.endswith(" timer") else f"Daddy, just a reminder — {label}."
+                what = label.removeprefix(MISSED)
+                was = "I was off" if what != label else "the computer was asleep" if time.time() - fire_at > 600 else ""
+                msg = (f"Daddy, {'an alarm was due' if what == NO_LABEL else f'your {what} was over'} while {was}." if was and (what.endswith(" timer") or what == NO_LABEL)
+                       else f"Daddy, you missed this while {was}: {what}." if was else f"Daddy, your {what} is done!" if what.endswith(" timer") else f"Daddy, just a reminder — {what}.")
                 emit_fn("reminder", {"content": msg})
                 speak_fn(msg)
             print("[Angel] Reminder fired")
@@ -948,7 +952,7 @@ class AngelReminders:
                 if repeat:
                     self.schedule(remaining, label, emit_fn, speak_fn, memory, rid, repeat)
                 elif remaining <= 0:
-                    self.schedule(5, f"(missed while Angel was off) {label}", emit_fn, speak_fn, memory, rid)
+                    self.schedule(5, MISSED + label.removeprefix(MISSED), emit_fn, speak_fn, memory, rid)
                 else:
                     self.schedule(int(remaining) + 1, label, emit_fn, speak_fn, memory, rid)
 

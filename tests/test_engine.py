@@ -324,3 +324,28 @@ def test_nothing_runs_so_she_just_restarts(her, monkeypatch):
     monkeypatch.setattr(angel.herself, "_later", lambda *a: her.did.append("gone"))
     her("set a timer for 10 minutes", "restart yourself")           # the timer goes on afterwards
     assert her.did == ["gone"]
+
+
+@pytest.mark.parametrize("label, said", [("drink water", "Daddy, you missed this while I was off: drink water."), ("pasta timer", "Daddy, your pasta timer was over while I was off."), (angel.NO_LABEL, "Daddy, an alarm was due while I was off.")])
+def test_what_she_says_about_a_reminder_from_when_she_was_off(her, monkeypatch, label, said):
+    r, memory, heard = angel.AngelReminders(), her.engine._memory, []
+    memory.add_reminder(time.time() - 3600, label)
+    monkeypatch.setattr(r, "schedule", lambda seconds, *a, **k: r._schedule(0, *a, **k))
+    r.restore(memory, lambda kind, data: heard.append(data["content"]), lambda text: None)
+    until = time.time() + 5
+    while not heard and time.time() < until:
+        time.sleep(0.01)
+    assert heard == [said]
+
+
+def test_a_reminder_from_while_the_computer_was_asleep(monkeypatch):
+    r, heard, now = angel.AngelReminders(), [], [1_800_000_000.0]
+    monkeypatch.setattr(angel.time, "time", lambda: now[0])
+    monkeypatch.setattr(r, "CHECK", 0.01)
+    r.schedule(60, "drink water", lambda kind, data: heard.append(data["content"]), lambda text: None)
+    now[0] += 3 * 3600
+    for _ in range(500):
+        if heard:
+            break
+        time.sleep(0.01)
+    assert heard == ["Daddy, you missed this while the computer was asleep: drink water."]
