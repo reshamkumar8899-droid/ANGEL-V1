@@ -628,6 +628,19 @@ def test_a_developer_copy_is_never_touched(home, github, girl, monkeypatch):
     assert not github.asked and update.about()["developer"]
 
 
+def test_over_a_very_old_version(home, tmp_path):
+    (home / "FILES.txt").unlink()
+    for n in ("docs/hello.png", "docs/of mine.txt", "tests/conftest.py"):
+        (home / n).parent.mkdir(exist_ok=True)
+        (home / n).write_text("x")
+    (tmp_path / "new").mkdir()
+    (tmp_path / "new" / "angel.py").write_text("new")
+    update.put(str(tmp_path / "new"))
+    assert not (home / "docs/hello.png").exists() and not (home / "tests").exists()
+    assert (home / "docs/of mine.txt").exists() and (home / "soul.py").exists() and (home / ".env").exists()
+    assert list(update.hers()) == ["angel.py"]
+
+
 def test_nothing_is_ever_put_into_a_developer_copy(home, tmp_path):
     (home / ".git").mkdir()
     (tmp_path / "new").mkdir()

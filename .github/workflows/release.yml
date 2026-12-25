@@ -47,7 +47,7 @@ jobs:
       if: startsWith(matrix.os, 'ubuntu')
       run: |
         sudo apt-get update -q >/dev/null
-        sudo apt-get install -y -q xvfb openbox picom xdotool x11-utils dbus-x11 libgtk-3-0* libnss3 libgbm1 >/dev/null
+        sudo apt-get install -y -q xvfb openbox picom xdotool x11-utils dbus-x11 at-spi2-core zenity libgtk-3-0* libnss3 libgbm1 >/dev/null
         (Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &) ; sleep 2
         (openbox >/dev/null 2>&1 &) ; (picom --backend xrender >/dev/null 2>&1 &) ; sleep 1
         dbus-launch --sh-syntax | grep -oE "^DBUS_SESSION_BUS_ADDRESS='[^']+" | tr -d "'" >> "$GITHUB_ENV"

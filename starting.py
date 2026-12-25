@@ -466,7 +466,7 @@ on quit
 	continue quit
 end quit
 """
-WHY = {"NSMicrophoneUsageDescription": "Angel listens for her name, and to what you say to her. It stays on this Mac.",
+WHY = {"NSMicrophoneUsageDescription": "Angel listens for her name, and to what you say to her. Your voice is turned into words on this Mac.",
        "NSAppleEventsUsageDescription": "Angel uses this to control apps for you, for example to pause your music.",
        "NSDesktopFolderUsageDescription": "Angel saves screenshots and opens files here when you ask her to.",
        "NSDocumentsFolderUsageDescription": "Angel opens and saves files here when you ask her to.",

@@ -280,10 +280,12 @@ def hers(folder="") -> dict:
         with open(os.path.join(folder, FILES), encoding="utf-8") as f:
             pairs = [line.rstrip("\n").split("  ", 1) for line in f]
         return {p[1]: p[0] for p in pairs if len(p) == 2 and not OWN.fullmatch(p[1]) and ".." not in p[1].split("/") and not os.path.isabs(p[1])}
-    except (OSError, UnicodeDecodeError):
-        return {}
+    except (OSError, UnicodeDecodeError):       # installed before FILES.txt existed
+        return dict.fromkeys(ONCE, "")
 
 
+ONCE = (".gitattributes", ".gitignore", ".github/workflows/codeql.yml", ".github/workflows/install.yml", ".github/workflows/install-mac-linux.yml", "Install-Angel.bat",
+        *(f"docs/{n}.png" for n in ("desktop", "gestures", "hello", "mac", "make-app", "message")), *(f"tests/{n}.py" for n in ("conftest", "look_at_her", "pick_her_up", "talk_to_her", "test_angel", "test_desk")))
 FIRST_AVATAR = "0b50573d2d054d98c0a6fc5a5ce872e1b2c8bff8718476ff72a9a68c48674fd8"       # the one she came with before FILES.txt existed
 
 
