@@ -119,3 +119,25 @@ def test_a_reminder_comes_on_the_day_that_was_said(monkeypatch, sentence, day, l
                                       "remind me on 5/3 at 9 to call Sara", "remind me every monday and thursday at 9 to train", "remind me on 31 February at 9 to laugh"])
 def test_she_asks_when_she_cannot_tell_the_day(her, sentence):
     assert "Got it" not in her(sentence) and not her.reminders() and not her.talk
+
+
+@pytest.mark.parametrize("answer", ["at 5 pm", "5 pm", "in 10 minutes", "10 minutes", "tomorrow at 9", "at 9 tomorrow", "every day at 8 am", "at noon", "Tomorrow at 5 pm please."])
+def test_the_time_she_asked_for(her, answer):
+    assert "At what time" in her("remind me to call Sam")
+    assert "Got it" in her(answer) and her.reminders() == ["call Sam"] and not her.talk
+
+
+def test_the_time_in_two_steps_and_no_time_at_all(her):
+    assert "at what time" in her("remind me to call Sam", "tomorrow")
+    assert "tomorrow at 9 am" in her("at 9") and her.reminders() == ["call Sam"]
+    assert her("remind me to buy bread", "never mind") == "Okay!"
+    her("at 5 pm")
+    assert her.reminders() == ["call Sam"]
+    assert "5 March at 9 am" in her("remind me on 5 March to call Sara", "at 9")
+    assert "6 March at 9 am: pay rent" in her("remind me next month to pay rent", "on 6 March at 9 am")
+
+
+@pytest.mark.parametrize("other", ["open youtube", "what's on my shopping list", "I love rainy days", "remind me at 5 pm to call mom"])
+def test_something_else_than_the_time(her, other):
+    her("remind me to buy bread", other)
+    assert "buy bread" not in her.reminders()

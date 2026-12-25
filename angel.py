@@ -1110,6 +1110,7 @@ class AngelEngine:
         self._thinker     = None                # the thread that is busy with a request
         self._saying      = ""                  # so she does not answer her own voice
         self._last_scroll = None
+        self._no_time = "", 0.0         # (the reminder she asked the time for, when)
         self._last_seen   = time.time()         # when the user last did something with her
         self._chatty      = settings.on("CHATTY")
         self._drops       = 0
@@ -3042,6 +3043,25 @@ class AngelEngine:
         self._mood.hear(message)
         self._carry_out(message)
 
+    def _at_that_time(self, message: str):
+        """'at 5 pm', after she asked for the time of a reminder. None when it is something else."""
+        (order, at), self._no_time = self._no_time, ("", 0.0)
+        if not order or time.time() - at > 180:
+            return None
+        text = re.sub(r"^(?:(?:um+|uh+|well|maybe|make it|let'?s say|say|angel|please|ok(?:ay)?)[ ,]+)+|(?:[ ,]+(?:please|angel))+$", "", message.strip(" .!?,"), flags=re.I)
+        if is_stop(text) or yes_or_no(text) is False or re.fullmatch(r"(?:forget it|leave it|nothing|not now)", text, re.I):
+            return "[gesture:nod] Okay!"
+        label = (self._reminders.plan(f"{order} at 5 pm") or (0, None))[1]
+        for more in (text, f"at {text}", f"in {text}"):
+            plan = self._reminders.plan(f"{order} {more}")
+            if plan and plan[1] == (label or plan[1]):          # nothing but a time was said
+                return self._remind(*plan)
+            plan = plan or self._reminders.plan(f"{order} {more} at 5 pm")
+            if plan and plan[1] == label:                       # "tomorrow"
+                self._no_time = f"{order} {more}", time.time()
+                return "[gesture:nod] Okay! And at what time?"
+        return None
+
     def _knows(self, message: str) -> bool:
         """Is this surely an order she can carry out by herself?"""
         order = parse_pc_command(message)
@@ -3067,6 +3087,10 @@ class AngelEngine:
 
     def _carry_out(self, message: str):
         """An order or a question in English, or a step of a routine"""
+        answer = self._at_that_time(message)
+        if answer:
+            self._reply_local(message, answer)
+            return
         message = TAIL_RE.sub(r"\1", LEAD_RE.sub("", message.strip()))
         orders = self._one_by_one(message)
         if orders:
@@ -3098,7 +3122,9 @@ class AngelEngine:
 
         if re.match(r"(?:(?:please|(?:can|could|will) you|angel)[ ,]+)*(?:(?:remind me|set (?:an? |my |two |three |some )?(?:alarm|reminder|timer)s?)\b|wake me(?: up)?(?: (?:tomorrow|at|on|early|every)\b.*)?[ .!]*$)", message, re.I):
             # Never let the chat promise a reminder that nobody sets
+            self._no_time = message, time.time()
             if self._reminders.vague(message):
+                self._no_time = self._reminders.VAGUE.sub("", message), time.time()
                 self._reply_local(message, "[gesture:think] Which day is that, Daddy? Say it like \"remind me on 5 March at 9 am to call mom\".")
                 return
             self._reply_local(message, "[gesture:think] At what time, Daddy? Say it like \"remind me tomorrow at 5 pm to call mom\" "
