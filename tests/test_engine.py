@@ -447,3 +447,7 @@ def test_two_orders_and_one_is_about_her_voice(her, monkeypatch, said, changed, 
 def test_talk_about_talking_is_no_order(her, monkeypatch, said):
     monkeypatch.setattr(settings, "change", lambda angel, name, value: pytest.fail(name))
     her(said)
+
+
+def test_the_largest_file_is_not_called_largest(her):
+    assert "in the name" not in her("show the largest files in Downloads") and "in the name" not in her("find the biggest file")
