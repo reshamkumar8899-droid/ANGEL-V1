@@ -45,10 +45,53 @@ def no_real_settings(monkeypatch, pretend_settings):
 
 
 @pytest.fixture(autouse=True)
+def own_settings(monkeypatch, tmp_path):
+    """No test writes into the .env of somebody who runs the tests in the folder they use, and what one test chose doesn't stay for the next."""
+    import settings
+    before = dict(os.environ)
+    monkeypatch.setattr(settings, "ENV_PATH", str(tmp_path / "settings.env"))
+    monkeypatch.setattr(settings.starting, "KEYS", {})
+    if "angel" in sys.modules:
+        monkeypatch.setattr(sys.modules["angel"], "LINES_FILE", str(tmp_path / "lines_of_the_test.json"))
+    yield
+    os.environ.clear()
+    os.environ.update(before)
+
+
+@pytest.fixture(autouse=True)
 def no_game_in_front(monkeypatch):
     """Somebody may be playing on this computer while the tests run. A test about games says so itself."""
     if "angel" in sys.modules:
         monkeypatch.setattr(sys.modules["angel"].AngelEngine, "_in_game", lambda self: False)
+
+
+@pytest.fixture(autouse=True)
+def no_real_keys_and_programs(monkeypatch):
+    """A test that forgets to replace these doesn't press a key or open something for somebody who works on this computer."""
+    def refuse(*args, **more):
+        raise AssertionError(f"a test wanted to press or open something: {args[1:] or args}")
+    if os.name == "nt":
+        monkeypatch.setattr(os, "startfile", refuse)
+        if "angel" in sys.modules:
+            monkeypatch.setattr(sys.modules["angel"].AngelEngine, "_press", refuse)
+        for name in ("hands_windows", "hands"):
+            for do in ("_send", "focus", "show_desktop", "ask_to_close", "arrange", "move_mouse", "mouse_button", "wheel"):
+                if hasattr(getattr(sys.modules.get(name), do, None), "__code__"):
+                    monkeypatch.setattr(sys.modules[name], do, refuse)
+        if "clipboard" in sys.modules:
+            monkeypatch.setattr(sys.modules["clipboard"], "board", refuse)
+    real = sys.modules.get("hands")
+    if "writing" in sys.modules and hasattr(real, "__file__"):          # what is selected in the window in front is nobody's business. The tests of that have a pretend window
+        target = sys.modules["writing"].Writer._target
+        monkeypatch.setattr(sys.modules["writing"].Writer, "_target", lambda self: None if sys.modules.get("hands") is real else target(self))
+
+
+@pytest.fixture(autouse=True)
+def nobody_presses_escape(monkeypatch):
+    """Somebody uses the computer while the tests run, and Esc stops her hands."""
+    here = sys.modules.get("hands")
+    if here and hasattr(here, "__file__"):
+        monkeypatch.setattr(here, "escape_pressed", lambda: False)
 
 
 try:

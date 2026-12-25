@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 import languages
 import soul
+import starting
 
 ENV_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
 _writing = threading.RLock()
@@ -211,7 +212,7 @@ def _sound(r: Row, text: str) -> str:
 
 def value(name: str) -> str:
     r = row(name)
-    return _sound(r, os.getenv(name, r.default))
+    return _sound(r, starting.KEYS.get(name, os.getenv(name, r.default)))
 
 
 def on(name: str) -> bool:
@@ -250,7 +251,10 @@ def save(name: str, text: str):
             only_me(ENV_PATH + ".new")                  # there can be keys in it
             f.write(end.join([*lines, f"{name}={kept}", ""]))
         os.replace(ENV_PATH + ".new", ENV_PATH)         # never half a file
-        os.environ[name] = text
+        if name.endswith("_API_KEY"):
+            starting.KEYS[name] = text
+        else:
+            os.environ[name] = text
 
 
 def chosen() -> dict:
@@ -434,6 +438,13 @@ def _brain(angel, luna: bool) -> str:
     if on("LUNA"):
         return "[gesture:nod] I'm using Luna already, Daddy." if angel._luna_ready() else "Luna is on, Daddy, but she is resting right now. I'll try her again by myself."
     return _set(angel, "LUNA", "on", "[gesture:excited] Okay, Luna is my brain now. What you ask me goes to OpenAI from now on, and it uses your ChatGPT plan.")
+
+
+def meant(message: str) -> bool:
+    """Is this surely an order about her voice, her manner, her ears or her name for the user?"""
+    text = re.sub(r"\s+", " ", message.replace("’", "'")).strip(" .!")
+    name = _CALL_ME.fullmatch(text)
+    return any(p.fullmatch(text) for p in (_TALK, _NORMAL, _MUTE, _UNMUTE, _USE_VOICE, _BE, _BE_NOT, _BRAIN, _DEAF, _HEAR, _ALONE)) or bool(name and len(name["name"].split()) == 1 and not _NO_NAME.fullmatch(name["name"]))
 
 
 def answer(angel, message: str):

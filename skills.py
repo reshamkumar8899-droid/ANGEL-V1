@@ -1,5 +1,6 @@
 """Facts she remembers, lists, notes, routines, timers, the look at the day and the little helpers. The parts are in files of their own; angel.py only knows this one."""
 
+import re
 import sqlite3
 import time
 
@@ -10,6 +11,8 @@ import little
 import routines
 
 for_prompt = keeping.for_prompt
+chosen = keeping.chosen
+called_off = keeping.called_off
 MESSAGES = {"tick_item": keeping.ticked}        # what her window sends for this part
 
 
@@ -46,6 +49,8 @@ def first(angel, message: str):
 @_safely
 def answer(angel, message: str):
     """What only counts because of what is on a list, after all other parts had a look."""
+    if not keeping.tidy(message):
+        return None                             # only "?!" or "."
     said = little.days_until(message)
     return keeping.loose(angel, message) if said is None else said
 
@@ -61,6 +66,8 @@ def known_order(message: str) -> bool:
 
 
 busy = routines.running
+steps = routines.steps
+is_step = routines._STEP.match
 aloud = routines.aloud
 quiet = clocks.quiet
 show_clocks = clocks.tell
@@ -74,5 +81,5 @@ def reminded(angel, label: str) -> bool:
     if m:
         routines.due(angel, m[1])
     else:
-        clocks.state(angel).rang = label, time.time()
+        clocks.state(angel).rang = re.sub(r"^\(missed while Angel was off\) ", "", label), time.time()
     return bool(m)

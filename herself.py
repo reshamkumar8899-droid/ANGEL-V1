@@ -7,6 +7,8 @@ import sys
 import threading
 import time
 
+import clocks
+import controls
 import settings
 import soul
 import update
@@ -209,7 +211,7 @@ def missed(angel) -> list:
     lost = [{"type": "history", "messages": [t for t in talk if t[1]]}]
     if angel._answer == "waiting" and angel._question:
         question = soul.named(angel._question, angel._said)
-        lost += [{"type": "message", "role": "assistant", "content": question}, {"type": "confirm", "text": question}]
+        lost += [{"type": "message", "role": "assistant", "content": question}, {"type": "confirm", "text": question, "id": angel._asking}]
     return lost
 
 
@@ -228,8 +230,13 @@ def _sure(angel, action: str) -> bool:
 def _waiting(angel) -> str:
     """What would be missed in the next hour"""
     soon = [t for t in angel._reminders.pending() if t.fire_at - time.time() < 3600]
+    plan = controls.planned(angel)
+    if plan:
+        return f"I wanted to {plan}"
     if soon:
         return f"I still have to remind you of something {angel._reminders.when(soon[0].fire_at)}"
+    if clocks.state(angel).focus or clocks.state(angel).paused:
+        return "your " + ("focus still runs" if clocks.state(angel).focus else "timer is only paused")
     return "I'm in the middle of something" if angel._working or angel._steering else ""
 
 
@@ -258,6 +265,10 @@ def _close(angel, sure=True):
 
 
 def _restart(angel):
+    s = clocks.state(angel)
+    why = controls.planned(angel) and _waiting(angel) or (s.focus or s.paused) and f"your {'focus' if s.focus else 'paused timer'} would be gone"         # reminders and timers go on afterwards
+    if why and not _sure(angel, f"restart myself, even though {why}"):
+        return "[gesture:nod] Okay, then I don't."
     _later(angel, lambda: update.message(angel, {"type": "restart"}))
     return "[gesture:salute] Back in a moment, Daddy!"
 

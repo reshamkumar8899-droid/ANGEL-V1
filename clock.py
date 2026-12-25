@@ -18,6 +18,11 @@ def now() -> datetime.datetime:
     return datetime.datetime.now()
 
 
+def until(at: datetime.datetime, now_: datetime.datetime) -> float:
+    """Seconds, also over the night when the clocks change"""
+    return at.timestamp() - now_.timestamp()
+
+
 def said(t) -> str:
     """'3:42 PM'"""
     return f"{t.hour % 12 or 12}:{t.minute:02} {'AM' if t.hour < 12 else 'PM'}"
