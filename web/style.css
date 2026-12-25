@@ -421,14 +421,14 @@ a.wake-btn { text-decoration:none; }
 @media (max-width:640px) { button.wake-btn { display:none; } }
 
 /* Before the desktop styles apply, nothing of these shows */
-.mate-bubble, .mate-menu, .mate-yesno, .mate-heard, .mate-doing, .mate-board, .mate-ear { display:none; }
+.mate-bubble, .mate-menu, .mate-yesno, .mate-heard, .mate-doing, .mate-clock, .mate-board, .mate-ear { display:none; }
 
 /* ═══════════════════════════════════════════════════
    ON THE DESKTOP (?overlay=true, see mate.js)
    ═══════════════════════════════════════════════════ */
 /* Two dresses for everything she writes: dark navy, and light. All words have a contrast of at least 4.5 to 1, over any wallpaper */
-:root { --big:1; --card:#0b1726; --ink:#e6f1f8; --soft:#a9c0d1; --line:#2b4a63; --raised:#17304a; --heard:#e6f1f8; --on-heard:#0b1726; --c-busy:#8fd8f0; --c-good:#8fe3b0; --c-bad:#f3b48b; --c-word:#7cbcff; --c-number:#f0c274; }
-:root[data-theme=light]:has(body.overlay-mode) { --card:#fbfdff; --ink:#10202f; --soft:#4a6176; --line:#b9cbd9; --raised:#e4edf5; --heard:#17304a; --on-heard:#f2f8fc; --accent:#0a74a8; --c-busy:#0b6390; --c-good:#116b3f; --c-bad:#a13f0b; --c-word:#1457b8; --c-number:#855400; }
+:root { --big:1; --card:#0b1726; --ink:#e6f1f8; --soft:#a9c0d1; --line:#2b4a63; --raised:#17304a; --box:#6d8ca3; --heard:#e6f1f8; --on-heard:#0b1726; --c-busy:#8fd8f0; --c-good:#8fe3b0; --c-bad:#f3b48b; --c-word:#7cbcff; --c-number:#f0c274; }
+:root[data-theme=light]:has(body.overlay-mode) { --card:#fbfdff; --ink:#10202f; --soft:#4a6176; --line:#b9cbd9; --raised:#e4edf5; --box:#5a7488; --heard:#17304a; --on-heard:#f2f8fc; --accent:#0a74a8; --c-busy:#0b6390; --c-good:#116b3f; --c-bad:#a13f0b; --c-word:#1457b8; --c-number:#855400; }
 :root[data-theme=light] #mateYes { color:#fff; }
 html:has(body.overlay-mode), body.overlay-mode { background:transparent; }
 body.overlay-mode::before, body.overlay-mode .scanline, body.overlay-mode .frame-corner,
@@ -486,6 +486,7 @@ body.overlay-mode { transition:opacity .3s; } body.overlay-mode.gone { opacity:0
 .mate-heart { position:absolute; color:#ff6f9c; font-size:22px; animation:mate-heart 1.25s ease-out forwards; }
 body.overlay-mode .mate-heard.open { display:block; position:fixed; z-index:39; max-width:320px; padding:5px 12px; border-radius:14px;
   background:var(--heard); color:var(--on-heard); font-size:calc(13px * var(--big)); box-shadow:0 3px 10px rgba(0,0,0,.3); overflow-wrap:anywhere; }
+body.overlay-mode .mate-clock.open { display:block; position:fixed; z-index:36; padding:1px 9px; border-radius:10px; pointer-events:none; background:var(--card); color:var(--ink); border:1px solid var(--line); opacity:.94; font-size:calc(13px * var(--big)); line-height:1.5; white-space:nowrap; font-variant-numeric:tabular-nums; }
 body.overlay-mode .mate-doing.open { display:block; position:fixed; z-index:39; max-width:360px; padding:5px 12px; border-radius:14px; pointer-events:none;
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:calc(13px * var(--big)); font-weight:600; color:var(--ink); background:var(--card); border:1px solid var(--accent); }
 body.overlay-mode .mate-ear.open { display:flex; gap:3px; align-items:center; height:22px; position:fixed; z-index:39; }
@@ -532,7 +533,24 @@ body.overlay-mode .mate-board.steps .mate-x { display:none; }
 .board-step.now::before { content:'▸'; color:var(--c-busy); } .board-step.now b { font-weight:600; }
 .board-step.said { color:var(--c-number); }
 .board-step p { margin:2px 0 0; font-size:calc(13px * var(--big)); color:var(--soft); white-space:pre-wrap; overflow-wrap:anywhere; }
+.mate-board.secret .board-item { font:calc(18px * var(--big))/1.5 Consolas, 'Cascadia Mono', Menlo, monospace; user-select:text; }
+/* A list of the user: every line has a box to tick */
+body.overlay-mode .mate-board.list { width:min(calc(340px * var(--big)), 44vw); }
+body.overlay-mode .mate-board.corner { max-height:min(300px, 42vh); pointer-events:none; opacity:.95; } body.overlay-mode .mate-board.corner .mate-x { display:none; }
+.mate-board.corner .board-item { color:var(--soft); } .mate-board.corner .board-item::before { content:''; flex:none; width:14px; }
+.mate-board.corner .now { color:inherit; font-weight:600; } .mate-board.corner .now::before { content:'▸'; color:var(--c-busy); }
+.mate-board.corner .ok::before { content:'✓'; color:var(--c-good); } .mate-board.corner .not::before { content:'✕'; color:var(--c-bad); }
+.board-item { display:flex; align-items:baseline; gap:8px; width:100%; padding:7px 14px; border:0; background:none; color:inherit; font:inherit; font-size:calc(15px * var(--big)); line-height:1.4; text-align:start; }
+.board-item span { flex:1; min-width:0; overflow-wrap:anywhere; } .board-item small { font-size:calc(12.5px * var(--big)); color:var(--soft); white-space:nowrap; }
+.board-item[data-id] { cursor:pointer; } .board-item[data-id]:hover, .board-item[data-id]:focus-visible { background:var(--raised); outline:none; }
+.board-item[data-id]::before { content:''; flex:none; align-self:flex-start; width:18px; height:18px; margin-top:1px; border:1.5px solid var(--box); border-radius:5px; font-size:calc(14px * var(--big)); line-height:15px; text-align:center; }
+.board-item[aria-checked=true]::before { content:'✓'; color:#0c1c2b; background:#8fe3b0; border-color:var(--c-good); }
+.board-item[aria-checked=true] span { color:var(--soft); text-decoration:line-through; }
 .mate-bubble .to-come { visibility:hidden; }
+.board-found { display:block; width:100%; padding:7px 14px 7px 42px; position:relative; border:0; background:none; color:inherit; font:inherit; font-size:calc(14px * var(--big)); line-height:1.35; text-align:left; cursor:pointer; }
+.board-found:hover, .board-found:focus-visible { background:var(--raised); outline:none; }
+.board-found::before { content:attr(data-number); position:absolute; left:12px; top:9px; width:20px; height:20px; border-radius:50%; background:var(--raised); color:var(--c-busy); font-size:12px; line-height:20px; text-align:center; }
+.board-found b { display:block; font-weight:500; overflow-wrap:anywhere; } .board-found small { display:block; font-size:calc(12.5px * var(--big)); color:var(--soft); }
 @keyframes board-blink { to { opacity:0; } }
 @media (prefers-reduced-motion:reduce) { .board-line.now::after { animation:none; } }
 

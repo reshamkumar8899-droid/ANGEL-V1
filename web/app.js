@@ -376,7 +376,7 @@ for (const [id, fn] of Object.entries({ modelPickerBtn: toggleModelPicker, model
   chatToggleBtn: toggleChat, micBtn: toggleMic, sendBtn: sendMessage })) document.getElementById(id).addEventListener('click', () => fn());
 
 // Her body comes last. When a file didn't arrive, try again
-import(isOverlayMode ? './mate.js?v=26' : './avatar.js?v=26').then(() => { for (const msg of early.splice(0)) toHer(msg); if (!isOverlayMode && body) window.wearAvatar?.(body); })
+import(isOverlayMode ? './mate.js?v=27' : './avatar.js?v=27').then(() => { for (const msg of early.splice(0)) toHer(msg); if (!isOverlayMode && body) window.wearAvatar?.(body); })
   .catch(e => { console.error(e); if (e instanceof TypeError) setTimeout(() => location.reload(), 10000); });
 
 // ── Used by mate.js ───────────────────────────────────────

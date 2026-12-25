@@ -693,7 +693,7 @@ function looks() {
   const say = (text, bad) => { said.textContent = text; said.className = bad ? 'wrong' : 'help'; };
   async function take(file) {
     if (giving) return;
-    const { give, isAvatar } = await import('./give.js?v=26');
+    const { give, isAvatar } = await import('./give.js?v=27');
     if (!isAvatar(file)) return say("That isn't a .vrm file. Avatars for her end in .vrm.", true);
     if (ws?.readyState !== 1) return say("Angel isn't open, so I can't give it to her.", true);
     say('Bringing it to her...');

@@ -256,7 +256,7 @@ def line(kind: str) -> str:
 
 def part_of_day(hour=None) -> str:
     hour = datetime.datetime.now().hour if hour is None else hour
-    return "morning" if 5 <= hour < 12 else "day" if hour < 17 else "evening" if 17 <= hour < 22 else "night"
+    return "morning" if 5 <= hour < 12 else "day" if 12 <= hour < 17 else "evening" if 17 <= hour < 22 else "night"
 
 
 class Mood:

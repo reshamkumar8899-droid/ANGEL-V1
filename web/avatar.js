@@ -5,8 +5,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
-import { GESTURES, HOLDS, REST, Soft, TALK, clamp, drift, fitLegs, lifted, smooth, standing } from './moves.js?v=26';
-import { Blink, FEELINGS, Lips, babble, feeling } from './face.js?v=26';
+import { GESTURES, HOLDS, REST, Soft, TALK, clamp, drift, fitLegs, lifted, smooth, standing } from './moves.js?v=27';
+import { Blink, FEELINGS, Lips, babble, feeling } from './face.js?v=27';
 
 // On the desktop, mate.js decides where she is and what her body does.
 export const MATE = location.search.includes('overlay');

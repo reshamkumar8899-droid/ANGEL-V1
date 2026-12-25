@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 
+import keeping
 import languages
 import settings
 import soul
@@ -487,6 +488,8 @@ def remember(engine, msg, tell):
     name = settings._name(str(msg.get("name") or "")).lower()[:40] or None
     if kind == "reminder":
         return _remind(engine, msg, text)
+    if kind == "item" and name:                 # "groceries" is her shopping list
+        name = keeping.canon(name) or name
     if kind not in ("fact", "item", "routine") or not text or kind != "fact" and not name and "id" not in msg:
         return
     if "id" in msg:
@@ -520,7 +523,8 @@ def forget(engine, msg, tell):
     if kind == "reminder":
         engine._reminders.cancel([t for t in engine._reminders.pending() if msg.get("all") is True or t.rid == msg.get("id")], m)
     elif msg.get("all") is True and kind in ("fact", "item", "routine"):
-        m.drop(*(row[0] for row in m.kept(kind, msg.get("name") if kind == "item" and isinstance(msg.get("name"), str) else None)))
+        name = msg["name"] if kind == "item" and isinstance(msg.get("name"), str) else None
+        m.drop(*(row[0] for row in m.kept(kind, name)), *(row[0] for row in m.kept("list", name) if kind == "item"))
     elif "id" in msg:
         m.drop(_whole(msg["id"]))
 

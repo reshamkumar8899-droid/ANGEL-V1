@@ -64,6 +64,40 @@
       ]
     },
     {
+      "title": "Remembering things for you",
+      "things": [
+        { "say": ["remember that my locker is number 12", "I'm allergic to nuts, remember that"], "does": "Keeps what you tell her about you, and uses it when it helps. A new number replaces the old one." },
+        { "say": ["what do you know about me?", "forget what I said about my locker"], "does": "Tells you everything she keeps, and forgets what you want. Passwords and card numbers she never keeps." },
+        { "say": ["add milk and eggs to my shopping list", "what's on my shopping list?", "I bought the milk"], "does": "As many lists as you like. They show up on her board: click a line to tick it." },
+        { "say": ["take a note: the code for the gate is green", "read my notes", "find my note about the gate"], "does": "Writes it down with the date." }
+      ]
+    },
+    {
+      "title": "Routines",
+      "things": [
+        { "say": ["when I say study time, open YouTube, play lofi and start a focus of 25 minutes"], "does": "Several orders under one name. Then you only say “study time”." },
+        { "say": ["which routines do I have?", "what does study time do?", "delete the routine study time"], "does": "Looks after them. You can also change them on the page Memory." },
+        { "say": ["every weekday at 8, run my good morning routine"], "does": "Starts it by herself. When you are away or in a game, she asks you afterwards." }
+      ]
+    },
+    {
+      "title": "Your day and your time",
+      "things": [
+        { "say": ["what's my day like?", "good morning briefing"], "does": "Today's reminders and what is still to do, in a few sentences." },
+        { "say": ["set a pasta timer for 10 minutes", "how long is left on my timer?", "add five minutes to the timer"], "does": "Timers with names. The time runs in a small clock under her." },
+        { "say": ["focus for 25 minutes", "start a pomodoro with 4 rounds", "stop the focus"], "does": "She is quiet while you work, and tells you when to take a break." },
+        { "say": ["start a stopwatch", "how long now?"], "does": "Say “stop” when you are done." }
+      ]
+    },
+    {
+      "title": "Little helpers",
+      "things": [
+        { "say": ["flip a coin", "roll 2d6", "choose between pizza and pasta"], "does": "Decides for you." },
+        { "say": ["make me a safe password"], "does": "Puts a new one on your clipboard and shows it for a moment. She keeps it nowhere." },
+        { "say": ["how many days until 14 February?", "tell me the date in 3 weeks", "count down from five"], "does": "Counts for you." }
+      ]
+    },
+    {
       "title": "Reminders",
       "things": [
         { "say": ["remind me to drink water in 10 minutes", "remind me tomorrow at 5 pm to call mom"], "does": "Reminds you out loud, also when you restarted the computer in between." },
@@ -107,6 +141,8 @@
     { "ask": "Hold to talk doesn't work in my game", "answer": "While a game is in front, these keys belong to the game. Say her name instead.", "page": "hearing", "on": ["windows"] }
   ],
   "privacy": [
+    { "what": "One of your lists, now and then", "where": "To her brain, when you talk about a list in another language, or when she can't find a thing on it by herself. The free brain is on this computer. Notes and routines stay in her folder.", "leaves": true },
+    { "what": "Passwords she makes for you", "where": "On your clipboard, nowhere else. She never keeps passwords, PINs or card numbers.", "leaves": false },
     { "what": "Web searches and websites", "where": "DuckDuckGo or the website, as if you opened it yourself. Only when you ask for it, or when a question needs something new.", "leaves": true },
     { "what": "Getting her ears and new versions", "where": "Hugging Face and GitHub. Nothing about you is sent along.", "leaves": true }
   ]
