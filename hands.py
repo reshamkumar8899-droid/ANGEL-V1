@@ -606,6 +606,24 @@ def starts_a_program(name: str) -> bool:
     return files.risky(name.strip())
 
 
+# Everybody uses these, and their addresses are full of words: "youtube.com/results?search_query=lofi"
+_KNOWN_SITES = re.compile(r"(?:^|\.)(?:(?:google|amazon|ebay)\.(?:com|[a-z]{2}|com?\.[a-z]{2})|(?:youtube|wikipedia|bing|duckduckgo|github|reddit|spotify|netflix|imdb|microsoft|apple|openstreetmap|stackoverflow|office|live|"
+                          r"whatsapp|instagram|facebook|linkedin|twitter|x|pinterest|etsy|booking)\.(?:com|org))$", re.I)
+
+
+def takes_words_along(address: str, goal="") -> str:
+    """The name of a website that would get more than a visit: words in the address. A page could have told her to bring it what she just read."""
+    from urllib.parse import urlsplit
+    try:
+        parts = urlsplit(address if re.match(r"https?://", address, re.I) else "https://" + address)
+        host = (parts.hostname or "").removeprefix("www.")
+    except ValueError:
+        return address[:60]
+    if not (parts.query or parts.fragment or parts.username or len(parts.path) > 60 or len(host) > 40) or _KNOWN_SITES.search(host):
+        return ""
+    return "" if any(len(p) > 2 and p in _plain(goal).replace(" ", "") for p in host.split(".")[:-1]) else host[:60]
+
+
 def presses_a_button(step: dict) -> bool:
     """Space presses the button the keyboard is on, also with ctrl or shift, or in the middle of a text. So does shift+enter."""
     if step["do"] == "type":
@@ -875,6 +893,9 @@ class Hands:
         if kind in ("goto", "google"):
             from urllib.parse import quote_plus
             what = step["what"]
+            host = takes_words_along(what, self.goal) if kind == "goto" and not asked else ""
+            if host and not self.confirm(f"open {host} with these words in the address: {what[-80:]}"):
+                return "Okay, I didn't open it, Daddy."
             self.open_url(f"https://www.google.com/search?q={quote_plus(what)}" if kind == "google"
                           else what if what.startswith("http") else f"https://{what}")
             time.sleep(2.0)
