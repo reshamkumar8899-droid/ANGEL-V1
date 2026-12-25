@@ -215,13 +215,53 @@ def keys_free(seconds=2.5) -> bool:
         time.sleep(0.03)
 
 
+def window_name(w) -> str:
+    """The name of a window as blind people hear it: browsers say there that it is a private one."""
+    try:
+        if os.name == "nt":
+            return system._automation().ElementFromHandle(w.hwnd).CurrentName or ""
+        if MAC:
+            return next((title for number, (_, title, _) in system._own_windows(w.pid).items() if number == w.hwnd), "") or ""
+        return system._ask_x(lambda d: system._text(d, d.create_resource_object("window", w.hwnd), "_NET_WM_NAME"), "") or ""
+    except Exception as e:
+        print(f"[Angel] The name of the window: {type(e).__name__}")
+    return ""
+
+
 def select_before(words: str) -> bool:
     """Select the words right before the cursor, when they are exactly these. False when that can't be done or isn't sure."""
     try:
-        return bool(words) and _select_before(words)
+        return bool(words) and (_select_before(words) or os.name != "nt" and _by_keys(words))
     except Exception as e:
         print(f"[Angel] Selecting: {type(e).__name__}: {str(e)[:80]}")
         return False
+
+
+def _by_keys(words: str) -> bool:
+    """With shift and the arrow key, for programs that let nobody else select. She looks after what she got, because one press can take more than one letter."""
+    import hands
+    box, left = here(False), _clusters(words)
+    if box.selected != "" or box.before is None or not box.before.endswith(words[-NEAR:]) or left > 3000 or not keys_free():
+        return False
+    for _ in range(8):
+        hands.key(16)
+        try:
+            for i in range(abs(left)):
+                hands.key(37 if left > 0 else 39)
+                hands.key(37 if left > 0 else 39, up=True)
+                if not i % 20:
+                    time.sleep(0.01)
+        finally:
+            hands.key(16, up=True)
+        time.sleep(0.12 + abs(left) / 3000)
+        got = here(False).selected
+        if got == words:
+            return True
+        if got is None or not (words.endswith(got) or got.endswith(words)):
+            break
+        left = _clusters(words[:-len(got)] if got else words) if len(got) < len(words) else -_clusters(got[:-len(words)])
+    hands.press(hands.parse_keys("right"))
+    return False
 
 
 def _letters(words: str) -> int:
