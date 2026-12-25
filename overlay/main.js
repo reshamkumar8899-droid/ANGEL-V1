@@ -189,7 +189,7 @@ function toFront(w) {
   tell({ type: 'to_front', id: w.getNativeWindowHandle().readInt32LE(0) });
 }
 function openSettings(page) {
-  page = /^[a-z]{1,20}$/.test(page) ? page : '';
+  page = /^[a-z]{1,20}$/.test(page ?? '') ? page : '';        // undefined would pass as the word "undefined"
   const url = `${HOME}/settings.html${page && `?page=${page}`}`;
   if (book) {
     if (page && new URL(book.webContents.getURL() || url).searchParams.get('page') !== page) book.loadURL(url);

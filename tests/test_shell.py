@@ -297,7 +297,7 @@ class BrowserWindow extends EventEmitter {
   loadURL(url) { this.url = url; out.push(this.name + ' shows ' + url.replace('http://127.0.0.1:7771', '')); } loadFile() {}
   destroy() { windows.splice(windows.indexOf(this), 1); out.push(this.name + ' is gone'); this.emit('closed'); if (!windows.length) app.emit('window-all-closed'); }
   isFocused() { return this.focused; } blur() { this.focused = false; out.push('blur'); } setContentProtection(on) { this.secret = on; }
-  isMinimized() {} isMaximized() {} getNormalBounds() { return {}; } setIgnoreMouseEvents() {} setMenu() {} moveTop() {} show() {} focus() { this.focused = true; } getNativeWindowHandle() { return Buffer.from([7, 1, 0, 0]); } showInactive() {} setBounds(b) { this.at = b; } setAlwaysOnTop() {} isVisible() { return true; } isDestroyed() { return false; }
+  isMinimized() {} isMaximized() {} getBounds() { return area; } getNormalBounds() { return {}; } setIgnoreMouseEvents() {} setMenu() {} moveTop() {} show() {} focus() { this.focused = true; } getNativeWindowHandle() { return Buffer.from([7, 1, 0, 0]); } showInactive() {} setBounds(b) { this.at = b; } setAlwaysOnTop() {} isVisible() { return true; } isDestroyed() { return false; }
 }
 class Tray extends EventEmitter { constructor() { super(); tray = this; } isDestroyed() { return false; } setContextMenu(m) { labels = m; } setToolTip(t) { this.tip = t; } }
 const area = { x: 0, y: 0, width: 1920, height: 1040 }, links = [];
@@ -322,6 +322,7 @@ const card = windows[0]; card.webContents.emit('did-finish-load'); ipc.emit('not
 hears({ type: 'reminder', content: 'Tea!' }); r.reminder = seen();
 hears({ type: 'confirm', text: 'Should I?' }); r.asked = [seen(), said()];
 hears({ type: 'hide' }); hears({ type: 'come_back' }); r.quick = seen(); run(); r.stays = [seen(), windows.map(w => w.name)];
+row('Settings').click(); hears({ type: 'open_settings' }); r.plain = seen(); windows.find(w => w.name === 'settings').destroy(); seen();
 said(); hears({ type: 'open_settings', page: 'voice' }); windows.find(w => w.name === 'settings').emit('ready-to-show'); r.front = said(); hears({ type: 'open_settings', page: 'voice' }); hears({ type: 'open_settings', page: '../../x' }); hears({ type: 'open_settings', page: 'help' }); r.settings = seen();
 const book = windows.find(w => w.name === 'settings');
 const away = (w, url) => { let stopped = false; w.webContents.emit('will-navigate', { preventDefault() { stopped = true; } }, url); return stopped; };
@@ -372,6 +373,7 @@ def test_hidden_she_shows_notices_and_comes_back_to_ask(program):
 
 
 def test_her_settings_window(program):
+    assert program["plain"] == "new settings, settings shows /settings.html"           # from her menu, without the name of a page
     assert program["settings"] == "new settings, settings shows /settings.html?page=voice, settings shows /settings.html?page=help"
     assert program["front"] == [{"type": "to_front", "id": 263}]
     assert program["safe"] == [True, False, True, "deny", "deny", ["https://example.com/"], True]
