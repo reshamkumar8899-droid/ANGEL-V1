@@ -31,6 +31,8 @@ ROWS = [
         apply=lambda engine, value: engine.listen(value == "on")),
     Row("SIZE", "looks", "choice", "Her size", "", "Medium", (("Small", "Small"), ("Medium", "Medium"), ("Large", "Large")), apply=lambda engine, value: None),
 ]
+ROWS.append(Row("UPDATES", "computer", "switch", "Looks for new versions once a day", "She only asks GitHub for the newest version number. Nothing about you or your computer is sent. She never changes without your yes.", "on",
+                apply=lambda engine, value: None))
 if os.name == "nt" or sys.platform == "darwin":                          # Linux has nothing for it
     ROWS.append(Row("PRIVATE_WINDOW", "privacy", "switch", "Hide her from screen sharing and recordings",
                     "In a call or a recording nobody sees her or her words. Your own screenshots don't show her either.", "off", apply=lambda engine, value: None))

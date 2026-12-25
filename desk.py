@@ -3,7 +3,6 @@ On Windows angel.py and hands.py do this themselves, and nothing here is used.""
 import collections
 import configparser
 import glob
-import hashlib
 import os
 import platform
 import re
@@ -467,12 +466,13 @@ class NoHands:
 
 # ── Her desktop window ────────────────────────────────────
 def electron() -> str:
-    return os.path.join(OVERLAY, "node_modules", "electron", "dist", *(("Electron.app", "Contents", "MacOS", "Electron") if MAC else ("electron",)))
+    return os.path.join(OVERLAY, "node_modules", "electron", "dist", *(("Electron.app", "Contents", "MacOS", "Electron") if MAC else ("electron.exe",) if os.name == "nt" else ("electron",)))
 
 
 def get_electron(say=print):
-    """Download the program that shows her on the desktop, checked against the list its makers publish."""
+    """Download the program that shows her on the desktop, checked against the list its makers publish. The same on every system."""
     import json
+    from update import fetch
     with open(os.path.join(OVERLAY, "package-lock.json"), encoding="utf-8") as f:
         version = json.load(f)["packages"]["node_modules/electron"]["version"]
     dist = os.path.join(OVERLAY, "node_modules", "electron", "dist")
@@ -483,21 +483,15 @@ def get_electron(say=print):
     except OSError:
         pass
     chip = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
-    name, place = f"electron-v{version}-{'darwin' if MAC else 'linux'}-{chip}.zip", f"https://github.com/electron/electron/releases/download/v{version}/"
-    say("Putting Angel on your desktop. This happens only once.")
+    name, place = f"electron-v{version}-{'darwin' if MAC else 'win32' if os.name == 'nt' else 'linux'}-{chip}.zip", f"https://github.com/electron/electron/releases/download/v{version}/"
+    say("Step 2 of 2: her place on your desktop (about 130 MB)...")
     with urllib.request.urlopen(place + "SHASUMS256.txt", timeout=60) as r:
         want = next(line.split()[0] for line in r.read().decode().splitlines() if line.endswith("*" + name))
     new, file = dist + ".new", dist + ".zip"
     shutil.rmtree(new, ignore_errors=True)
     os.makedirs(new)
     try:
-        have = hashlib.sha256()
-        with urllib.request.urlopen(place + name, timeout=60) as r, open(file, "wb") as f:
-            while block := r.read(1 << 20):
-                have.update(block)
-                f.write(block)
-        if have.hexdigest() != want:
-            raise OSError("the download is damaged")
+        fetch(place + name, file, want)         # goes on where a broken download stopped, also the next time
         with zipfile.ZipFile(file) as z:        # links and "may be run" marks too, which extractall forgets
             for item in z.infolist():
                 path, mode = z.extract(item, new), item.external_attr >> 16
@@ -547,6 +541,10 @@ def overlay() -> tuple:
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["electron"]:
-        get_electron()
+        try:
+            get_electron()
+        except Exception as e:
+            print(f"Download: {type(e).__name__}: {str(e)[:200]}")
+            sys.exit(not os.path.exists(electron()))        # an older one still works
     elif sys.argv[1:] == ["boxed"]:
         sys.exit(not boxed())

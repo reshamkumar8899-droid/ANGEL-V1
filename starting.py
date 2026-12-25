@@ -1,5 +1,5 @@
 """How she starts: one Angel at a time, her log, a message when something is wrong, her shortcuts, and starting together with the computer.
-Only what Python itself brings is used here, because this also runs before anything else is there. "python starting.py settle" is for the installers."""
+Only what Python itself brings is used here (and comtypes for shortcuts), because this also runs before anything else is there. "python starting.py settle" is for the installers."""
 import hashlib
 import json
 import os
@@ -20,6 +20,7 @@ PORT = 7773                                     # "she is here": a second start 
 BUSY = 3                                        # how angel.py ends when another program has her place
 KEY = hashlib.sha256(os.path.normcase(os.path.realpath(HERE)).encode("utf-8", "replace")).hexdigest()[:12]      # this Angel, not one in another folder
 APP_ID = "io.github.angel-desktop"
+WINDOWS_ID = "ANGEL.Desktop"                    # her windows say the same (overlay/main.js), so the taskbar knows whose they are
 PYTHON = os.path.join(HERE, ".venv", *(("Scripts", "python.exe") if NT else ("bin", "python")))
 QUIET = {"creationflags": 0x08000000} if NT else {}         # no black window
 
@@ -316,6 +317,28 @@ def _shell_link():
     return link, link.QueryInterface(IPersistFile)
 
 
+def _name_link(link):
+    """Write WINDOWS_ID into the shortcut"""
+    import ctypes
+    from ctypes import wintypes
+    from comtypes import COMMETHOD, GUID, HRESULT, IUnknown
+
+    class Key(ctypes.Structure):
+        _fields_ = [("group", GUID), ("number", wintypes.DWORD)]
+
+    class Value(ctypes.Structure):              # a PROPVARIANT with a text in it
+        _fields_ = [("kind", ctypes.c_ushort), ("empty", ctypes.c_ushort * 3), ("text", ctypes.c_wchar_p), ("more", ctypes.c_void_p)]
+
+    class Store(IUnknown):
+        _iid_ = GUID("{886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99}")
+        _methods_ = [COMMETHOD([], HRESULT, "GetCount", (["in"], ctypes.POINTER(wintypes.DWORD))), COMMETHOD([], HRESULT, "GetAt", (["in"], wintypes.DWORD), (["in"], ctypes.POINTER(Key))),
+                     COMMETHOD([], HRESULT, "GetValue", (["in"], ctypes.POINTER(Key)), (["in"], ctypes.POINTER(Value))), COMMETHOD([], HRESULT, "SetValue", (["in"], ctypes.POINTER(Key)), (["in"], ctypes.POINTER(Value))),
+                     COMMETHOD([], HRESULT, "Commit")]
+    store = link.QueryInterface(Store)
+    store.SetValue(ctypes.byref(Key(GUID("{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}"), 5)), ctypes.byref(Value(31, (0, 0, 0), WINDOWS_ID, None)))
+    store.Commit()
+
+
 def make_link(path: str, more=""):
     """A shortcut that opens her without a console"""
     link, file = _shell_link()
@@ -325,6 +348,7 @@ def make_link(path: str, more=""):
     link.SetDescription("Angel, your desktop companion")
     if picture("ico"):
         link.SetIconLocation(picture("ico"), 0)
+    _name_link(link)
     file.Save(path, True)
 
 
@@ -390,7 +414,7 @@ def _quoted(path: str) -> str:
 
 def desktop_entry(more="", actions=True) -> str:
     start = f"sh {_quoted(os.path.join(HERE, 'ANGEL.sh'))}"
-    lines = ["[Desktop Entry]", "Type=Application", "Name=Angel", "Comment=Your desktop companion", f"Exec={start}{more}", f"Icon={picture('png') or 'face-smile'}", "Terminal=false", "StartupNotify=false",
+    lines = ["[Desktop Entry]", "Type=Application", "Name=Angel", "Comment=Your desktop companion", f"Exec={start}{more}", f"Icon={picture('png') or 'face-smile'}", "Terminal=false", "StartupNotify=false", "StartupWMClass=angel-overlay",
              "Categories=Utility;", "Keywords=assistant;companion;reminder;"]
     if actions:
         lines += ["Actions=settings;restart;close;"]
