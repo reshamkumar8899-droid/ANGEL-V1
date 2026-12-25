@@ -268,3 +268,9 @@ def test_stop_while_a_focus_or_a_timer_runs(her):
     assert "stop the focus" in her("focus for 25 minutes", "stop")
     assert "we stop here" in her("stop the timer") and her.engine._clocks.focus is None         # the clock she shows is the timer for the user
     assert "stop the timer" in her("set a timer for 5 minutes", "how are you?", "stop") and her.reminders() == [angel.NO_LABEL]
+
+
+@pytest.mark.parametrize("sentence", ["don't add milk to my shopping list", "never add milk to my shopping list", "do not put milk to my shopping list"])
+def test_what_should_not_be_on_the_list(her, sentence):
+    her(sentence)
+    assert her.list() == []
