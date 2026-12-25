@@ -188,6 +188,15 @@ def test_a_folder_with_a_space_on_linux(monkeypatch):
     assert not desk.boxed()
 
 
+def test_her_name_on_the_mac(tmp_path):
+    import plistlib
+    info = tmp_path / "Info.plist"
+    info.write_bytes(plistlib.dumps({"CFBundleName": "Electron", "CFBundleExecutable": "Electron"}))
+    desk._name_her(str(info))
+    assert plistlib.loads(info.read_bytes()) == {"CFBundleName": "Angel", "CFBundleDisplayName": "Angel", "CFBundleExecutable": "Electron"}
+    desk._name_her(str(tmp_path / "nothing"))
+
+
 def test_prints_without_any_console(monkeypatch, tmp_path):
     out = starting.Prints(None)                 # pythonw.exe has none
     print("[Angel] पानी", end="", file=out)

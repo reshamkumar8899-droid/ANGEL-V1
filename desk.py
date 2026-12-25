@@ -469,6 +469,18 @@ def electron() -> str:
     return os.path.join(OVERLAY, "node_modules", "electron", "dist", *(("Electron.app", "Contents", "MacOS", "Electron") if MAC else ("electron.exe",) if os.name == "nt" else ("electron",)))
 
 
+def _name_her(info: str):
+    """The Mac lists her window under this name, instead of "Electron"."""
+    import plistlib
+    try:
+        with open(info, "rb") as f:
+            told = plistlib.load(f)
+        with open(info, "wb") as f:
+            plistlib.dump({**told, "CFBundleName": "Angel", "CFBundleDisplayName": "Angel"}, f)
+    except (OSError, ValueError):               # not a Mac
+        pass
+
+
 def get_electron(say=print):
     """Download the program that shows her on the desktop, checked against the list its makers publish. The same on every system."""
     import json
@@ -502,6 +514,7 @@ def get_electron(say=print):
                     os.symlink(to, path)
                 elif mode and not item.is_dir():
                     os.chmod(path, mode & 0o755)
+        _name_her(os.path.join(new, "Electron.app", "Contents", "Info.plist"))
         box = os.path.join(dist, "chrome-sandbox")
         if os.name != "nt" and os.path.exists(box) and os.stat(box).st_uid == 0 and os.stat(box).st_mode & stat.S_ISUID:
             os.replace(box, os.path.join(new, "chrome-sandbox"))        # Linux allowed this one already: no password for an update
