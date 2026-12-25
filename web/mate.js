@@ -464,7 +464,7 @@ function onHer(px, py) {
   if (near(top, y + H * 0.1, H * 0.13)) return 'body';
   return mode === 'sit' ? near(y, y + H * 0.33, H * 0.12) && 'body' : near(y, y + hipH(), H * 0.1) && 'body';
 }
-const ui = '.composer.open, .mate-board.open.code, .mate-board.open.list:not(.corner), .mate-bubble.open, .mate-menu.open, .chat-overlay.open';
+const ui = '.composer.open, .mate-board.open.code, .mate-board.open.found, .mate-board.open.list:not(.corner), .mate-bubble.open, .mate-menu.open, .chat-overlay.open';
 const overUi = (px, py) => document.elementFromPoint(px, py)?.closest(ui);
 let part = false, heardUntil = 0, tick = 0;
 /** Linux with Wayland: the places where her window exists. Around her there is room for her hair and the signs next to her head. */
@@ -566,6 +566,10 @@ $('boardBody').addEventListener('click', e => {        // a line of a list
   row.setAttribute('aria-checked', done);
   send({ type: 'tick_item', id: +row.dataset.id, done, list: boardList() });
   if (e.detail) { row.blur(); api.blur(); }             // with the mouse: the keyboard goes back
+});
+$('boardBody').addEventListener('click', e => {        // a file to choose
+  const row = e.target.closest('.board-found');
+  if (row) { send({ type: 'message', content: `open number ${row.dataset.number}` }); api.blur(); }
 });
 $('bubbleX').onclick = () => { bubble.classList.remove('open'); api.blur(); };    // give the keyboard back
 // Clicking anywhere else closes the empty box too

@@ -33,6 +33,7 @@ load_dotenv(ENV_PATH)
 if os.name != "nt":
     import desk      # what Windows does there, on a Mac and on Linux
 import controls
+import hindi
 import herself
 import languages
 import looks
@@ -2100,9 +2101,13 @@ class AngelEngine:
             self.answer(yes_or_no(message))
             return
         self._last_seen = time.time()
+        if is_stop(message) and controls.stopped(self):         # the shutdown she just warned of
+            if self._answer == "waiting":
+                self.stop_hands()
+            return
         if is_stop(message) and (self._working or self._busy.locked() or self._speaking.is_set()):
             self._cancelled, self._stopped = True, self._newest
-            if self._working:
+            if self._working or self._answer == "waiting":
                 self.stop_hands()
             else:
                 threading.Thread(target=self.hush, daemon=True).start()
@@ -2230,7 +2235,8 @@ class AngelEngine:
 
     def _confirm(self, action: str) -> bool:
         """Ask before anything that sends, deletes, pays or can't be undone."""
-        question = self._question = self._local(f"Should I {action}, Daddy?")
+        newest, question = self._newest, self._local(f"Should I {action}, Daddy?")
+        self._question = question
         self.hands().check()
         self._answered.clear()                  # first: a very quick "yes" must not be wiped out
         self._asked_at = time.time()
@@ -2241,7 +2247,7 @@ class AngelEngine:
         self._say_aside(question)
         until = time.time() + 45
         try:
-            while not self._answered.wait(0.1) and time.time() < until:
+            while not self._answered.wait(0.1) and time.time() < until and (self._working or newest == self._newest):      # another order instead of an answer: a no
                 self.hands().check()            # Esc
             yes = self._answer == "yes"
         finally:
@@ -2851,8 +2857,14 @@ class AngelEngine:
     def _in_english(self, message: str):
         """Her commands are English. For other languages the brain turns a request into English,
         or answers right away when it is only talk: then this returns None."""
-        if (languages.english(message) and not languages.HINGLISH.search(message)) or not self._client or (
-                not languages.HINGLISH.search(message) and (parse_pc_command(message) or steps_in(message) or herself.meant(message)) or skills.knows(message)):
+        order, tongue = hindi.order(message)                    # "awaaz kam karo": known at once, also without the brain
+        if order:
+            self._tongue = tongue or (self._tongue if self._tongue in ("Hindi", "Urdu") else "Hindi")
+            if self._luna_ready():
+                threading.Thread(target=self._learn_lines, args=(self._tongue,), daemon=True).start()
+            return order
+        if (languages.english(message) and not languages.HINGLISH.search(message)) or not self._client or controls.mine(message) or skills.knows(message) or (
+                not languages.HINGLISH.search(message) and (parse_pc_command(message) or steps_in(message) or herself.meant(message))):
             self._tongue = ""
             return message
         if not self._luna_ready():
@@ -2957,7 +2969,9 @@ class AngelEngine:
         if wish is not None:
             self._reply_local(message, self._listen_in(wish))
             return
-        answer = skills.before(self, message)
+        answer = controls.follow_up(self, message)          # "Lahore", after she asked for the city
+        if answer is None:
+            answer = skills.before(self, message)
         if answer is not None:
             self._reply_local(message, answer)
             return
