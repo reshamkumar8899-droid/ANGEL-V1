@@ -64,3 +64,45 @@ def test_one_setting_stays_one_line(tmp_path, monkeypatch, sign):
     settings.save("CALL_ME", "Sara")
     kept = dotenv_values(str(tmp_path / ".env"), interpolate=False)
     assert kept == {"OPENAI_MODEL": f"tiny{sign}OPENAI_BASE_URL=http://example.com", "CALL_ME": "Sara"}
+
+
+@pytest.fixture
+def pages():
+    """Her web server, on a free port. pages(path, host) gives (status, type, text)."""
+    import http.client
+    import threading
+    server = angel.WebServer(("127.0.0.1", 0), angel.SilentHandler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+
+    def get(path, host=f"127.0.0.1:{port}"):
+        line = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        line.putrequest("GET", path, skip_host=True)
+        if host:
+            line.putheader("Host", host)
+        line.endheaders()
+        answer = line.getresponse()
+        text = answer.read().decode("utf-8", "replace")
+        line.close()
+        return answer.status, answer.getheader("Content-Type", ""), text
+    get.port = port
+    yield get
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_website_cannot_pose_as_her_page(pages):
+    """A website can point its own name at this computer (DNS rebinding), and would then read her pages and the avatars of the user."""
+    assert pages("/app.js")[0] == pages("/", f"localhost:{pages.port}")[0] == 200
+    for host in (f"evil.example:{pages.port}", "evil.example", f"127.0.0.1.evil.example:{pages.port}", "127.0.0.1:1", ""):
+        status, _, text = pages("/app.js", host)
+        assert status == 403 and "function" not in text, host
+
+
+def test_her_web_server_gives_only_the_files_of_her_pages(pages):
+    for path in ("/vendor/", "/avatars/", "/img/"):
+        assert "Directory listing" not in pages(path)[2], path
+    for path in ("/../settings.py", "/..%2fsettings.py", "/..%5csettings.py", "/%2e%2e/%2e%2e/angel.py", "/avatars/..%2f..%2fsettings.py", "/avatars/..%5c..%5csettings.py", "//settings.py", "/C:/Windows/win.ini",
+                 "/avatars/%00", "/%00", "/vendor/..%5c..%5csettings.py", "/avatars/C:%5cWindows%5cwin.ini"):
+        status, _, text = pages(path)
+        assert status in (400, 404) or status == 301 and not text, path          # 301: back to her own page

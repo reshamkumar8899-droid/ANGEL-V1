@@ -3544,6 +3544,16 @@ class SilentHandler(http.server.SimpleHTTPRequestHandler):
             return looks.served(urllib.parse.unquote(path.split("?")[0][9:])) or os.path.join(WEB_DIR, "no such file")
         return super().translate_path(path)
 
+    def send_head(self):
+        # A website can let its own name point at this computer. Its page would then be "at home" here and could read the avatars of the user
+        port = self.server.server_address[1]
+        if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+            return self.send_error(403)
+        return self.send_error(404) if "%00" in self.path else super().send_head()
+
+    def list_directory(self, path):
+        return self.send_error(404)
+
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
