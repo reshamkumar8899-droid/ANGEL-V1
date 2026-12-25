@@ -2759,11 +2759,10 @@ class AngelEngine:
                 break
             time.sleep(0.1)
         time.sleep(1.5)
-        if self._last_spoke or self._speaking.is_set():     # already talking
-            return
-        line = soul.line("hello_" + soul.part_of_day())
-        self._emit("message", {"role": "assistant", "content": line})
-        self._speak(line)
+        if not (self._last_spoke or self._speaking.is_set()):       # not when she is already talking: "I can't find a microphone"
+            line = soul.line("hello_" + soul.part_of_day())
+            self._emit("message", {"role": "assistant", "content": line})
+            self._speak(line)
         settings.show_welcome(self)             # only the first time she is on this computer
 
     def watch_windows(self, client):

@@ -513,3 +513,12 @@ def test_the_page_in_a_browser():
     if r.returncode == 77:
         pytest.skip("no browser for Playwright here")
     assert r.returncode == 0, r.stderr[-1500:]
+
+
+def test_the_welcome_also_comes_when_she_had_to_say_something_else_first(her, monkeypatch):
+    """A new computer without a microphone: "I can't find a microphone" came first, and then nobody ever saw the welcome."""
+    monkeypatch.setattr(angel.time, "sleep", lambda s: None)
+    monkeypatch.setenv("WELCOMED", "")
+    her._tts_ok, her._last_spoke = True, 5.0
+    her.greet()
+    assert ("open_settings", {"page": "welcome"}) in her.sent and not her.said
