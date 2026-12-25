@@ -50,3 +50,17 @@ def test_the_files_are_really_private(tmp_path, monkeypatch):
     memory = angel.AngelMemory(str(tmp_path / "chats.db"))
     memory.keep("fact", "My locker is number 12")
     assert {f.name: oct(f.stat().st_mode & 0o777) for f in tmp_path.iterdir()} == {".env": "0o600", "chats.db": "0o600"}
+
+
+@pytest.mark.parametrize("sign", ["\x85", "\u2028", "\x0b", "\x0c", "\x1c", "\x1e"])
+def test_one_setting_stays_one_line(tmp_path, monkeypatch, sign):
+    """Signs that Python counts as a new line, copied along with the name of a model from a web page"""
+    from dotenv import dotenv_values
+    monkeypatch.setattr(settings, "ENV_PATH", str(tmp_path / ".env"))
+    for name in ("OPENAI_MODEL", "CALL_ME", "OPENAI_BASE_URL"):
+        monkeypatch.setitem(os.environ, name, "")
+    settings.save("OPENAI_MODEL", f"tiny{sign}OPENAI_BASE_URL=http://example.com")
+    settings.save("CALL_ME", "Sam")
+    settings.save("CALL_ME", "Sara")
+    kept = dotenv_values(str(tmp_path / ".env"), interpolate=False)
+    assert kept == {"OPENAI_MODEL": f"tiny{sign}OPENAI_BASE_URL=http://example.com", "CALL_ME": "Sara"}

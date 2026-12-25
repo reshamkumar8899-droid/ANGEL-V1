@@ -236,7 +236,7 @@ def save(name: str, text: str):
         except OSError:
             old = ""
         end = "\r\n" if "\r\n" in old else "\n"
-        lines = [line for line in old.splitlines() if not re.match(rf"\s*(?:export\s+)?{name}\s*=", line)]
+        lines = [line for line in re.split(r"\r\n|\r|\n", old) if not re.match(rf"\s*(?:export\s+)?{name}\s*=", line)]
         while lines and not lines[-1].strip():
             lines.pop()
         # "Sam #1" or a key with a $ in it must come back the same
