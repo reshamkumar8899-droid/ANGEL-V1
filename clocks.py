@@ -151,6 +151,7 @@ def _set(angel, seconds: float, label: str) -> str:
     if not 1 <= seconds <= 366 * 86400:
         return "[gesture:think] That's too long for a timer, Daddy."
     angel._reminders.schedule(round(seconds), label, angel._emit, angel._speak_surely, angel._memory)
+    angel.can_undo(angel._reminders.last_one(angel._memory))
     return f"[gesture:nod] Okay, {spell(seconds)}" + (" from now." if label == home_label() else f": {label}.")
 
 

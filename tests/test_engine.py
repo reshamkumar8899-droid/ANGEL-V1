@@ -168,3 +168,35 @@ def test_which_reminder(her, answer, left):
     assert "Which one" in her("cancel my reminder")
     her(answer)
     assert her.reminders() == left
+
+
+@pytest.mark.parametrize("words", ["cancel that", "undo", "never mind", "no, cancel it", "Cancel."])
+def test_what_she_just_did_can_be_taken_back(her, words):
+    assert "cancelled" in her("remind me in 1 hour to drink water", words) and not her.reminders()
+    assert "forgot" in her("remember that my locker is number 12", words) and not her.engine._memory.kept("fact")
+    assert "off your shopping list" in her("add bread to my shopping list", words) and her.list() == []
+    assert not her.did
+
+
+def test_a_planned_shutdown_can_be_taken_back_at_once(her, monkeypatch):
+    monkeypatch.setattr(her.engine, "_confirm", lambda *a, **k: True)
+    assert "I'll shut the computer down" in her("shut down the computer in 30 minutes")
+    assert "cancelled" in her("cancel that") and her.engine._controls.plan is None
+
+
+def test_undo_later_is_the_undo_of_the_program_in_front(her):
+    her("remind me in 1 hour to drink water", "how are you?", "undo")
+    assert her.reminders() == ["drink water"] and her.did == [("hands", [{"do": "press", "keys": "ctrl+z"}])]
+
+
+def test_cancel_that_counts_while_she_still_says_what_she_did(her, monkeypatch):
+    her("remind me in 1 hour to drink water")
+    sent = []
+    monkeypatch.setattr(her.engine, "_send_thread", lambda text, *a, **k: sent.append(text))
+    her.engine._speaking.set()
+    her.engine.send_message("cancel that")
+    until = time.time() + 5
+    while not sent and time.time() < until:
+        time.sleep(0.01)
+    her.engine._speaking.clear()
+    assert sent == ["cancel that"]

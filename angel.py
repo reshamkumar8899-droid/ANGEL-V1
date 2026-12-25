@@ -161,6 +161,8 @@ def yes_or_no(text: str):
     return True if YES_RE.fullmatch(text) or languages.is_one(text, languages.YES) else None
 
 
+# Right after she set a timer, planned a shutdown or kept something: that one, not Ctrl+Z in somebody's text
+UNDO_RE = re.compile(r"(?:(?:angel|no|wait|oh|ok(?:ay)?|please|actually|stop)[ ,.!]+)*(?:cancel|undo|never ?mind|take (?:it|that) back|cancel (?:it|that|this)|undo (?:it|that|this)|(?:don['’]?t|do not) do (?:it|that))(?:[ ,]+(?:please|angel|again))*[ .!]*", re.I)
 # While she works: "after that, open YouTube" is a new job, not a change of this one
 AFTER_RE = re.compile(r"(?:(?:and|ok(?:ay)?|angel)[ ,]+)*(?:after (?:that|this)|when (?:you(?:'re| are) (?:done|finished|ready)|that'?s done|it'?s done)|afterwards?|next(?=,))\b[ ,]*(?:please |then )?(?=\w)", re.I)
 # Enough to begin while the user is still talking: opening an app harms nothing
@@ -855,6 +857,17 @@ class AngelReminders:
         self.cancel(chosen, memory)
         return self._cancelled(chosen)
 
+    def last_one(self, memory):
+        """Cancels the one that was just made"""
+        last = max(self.pending(), key=lambda t: t.made, default=None)
+
+        def off():
+            if last not in self.pending():
+                return None
+            self.cancel([last], memory)
+            return self._cancelled([last])
+        return off
+
     def _cancelled(self, chosen: list) -> str:
         tell = lambda t: f"{'an alarm' if t.label == NO_LABEL else t.label}, {self.when(t.fire_at, t.repeat)}"
         listed = lambda some: "; ".join(tell(t) for t in some[:6]) + (f"; and {len(some) - 6} more" if len(some) > 6 else "")
@@ -1134,6 +1147,7 @@ class AngelEngine:
         self._thinker     = None                # the thread that is busy with a request
         self._saying      = ""                  # so she does not answer her own voice
         self._last_scroll = None
+        self._undo = None               # (takes back what she just kept or planned, when)
         self._no_time = "", 0.0         # (the reminder she asked the time for, when)
         self._last_seen   = time.time()         # when the user last did something with her
         self._chatty      = settings.on("CHATTY")
@@ -1841,7 +1855,7 @@ class AngelEngine:
             return
         if (self._working or self._busy.locked() or self._speaking.is_set()) and is_stop(ask or text):
             self._emit("heard", {"text": text})
-            self.send_message("stop")
+            self.send_message(ask or text if self._takes_back(ask or text) else "stop")
             return
         awake = began < self._awake_until and (self._just_called or not over_her)
         if held or button or name or clear and self._writer.reader.wants(text):
@@ -2182,7 +2196,7 @@ class AngelEngine:
             if self._answer == "waiting":
                 self.stop_hands()
             return
-        if is_stop(message) and (self._working or self._busy.locked() or self._speaking.is_set()):
+        if is_stop(message) and (self._working or self._busy.locked() or self._speaking.is_set()) and (self._working or not self._takes_back(message)):
             self._cancelled, self._stopped = True, self._newest
             if self._working or self._answer == "waiting":
                 self.stop_hands()
@@ -2923,6 +2937,13 @@ class AngelEngine:
             self._thinker = None
             self._busy.release()
 
+    def can_undo(self, do):
+        """do() takes back what she is doing right now for the user, and returns what she says then"""
+        self._undo = do, time.time()
+
+    def _takes_back(self, message: str) -> bool:
+        return bool(self._undo and time.time() - self._undo[1] < 120 and UNDO_RE.fullmatch(message.strip()))
+
     def _speaking_over(self, seconds: float):
         until = time.time() + seconds
         while self._speaking.is_set() and time.time() < until:
@@ -3039,11 +3060,17 @@ class AngelEngine:
         when = (self._reminders.when(time.time() + secs, repeat) if repeat or mins >= 90
                 else f"in {mins} minutes" if mins >= 10 else f"in {skills.spell(secs)}")
         self._reminders.schedule(secs, label, self._emit, self._speak_surely, self._memory, repeat=repeat)
+        self.can_undo(self._reminders.last_one(self._memory))
         return f"Got it, Daddy. I'll tell you {when}" + ("." if label == "time's up" else f": {label}.")
 
     def _process(self, message: str):
         self._emit("status", {"state": "THINKING"})
         self._said, self._private = message, False
+        takes_back, undo, self._undo = self._takes_back(message), self._undo, None
+        said = undo[0]() if takes_back else None
+        if said:
+            self._reply_local(message, said)
+            return
         wish = languages.wanted(message)
         if wish is not None:
             self._reply_local(message, self._listen_in(wish))

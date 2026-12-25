@@ -249,6 +249,7 @@ def learn(angel, text: str, corrected=False, only_change=False):
     kid = angel._memory.keep("fact", text)
     angel._memory.drop(*(f[0] for f in old))
     state(angel).added = ("fact", [kid], time.time())
+    angel.can_undo(lambda: take_back(angel) if state(angel).added else None)
     if old:
         return f"[gesture:nod] Got it, I changed that: {to_you(text)}."
     return f"[gesture:nod] Okay, I'll remember that: {to_you(text)}."
@@ -571,6 +572,7 @@ def add(angel, what: str, name: str, whole=False):
     _touch(angel, name)
     if ids:
         state(angel).added = ("item", ids, time.time())
+        angel.can_undo(lambda: take_back(angel) if state(angel).added else None)
         refresh(angel, name)
     have = f"{and_(again)} {'is' if len(again) == 1 else 'are'} on it already"
     if not new:
@@ -955,6 +957,7 @@ def take_note(angel, m):
         return refuse(angel)
     kid = angel._memory.keep("item", capital(re.sub(r"^(?:that|of) (?=\S)", "", text, flags=re.I))[:1000], "notes")
     state(angel).added = ("note", [kid], time.time())
+    angel.can_undo(lambda: take_back(angel) if state(angel).added else None)
     refresh(angel, "notes")
     return "[gesture:nod] Noted!"
 

@@ -508,6 +508,7 @@ def _power_do(angel, state, what, at):
     if state.plan:
         state.plan.over.set()
     state.plan = Plan(angel, what, time.time() + max(1.0, left))
+    angel.can_undo(lambda: _call_off(angel, state) if state.plan else None)
     warn = " I'll warn you two minutes before." if left > WARN + 30 and what != "lock" else ""
     return f"[gesture:salute] Okay, I'll {action} {then}.{warn}"
 
