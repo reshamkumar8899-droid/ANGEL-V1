@@ -228,7 +228,7 @@ _TASKS = {
     "professional": "Make the text{much} {detail}, as in good business letters. It still says the same.",
     "friendlier": "Make the text{much} {detail}, as among people who like each other. It still says the same.",
     "style": "Make the text{much} {detail}. It still says the same.",
-    "fix": "Correct the spelling, the grammar and the punctuation. Change nothing else: the same words, the same tone, and slang stays slang. If nothing is wrong, give the text back as it is.",
+    "fix": "Correct every mistake in the text: spelling, grammar, punctuation and capital letters. Keep the user's own words, the tone and the order. If nothing is wrong, give the text back as it is.",
     "rewrite": "Write the text again {detail}. It still says the same and is about as long.",
     "list": "Turn the text into {detail}: one thing in each line, and each line begins with {sign}.",
     "email": "Turn the text into {detail}: a greeting, short paragraphs and a friendly ending. No subject line. For a name you don't know, use none.",
@@ -237,7 +237,7 @@ _TASKS = {
     "summary": "Say {free} what matters in the text. Short and clear.",
     "explain": "Explain to the user what the text means {free}. Short: two to five easy sentences. Say what it is about and what the hard words mean.",
     "define": "Explain what this word or expression means: one or two easy sentences, and one short example.",
-    "reply": "The user got this text from somebody. Write the user's answer to it: natural, about as polite as the text, and short. If the text is a question about facts, answer it. Invent nothing about the user: where something is missing, write ___. {free}",
+    "reply": "The user got this text from somebody. Write the user's answer to it: natural, about as polite as the text, and short. If the text is a question about facts, answer it. {free} Don't sign it. If only the user can decide it and they didn't say how, write two answers, one that says yes and one that says no, with an empty line between them. Invent no facts about the user.",
 }
 _TITLES = {"polite": "More polite", "shorter": "Shorter", "longer": "Longer", "simpler": "Simpler", "professional": "More professional", "friendlier": "Friendlier", "style": "Rewritten", "fix": "Corrected", "rewrite": "Rewritten", "list": "As a list",
            "email": "As an email", "shape": "Rewritten", "summary": "In short", "explain": "What it means", "define": "What it means", "reply": "Your answer", "case": "Upper and lower case"}

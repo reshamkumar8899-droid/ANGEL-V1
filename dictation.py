@@ -238,7 +238,7 @@ class Dictation:
         self._clean()
 
     def _clean(self):
-        self.jobs, self.pending = queue.Queue(), []
+        self.jobs, self.pending, self.now = queue.Queue(), [], ""       # now: what came of the sentence she is busy with
         self.typed, self.undone = [], None  # [(window, words, when)] and what "scratch that" took away last
         self.told, self.allowed = set(), set()
         self.last = time.time()             # when something was said or typed
@@ -361,6 +361,7 @@ class Dictation:
         return self.on
 
     def carry_out(self, text: str):
+        self.now = ""
         for kind, words in understand(text):
             if not self.on:
                 return
@@ -436,7 +437,8 @@ class Dictation:
             self._no_place(box, words) if not w else self.pending.append(words)
             return w and self._place_pending()                  # first what still waits
         piece = words if exact else fit(words, self._before(w, box), box.after or "")
-        self.show(piece.strip())
+        self.now += piece
+        self.show(self.now.strip())
         rest = self._type(w, piece)
         done = piece[:len(piece) - len(rest)]
         if done:
