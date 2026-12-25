@@ -1,6 +1,7 @@
 """Facts, lists, notes, routines, timers, the look at the day and the little helpers."""
 import os
 import sys
+import threading
 import time
 
 import pytest
@@ -710,3 +711,33 @@ def test_a_correction_in_another_language(her, monkeypatch):
     assert len(her.facts()) == 3
     her.tell("forget what I said about everything")
     assert "3 things" in her.asked[0] and not her.facts()
+
+
+def test_a_routine_asked_for_in_another_language(busy_bee, monkeypatch):
+    busy_bee.tell('when I say "पढ़ाई का समय", open notepad and open chrome')
+    busy_bee.did.clear()
+    assert "all done" in busy_bee.tell("पढ़ाई का समय") and busy_bee.did == ["open notepad", "open chrome"]
+    monkeypatch.setattr(busy_bee, "_in_english", lambda m: 'run "पढ़ाई का समय"' if "शुरू" in m else m)
+    assert "all done" in busy_bee.tell("पढ़ाई का समय शुरू करो")
+
+
+def test_the_waiting_line_goes_away_after_a_question(her, monkeypatch):
+    sent = []
+    monkeypatch.setattr(her, "_emit", lambda kind, data=None: sent.append(kind))
+    monkeypatch.setattr(her, "_say_aside", lambda text: None)
+    threading.Timer(0.15, lambda: (setattr(her, "_answer", "yes"), her._answered.set())).start()
+    assert type(her)._confirm(her, "Really?") and sent[-2:] == ["hand_free", "confirm_done"]
+
+
+def test_a_list_called_something(her):
+    assert "One and two are on your numbers list" in her.tell("add one and two to my list called numbers")
+    assert "party things list" in her.tell("add soap to a list called party things")
+    assert "2 things" in her.tell("what's on my list called numbers?")
+    assert keeping.tidy("add a song called list to my playlist") == "add a song called list to my playlist"
+
+
+def test_the_same_plan_only_once(busy_bee):
+    assert "I'll start good morning" in busy_bee.tell("every weekday at 8 run my good morning routine")
+    assert "planned already" in busy_bee.tell("run my good morning routine every weekday at 8")
+    assert len(busy_bee._reminders.pending()) == 1
+    assert "I'll start good morning" in busy_bee.tell("every weekday at 9 run my good morning routine")

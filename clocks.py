@@ -437,7 +437,7 @@ ORDERS = [(re.compile(pattern, re.I), do) for pattern, do in (
     (rf"make (?:it|{_NAMED}|{_MY}(?:focus|break)) (?P<span>{_TIME}) (?:longer|shorter)", change),
     (rf"(?P<span>{_TIME}) more", change),
     (rf"(?:snooze|remind me again|again|once more)(?: it| that)?(?: (?:for|in) (?P<span>{_TIME}))?", snooze),
-    (r"(?:set|start|make|begin|put on|i need|give me)(?: me)? (?:an?|the|another|one)(?: new)? (?:(?P<name>(?!new|quick|simple|egg-|stop)[a-z][\w'-]{1,20}(?: [\w'-]{2,20})?) )?timer(?: for me)?", ask),
+    (r"(?:set|start|begin|put on|i need|give me)(?: me)? (?:an?|the|another|one)(?: new)? (?:(?P<name>(?!new|quick|simple|egg-|stop)[a-z][\w'-]{1,20}(?: [\w'-]{2,20})?) )?timer(?: for me)?", ask),
     (rf"(?:stop|cancel|turn off|switch off|clear|end|delete|kill|remove) (?:all (?:of )?)?(?:both )?{_NAMED}", stop_timer),
     (rf"(?:pause|hold|freeze) (?:{_NAMED}|{_MY}{_FOCUS})", pause),
     (rf"(?:continue|resume|unpause|go on with|restart|start)(?: {_MY}(?:{_FOCUS}|timer))?(?: again)?", go_on),

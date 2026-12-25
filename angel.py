@@ -2246,6 +2246,8 @@ class AngelEngine:
             yes = self._answer == "yes"
         finally:
             self._answer = None
+            if not self._working:               # a question without a job: "Waiting for your answer" goes away
+                self._emit("hand_free", {})
             self._emit("confirm_done", {})
         self.hands().check()
         if yes and self.hands().playing():      # back in the game meanwhile

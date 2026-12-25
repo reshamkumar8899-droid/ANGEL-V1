@@ -425,6 +425,8 @@ def plan(angel, text: str):
         got = angel._reminders.plan(f"remind me {when} to go")
         if not got or got[1] != "go":
             return f"[gesture:think] When, Daddy? Say it like: every weekday at 8 am, run {name}."
+        if any(abs(t.fire_at - time.time() - got[0]) < 60 and t.repeat == got[2] for t in _planned(angel, name)):
+            return f"[gesture:nod] That's planned already, Daddy: {name}, {angel._reminders.when(time.time() + got[0], got[2])}."
         angel._reminders.schedule(got[0], f"run the routine {name}", angel._emit, angel._speak_surely, angel._memory, repeat=got[2])
         return f"[gesture:nod] Okay! I'll start {name} {angel._reminders.when(time.time() + got[0], got[2])}. When you're away or in a game, I ask you afterwards."
     return None
@@ -474,6 +476,9 @@ def first(angel, message: str):
     said = plan(angel, text)
     if said is not None:
         return said
+    name = _to_run(angel, message)              # after a translation: run "पढ़ाई का समय"
+    if name:
+        return run(angel, name)
     for pattern, do in ORDERS:
         m = pattern.fullmatch(text)
         if m:

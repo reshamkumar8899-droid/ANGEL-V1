@@ -45,12 +45,17 @@ _START = re.compile(r"^(?:(?:hey|hi|ok(?:ay)?|so|well|um+|uh+|oh|now|then|yes|ye
 _END = re.compile(r"(?:[\s,]+(?:please|pls|angel)|,\s*(?:thanks|thank you|okay|ok)|[\s,]+(?:thanks|thank you) angel)[\s.!?]*$", re.I)
 
 
+# "add tea to my list called party" is "add tea to my party list"
+_CALLED = re.compile(r"^((?!.*\b(?:make|create|start|begin|open|set up|new|build|rename|call)\b).*?\b)(my|our|the|a|that) list (?:called|named|with the name) (\"[^\"]+\"|[^\s\",:]+(?: [^\s\",:]+){0,3})$", re.I)
+
+
 def tidy(message: str) -> str:
     """Straight quotes, one space, no "please" and no "can you" around it. The words of the user stay as they are."""
     text = re.sub(r"\s+", " ", message.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"').replace("„", '"').replace("«", '"').replace("»", '"'))
     text = re.sub(r"\bto[ -]?do(?:'?s)?(?=[ -]lists?\b)", "to-do", text, flags=re.I)
     text = re.sub(r"\b(my|our|the) (?:to[ -]?do'?s?|todo'?s?)(?=[ .!?]*$)", r"\1 to-do list", text, flags=re.I)
     text = text.strip(" .!?,…।۔")
+    text = _CALLED.sub(lambda m: f"{m[1]}{'my' if m[2].lower() == 'a' else m[2]} {m[3]} list", text)
     while True:
         new = _END.sub("", _START.sub("", text, count=1)).strip(" ,…")
         if new == text or not new:
@@ -633,7 +638,7 @@ def make_list(angel, m):
     what = m.groupdict().get("what")
     if what and not (m["called"] or name in ("shopping", "packing")):
         return None
-    if name == "to-do" and re.match(r"(?:make|build)", m[0], re.I):
+    if re.search(r"\bto-?do$", name) and (name != "to-do" or re.match(r"(?:make|build|create)", m[0], re.I)):
         return None                             # "make me a to-do list" is a small program
     return start_list(angel, name, what)
 
