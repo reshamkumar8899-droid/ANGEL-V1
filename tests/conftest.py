@@ -50,6 +50,7 @@ def own_settings(monkeypatch, tmp_path):
     import settings
     before = dict(os.environ)
     monkeypatch.setattr(settings, "ENV_PATH", str(tmp_path / "settings.env"))
+    monkeypatch.setattr(settings.starting, "KEYS", {})
     if "angel" in sys.modules:
         monkeypatch.setattr(sys.modules["angel"], "LINES_FILE", str(tmp_path / "lines_of_the_test.json"))
     yield
@@ -73,8 +74,16 @@ def no_real_keys_and_programs(monkeypatch):
         monkeypatch.setattr(os, "startfile", refuse)
         if "angel" in sys.modules:
             monkeypatch.setattr(sys.modules["angel"].AngelEngine, "_press", refuse)
-        if "hands_windows" in sys.modules:
-            monkeypatch.setattr(sys.modules["hands_windows"], "_send", refuse)
+        for name in ("hands_windows", "hands"):
+            for do in ("_send", "focus", "show_desktop", "ask_to_close", "arrange", "move_mouse", "mouse_button", "wheel"):
+                if hasattr(getattr(sys.modules.get(name), do, None), "__code__"):
+                    monkeypatch.setattr(sys.modules[name], do, refuse)
+        if "clipboard" in sys.modules:
+            monkeypatch.setattr(sys.modules["clipboard"], "board", refuse)
+    real = sys.modules.get("hands")
+    if "writing" in sys.modules and hasattr(real, "__file__"):          # what is selected in the window in front is nobody's business. The tests of that have a pretend window
+        target = sys.modules["writing"].Writer._target
+        monkeypatch.setattr(sys.modules["writing"].Writer, "_target", lambda self: None if sys.modules.get("hands") is real else target(self))
 
 
 @pytest.fixture(autouse=True)
