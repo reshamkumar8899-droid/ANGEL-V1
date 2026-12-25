@@ -218,6 +218,8 @@ def test_no_typing_while_something_else_takes_every_key(monkeypatch):
     monkeypatch.setattr(h, "_grabbed", lambda: True)
     monkeypatch.setattr(h, "_see", lambda hwnd: pytest.fail("nobody needs to look"))
     assert h.focused()[0] and h.writing_in() == ("", "text box")
+    monkeypatch.setattr(h, "in_front", lambda: 7)
+    assert not h.focus(7)                                       # "Another window is in the way", and no key is pressed
     if textbox.system is h:                                     # on Linux
         assert textbox.here().password
 

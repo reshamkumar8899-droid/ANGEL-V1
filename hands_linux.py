@@ -365,13 +365,14 @@ def as_admin(pid) -> bool:
 
 
 def focus(hwnd) -> bool:
+    """Bring it to the front. False when the keys would go somewhere else."""
     if in_front() == hwnd:
-        return True
+        return not _grabbed()
     _ask_x(lambda d: _tell(d, hwnd, "_NET_ACTIVE_WINDOW", 2), None)
     for _ in range(30):
         if in_front() == hwnd:
             time.sleep(0.05)                                # the keys follow a moment later
-            return True
+            return not _grabbed()
         time.sleep(0.03)
     return False
 
@@ -786,7 +787,7 @@ def _grabbed() -> bool:
             probe.destroy()
         n = (_value(d, root, "_NET_ACTIVE_WINDOW") or [0])[0]
         w = next((w for w in _all(d) if w.number == n), None)
-        return not w or not _REMOTE.search(w.app) and not any(pid == w.pid for _, pid, _ in _popups(d))
+        return not w or not _REMOTE.search(w.app) and not any(pid in (w.pid, 0) for _, pid, _ in _popups(d))
     return _ask_x(ask, False)
 
 
