@@ -562,7 +562,7 @@ def works() -> bool:
         starting.log(f"Trying the new version: {starting.problem(e)}")
         return False
     if done.returncode:
-        starting.log("The new version doesn't work here:\n" + done.stdout[-3000:])
+        starting.log("She can't start:\n" + done.stdout[-3000:])
     return done.returncode == 0
 
 
