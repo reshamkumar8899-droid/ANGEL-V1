@@ -256,3 +256,15 @@ def test_an_order_is_not_put_on_the_new_list(her, monkeypatch, order):
     assert her("start a packing list", order) == "Done." and her.list("packing") == []
     her("start a party list", "a light and a battery")
     assert her.list("party") == ["light", "battery"]
+
+
+def test_a_bare_number_answers_for_how_long(her):
+    assert "10 minutes" in her("set a timer", "10") and "ten" not in her.talk
+    her("cancel that", "set a timer", "ten")
+    assert her.reminders() == [angel.NO_LABEL]
+
+
+def test_stop_while_a_focus_or_a_timer_runs(her):
+    assert "stop the focus" in her("focus for 25 minutes", "stop")
+    assert "we stop here" in her("stop the timer") and her.engine._clocks.focus is None         # the clock she shows is the timer for the user
+    assert "stop the timer" in her("set a timer for 5 minutes", "how are you?", "stop") and her.reminders() == [angel.NO_LABEL]

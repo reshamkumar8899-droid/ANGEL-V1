@@ -186,7 +186,7 @@ def answered(angel, message: str):
         return None
     at, s.asked = s.asked, 0.0
     text = re.sub(r"^(?:for|in|make it|set it (?:to|for)) ", "", _plain(message), flags=re.I)
-    seconds = span(angel, text) if time.time() - at < 90 else 0
+    seconds = (span(angel, text) or span(angel, f"{text} minutes")) if time.time() - at < 90 else 0
     if seconds:
         return _set(angel, seconds, s.name)
     return "[gesture:nod] Okay!" if time.time() - at < 90 and keeping._NEVER_MIND.fullmatch(text) else None
@@ -195,6 +195,8 @@ def answered(angel, message: str):
 def stop_timer(angel, m):
     """'stop the timer': with reminders next to it she needn't ask which one"""
     s, some = state(angel), timers(angel, _name(m))
+    if not some and not s.paused and s.focus and not _name(m):
+        return focus_stop(angel, m)
     if not some and not s.paused:
         return None if _name(m) or angel._reminders.pending() == [] and _made_one(angel) else "[gesture:think] No timer is running, Daddy." if not timers(angel) else None
     if len(some) > 1 and not re.search(r"\b(?:all|both|timers)\b", m[0], re.I):
@@ -486,6 +488,9 @@ def first(angel, message: str):
     text, s = _plain(message), state(angel)
     if s.watch and s.watch["since"] and home(angel).is_stop(message):
         return watch_stop(angel)
+    if (s.focus or timers(angel)) and home(angel).is_stop(message) and re.search(r"\b(?:stop|cancel|abort)\b", text, re.I):       # what still runs, and how to stop it
+        what, rest = ("focus", s.focus.left or s.focus.until - time.time()) if s.focus else ("timer", timers(angel)[0].fire_at - time.time())
+        return f"[gesture:nod] Okay! Your {what} still runs, Daddy, {spell(rest)} left. Say \"stop the {what}\" if you don't need it."
     for pattern, do in ORDERS:
         m = pattern.fullmatch(text)
         if m:
