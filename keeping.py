@@ -83,6 +83,11 @@ def key(text: str) -> tuple:
     return tuple(_one(w) for w in tokens(text) if w not in _EMPTY) or tuple(tokens(text))
 
 
+def is_are(things: list) -> str:
+    """"Milk is", but "eggs are\""""
+    return "is" if len(things) == 1 and not re.search(r"[^\Wsui]s$", things[0], re.I) else "are"
+
+
 def and_(some: list) -> str:
     """milk, eggs and bread"""
     some = [str(s) for s in some]
@@ -249,6 +254,7 @@ def learn(angel, text: str, corrected=False, only_change=False):
     kid = angel._memory.keep("fact", text)
     angel._memory.drop(*(f[0] for f in old))
     state(angel).added = ("fact", [kid], time.time())
+    angel.can_undo(lambda: take_back(angel) if state(angel).added else None)
     if old:
         return f"[gesture:nod] Got it, I changed that: {to_you(text)}."
     return f"[gesture:nod] Okay, I'll remember that: {to_you(text)}."
@@ -277,7 +283,7 @@ def remember(angel, m):
 
 
 _WHOLE = re.compile(r"(?:me|us|him|them|you|when|how|what|who|where|why|whether|if|about|the (?:time|times|day|days|name|word|words|alamo|title)|(?:this|that|the|these|those) (?:song|page|video|website|site|picture|photo|tab|window|file|movie|moment|number|"
-                    r"place|setting|settings|choice|login|device|password)|(?:it|this|that|those|these|my password|to (?:me|breathe|smile|love|live|be|have fun))$|to (?:be|have)\b)\b", re.I)
+                    r"place|setting|settings|choice|login|device|password)|(?:it|this|that|those|these|my (?:password|name|birthday)|to (?:me|breathe|smile|love|live|be|have fun))$|to (?:be|have)\b)\b", re.I)
 
 
 def _to_do(angel, what: str):
@@ -571,8 +577,9 @@ def add(angel, what: str, name: str, whole=False):
     _touch(angel, name)
     if ids:
         state(angel).added = ("item", ids, time.time())
+        angel.can_undo(lambda: take_back(angel) if state(angel).added else None)
         refresh(angel, name)
-    have = f"{and_(again)} {'is' if len(again) == 1 else 'are'} on it already"
+    have = f"{and_(again)} {is_are(again)} on it already"
     if not new:
         return f"[gesture:nod] {capital(have)}, Daddy."
     return "[gesture:nod] " + _on(new, name, "on") + (f" {capital(have)}." if again else "")
@@ -583,7 +590,7 @@ def _on(things: list, name: str, where: str) -> str:
     some = and_(things) if len(things) <= 5 else f"{len(things)} things"
     if name == "to-do" and len(things) <= 5:
         return f"{capital(where)} your {called(name)}: {some}."
-    return f"{capital(some)} {'is' if len(things) == 1 else 'are'} {where} your {called(name)}."
+    return f"{capital(some)} {is_are(things)} {where} your {called(name)}."
 
 
 def add_to(angel, m):
@@ -772,7 +779,7 @@ def _ticked(angel, found: list, done=True) -> str:
         _touch(angel, n)
         refresh(angel, n)
     if not done:
-        return f"[gesture:nod] Okay, {and_([r[2] for r in found[:5]])} {'is' if len(found) == 1 else 'are'} open again."
+        return f"[gesture:nod] Okay, {and_([r[2] for r in found[:5]])} {is_are([r[2] for r in found])} open again."
     left = sum(not r[3] for r in lists(angel).get(next(iter(names)), []))
     what = and_([r[2] for r in found]) if len(found) < 5 else f"{len(found)} things"
     if len(names) == 1 and not left:
@@ -782,7 +789,7 @@ def _ticked(angel, found: list, done=True) -> str:
 
 def tick_off(angel, m):
     """'cross off milk', 'tick the milk off my shopping list'"""
-    what, name = _from(angel, m["rest"], "off|on|from|off of|in")
+    what, name = _from(angel, re.sub(r" as (?:done|bought|finished|completed?)(?= (?:on|off|from|in) )", "", m["rest"], flags=re.I), "off|on|from|off of|in")
     if what is None:
         return None
     if re.fullmatch(r"(?:everything|all(?: of (?:it|them))?|them all)", what, re.I):
@@ -955,6 +962,7 @@ def take_note(angel, m):
         return refuse(angel)
     kid = angel._memory.keep("item", capital(re.sub(r"^(?:that|of) (?=\S)", "", text, flags=re.I))[:1000], "notes")
     state(angel).added = ("note", [kid], time.time())
+    angel.can_undo(lambda: take_back(angel) if state(angel).added else None)
     refresh(angel, "notes")
     return "[gesture:nod] Noted!"
 
@@ -1103,7 +1111,7 @@ ORDERS = [(re.compile(pattern, re.I), do) for pattern, do in (
     (r"(?P<loose>)(?:add|put|write|place|stick|throw|include|enter|get|set|save|insert|slap|pop|append) (?P<rest>.+)", add_to),
     (r"(?P<loose>at|ad|had|and|edit|odd|a|as|app|i'd|also) (?P<rest>.+? (?:to|on|onto) (?:my|our) .*?\blist)", add_to),
     (r"(?P<loose>(?!(?:is|are|was|do|does|did|what|which|who|how|why|when|where|there|there's|i|i'm|i've|we|you|he|she|they|it|it's|can|could|should|would|will|if|say|send|read|show|take|remove|delete|cross|tick|check|move|open|go|come|back|scroll|use|"
-     r"switch|turn|change|clear|rename|copy|paste|type|tell|give|find|search|mark|strike|see|look|thanks|welcome|according|happy|from|share|print|export)\b))(?P<rest>[^,]+? to (?:my|our) .*?\blist)", add_to),
+     r"switch|turn|change|clear|rename|copy|paste|type|tell|give|find|search|mark|strike|see|look|thanks|welcome|according|happy|from|share|print|export|remind|wake|alert|notify|don't|dont|do not|never)\b))(?P<rest>[^,]+? to (?:my|our) .*?\blist)", add_to),
     (r"(?:(?:add|put|write)(?: this| these| the following)? )?(?:to|on|onto|in) (?:my|the|our) (?:(?P<name>[^:,]{1,40}?)[ -])?list(?: (?:add|put|write))?[:,]? (?:(?:add|put|write) )?(?P<what>.+)", add_first),
     (r"(?P<name>[^:,]{1,40}? )list: ?(?:add )?(?P<what>.+)", add_first),
     (r"(?:make|create|start|begin|open|set up|new|build)(?: me)?(?: an?| another| my)?(?: new)?(?: empty)? (?:(?P<name>\"[^\"]+\"|[^\s\",:]+(?: [^\s\",:]+){0,3}?)[ -])?list(?: (?:called|named|for|with the name) \"?(?P<called>[^\":]{1,40}?)\"?)?(?:(?: with|:)(?: the)?(?: items?| things)? (?P<what>.+))?", make_list),
@@ -1170,7 +1178,8 @@ _NEVER_MIND = re.compile(r"(?:(?:no|nope|nah|nothing|never ?mind|forget it|cance
 
 def _other_order(angel, text: str) -> bool:
     here, cmd = home(angel), home(angel).parse_pc_command(text)
-    return bool(cmd and cmd[0] != "reaction" or here.steps_in(text) or angel._reminders.plan(text) or here.soul.sum_up(text) or angel._reminders.order(text, act=False))
+    return bool(cmd and cmd[0] != "reaction" or here.steps_in(text) or angel._reminders.plan(text) or here.soul.sum_up(text) or angel._reminders.order(text, act=False)
+                or here.skills.is_step(text) and (here.controls.mine(text) or here.herself.meant(text)))
 
 
 def _answers(angel, what: str, text: str) -> bool:
@@ -1184,6 +1193,24 @@ def _answers(angel, what: str, text: str) -> bool:
     except Exception as e:
         print(f"[Angel] An answer: {type(e).__name__}")
         return True
+
+
+def chosen(message: str, names: list) -> list:
+    """'the second one', 'both', 'the pasta one' -> which of these names, by number. [] when it chooses none of them."""
+    text = re.sub(r"^(?:(?:i mean|take|cancel|stop|the|that|number|no) )+|(?<=\S) (?:one|ones|timer|reminder|alarm)$", "", tidy(message).lower()) or "?"
+    if re.fullmatch(r"both|all|everything|(?:both|all)(?: of them| of those| two| three)?|them all", text):
+        return list(range(len(names)))
+    at = {"first": 0, "1": 0, "one": 0, "1st": 0, "second": 1, "2": 1, "two": 1, "2nd": 1, "third": 2, "3": 2, "three": 2, "3rd": 2, "fourth": 3, "4": 3, "last": len(names) - 1}.get(text)
+    if at is not None:
+        return [at] if at < len(names) else []
+    words = set(tokens(text)) - _EMPTY - {"about", "with", "for", "reminder", "timer", "alarm", "one"}
+    fits = [i for i, n in enumerate(names) if words and words <= set(tokens(n))]
+    return fits if len(fits) == 1 else []
+
+
+def called_off(angel, message: str) -> bool:
+    """'never mind', after a question"""
+    return bool(_NEVER_MIND.fullmatch(tidy(message)) or home(angel).is_stop(message) or home(angel).yes_or_no(message) is False)
 
 
 def follow_up(angel, message: str):
@@ -1201,7 +1228,7 @@ def follow_up(angel, message: str):
         return "[gesture:nod] Okay!"
     if what == "add it":
         s.asked = None
-        return add(angel, *more) if here.yes_or_no(text) or re.fullmatch(r"(?:add|put) (?:it|that|them)(?: (?:to|on) .+| there)?", text, re.I) else None
+        return add(angel, *more) if here.yes_or_no(text) or here.yes_or_no(message) or re.fullmatch(r"(?:add|put) (?:it|that|them)(?: (?:to|on) .+| there)?", text, re.I) else None
     if message.strip().endswith(("?", "؟", "？")) or here.yes_or_no(text) or knows(message) and what != "note":
         s.asked = None
         return None
@@ -1235,6 +1262,9 @@ def follow_up(angel, message: str):
 # ── For the engine ────────────────────────────────────────
 def first(angel, message: str):
     text = tidy(message)
+    m = re.fullmatch(r"(.+?) (?:(my|the) )?list (?:called |named )?(\"[^\"]+\"|[^\" ]+(?: [^\" ]+)?)", text, re.I)
+    if m and canon(m[3].strip('"')) in lists(angel):              # "delete the list Party"
+        text = f"{m[1]} {m[2] or 'the'} {m[3]} list"
     for pattern, do in ORDERS:
         m = pattern.fullmatch(text)
         if m:

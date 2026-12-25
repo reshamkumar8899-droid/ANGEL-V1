@@ -123,6 +123,18 @@ HINGLISH = re.compile(r"\b(?:kar(?:o|do|na|ke|ein)?|krd?o?|kijiye|dabaa?o?|likh(
                       r"bana(?:o|na)?|laga(?:o|na)?|roko|sunao|batao|dikhao|padho|gaa?na|wal[aei]|chahiye|mujhe|nahi)\b", re.I)
 
 
+_SHORT = {"whats": "what's", "wats": "what's", "hows": "how's", "wheres": "where's", "whos": "who's", "whens": "when's", "dont": "don't", "im": "I'm", "ive": "I've", "lets": "let's", "pls": "please", "plz": "please", "plse": "please", "u": "you", "ur": "your"}
+
+
+def spelled(text: str) -> str:
+    """'whats the time pls', the way many people type -> "what's the time please". Only the beginning and a please at the end: the rest can be words to keep or to type."""
+    word = lambda m: _SHORT[m[0].lower()]  # noqa: E731
+    text = re.sub(r"(?<=\w)([ ,]+)(?:pls|plz|plse)(?=[ .!?]*$)", r"\1please", text, flags=re.I)
+    m = re.match(r"\s*(?:(?:hey|hi|ok|okay|and|so|angel|pls|plz|plse|please)[ ,.!]+)*(?:(?:whats|wats|hows|wheres|whos|whens|dont|im|ive|lets)\b|(?:can|could|will|would|do|did|are|who are|what are|what can|what do|how are|where are|how do) (?:u|ur)\b)?", text, re.I)
+    meant = re.sub(rf"\b(?:{'|'.join(_SHORT)})\b", word, m[0], flags=re.I) + text[m.end():] if m[0] else text
+    return text if re.match(r"\s*im\b", text, re.I) and not english(meant) else meant           # "im Haus" is German
+
+
 def english(text: str) -> bool:
     if foreign(text) or re.search(r"\b(?:ka|ki|ke|ko|hai|hain|kya|mera|meri|mere|mein|bhi)\b", text, re.I):
         return False
@@ -148,6 +160,7 @@ SAY: is for everything else: chat, feelings, facts, stories. After SAY: write yo
 
 Orders about yourself are DO: too: "hide", "come back", "where are you", "restart yourself", "close yourself", "open your settings", "change your voice", "is there an update for you", "which version are you", "what can you do".
 The same for your name for the user, your voice, your manner, your brain and your ears. Use these words: "call me Sam", "don't call me Daddy", "talk slower" (faster, louder, quieter), "be quiet", "you can talk again", "use a man's voice", "be more professional" (calm, playful), "use Luna", "use Gemma", "stop listening", "listen again". When they tell you their name: DO: my name is Sam. Sound without a word about you or your voice means the computer: DO: turn the volume down.
+Turning off, restarting or sleeping later is an order, not a reminder: DO: shut down the computer in 30 minutes.
 Keep every detail, however small: the programming language ("in C"), the program to use ("in VS Code"), and whether it should be the installed app or the website. "Downloaded app" means the installed app.
 
 What you keep for them (facts, lists, notes, names of routines) goes between quotes, in their own words and their own letters, never translated. Around it use exactly these words: remember that "...", what do you know about me, forget what I said about "...", forget everything about me, add "दूध" and "अंडे" to my shopping list, I bought the "दूध", remove "दूध" from my shopping list, what's on my to-do list, clear my shopping list, which lists do I have, take a note: "...", read my notes, find my note about "...", when I say "पढ़ाई का समय", open notepad, play lofi and start a focus of 25 minutes, run "पढ़ाई का समय", which routines do I have, how long is left on my timer, add 5 minutes to the timer, focus for 25 minutes, start a stopwatch, what's my day like, flip a coin, choose between "..." and "...". Something they must not forget to do, without a time: DO: don't forget to "...". With a time it is a reminder: DO: remind me ...
