@@ -2922,7 +2922,7 @@ class AngelEngine:
             self._memory.save("assistant", line)
             self._reply_aside(line)
             return
-        order = self._knows(hindi.order(message)[0] or plain)       # never replaced by newer words, and never cut off by them
+        order = self._knows(hindi.order(message)[0] or plain) or bool(self._one_by_one(plain))       # never replaced by newer words, and never cut off by them
         with self._notes_lock:
             self._newest += 1
             mine, waited = self._newest, time.time() + 12
@@ -2938,7 +2938,7 @@ class AngelEngine:
         # If she is talking or thinking, the new words count and the old answer isn't spoken. Work on the screen goes on.
         try:
             while not queued:
-                if waited and not self._ordered:
+                if self._speaking.is_set() if self._ordered else waited:       # an order is carried out to its end, but not talked about to the end
                     self._interrupt.set()
                 if mine > min(self._line):          # an order that came before this one is next
                     time.sleep(0.03)
@@ -3190,7 +3190,11 @@ class AngelEngine:
         if orders:
             whole = self._said
             for order in orders:
-                if self._dropped():
+                if self._cancelled:
+                    break
+                if self._ordered:
+                    self._interrupt.clear()         # new words only cut off what she said about the one before
+                elif self._dropped():
                     break
                 self._said = whole if self._tongue else order
                 self._carry_out(order)

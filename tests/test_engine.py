@@ -578,3 +578,27 @@ def test_pause_is_for_the_music_when_no_clock_was_meant(her, monkeypatch):
     assert "running again" in her("resume")
     her.engine._serving += 5
     assert "Stop!" not in her("pause") and keys == ["playpause"]
+
+
+def test_new_words_cut_off_what_she_says_about_the_order_before(her, monkeypatch):
+    engine, spoken = her.engine, []
+
+    def voice(text):                    # a slow one: it only ends when it is cut off
+        spoken.append(text)
+        return engine._interrupt.wait(10)
+    for name in ("_speak_xtts", "_speak_eleven", "_speak_edge", "_speak_pyttsx3", "_play"):
+        monkeypatch.setattr(engine, name, voice)
+    monkeypatch.setattr(engine, "_tts_ok", True)
+    monkeypatch.setattr(angel, "has_speaker", lambda: True)
+    monkeypatch.setattr(engine, "_speak", angel.AngelEngine._speak.__get__(engine))
+    began = time.time()
+    engine.send_message("add milk to my shopping list and add tea to my shopping list")
+    while not spoken:
+        time.sleep(0.01)
+    for thing in ("eggs", "salt", "rice"):
+        engine.send_message(f"add {thing} to my shopping list")
+        time.sleep(0.05)
+    while "rice" not in her.list("shopping") and time.time() - began < 9:
+        time.sleep(0.01)
+    engine._interrupt.set()
+    assert time.time() - began < 8 and sorted(her.list("shopping")) == ["eggs", "milk", "rice", "salt", "tea"]
