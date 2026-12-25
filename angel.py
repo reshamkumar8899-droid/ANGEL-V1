@@ -189,6 +189,9 @@ LEAD_RE = re.compile(r"^(?:(?:hey|ok(?:ay)?|so|um+|uh+|oh|yeah|yes|no|now|just|a
                      r"i(?:'d like| would like| want| need) you to|do me a favou?r and)[ ,.!]+)+(?=" + _VERBS + r"\b)", re.I)
 TAIL_RE = re.compile(r"^((?:open|launch|start|play(?!.* again\b)|pause|stop|close|scroll|mute|run|turn) .+?),?(?: (?:for me|now|please|quickly|again|angel|yaar|na|jaldi|bhai))+[ .!?]*$", re.I)
 
+# What follows these is a text of the user: an "and" in it begins no second order
+FREE_TEXT_RE = re.compile(r"(?:(?:please|angel|(?:can|could|will) you)[ ,]+)*(?:remember|note|(?:take|make|write|add) (?:a |an |me )?(?:note|memo)|keep in mind|type|write|say|tell|translate|spell|google|search|look up|"
+                          r"when(?:ever)? i\b|if\b|every\b|(?:create|make|add|new)\b.*\broutine\b|don'?t\b|do not\b|what|how|why|who|where|which)\b", re.I)
 LOOK_RE = re.compile(r"^(?:(?:can|could) you )?(?:(?:read|describe|explain|summari[sz]e|look at|translate) (?:me |out )?(?:this|that(?! (?:joke|again|story|one)\b)|(?:the|my) (?:[\w-]+ ){0,3}?(?:page|screen|window|text|paragraph|line|title|e-?mail|mail|message|article|document|error|file|picture|image|photo|video|chat|comments?|tab|popup|website|pdf|code|menu|button|results?|table|list|sentence|warning|notification)s?\b)\b.*"
                      r"|what(?:'s| is| do you see| can you see|'s written) (?:this|that|on|in) .*(?:screen|window|page|picture|image|video).*"
                      r"|what(?:'s| is) (?:this|that) (?:error|button|page|website|app|window|message|picture|question)[ ?.!]*"
@@ -3005,9 +3008,42 @@ class AngelEngine:
         self._mood.hear(message)
         self._carry_out(message)
 
+    def _knows(self, message: str) -> bool:
+        """Is this surely an order she can carry out by herself?"""
+        order = parse_pc_command(message)
+        if order and order[0] == "open":
+            name = clean_app_name(order[2])
+            return bool(name in APP_MAP or find_installed(name, again=False) or steps_in(message))      # not "open the door"
+        return bool(order and order[0] != "reaction" or self._reminders.plan(message) or skills.known_order(message) or controls.mine(message) or herself.meant(message) or looks.meant(message) or steps_in(message))
+
+    def _one_by_one(self, message: str) -> list:
+        """'open youtube and set a timer for 10 minutes' -> the two orders. [] for a single one, and when "and" belongs to a text or to what a reminder is about."""
+        if len(message) > 300 or not re.search(r"\band\b|\bthen\b|[,;]", message, re.I) or FREE_TEXT_RE.match(message) or controls.mine(message) or steps_in(message):
+            return []
+        parts, orders = skills.steps(self, re.sub(r"(?<=\band )(?:(?:another|a second)(?: (?:one|timer))?|a timer)(?= (?:for|of|in) \w+)", "set a timer", message, flags=re.I) if "timer" in message.lower() else message), []
+        for part in parts:
+            about = orders and self._reminders.plan(orders[-1])
+            if about and about[1] != NO_LABEL and not about[1].endswith(" timer"):       # "remind me at 5 to call mom and close the window"
+                orders[-1] += " and " + part
+            else:
+                orders.append(part)
+        if len(orders) < 2 or any(re.search(r"\b(?:it|that|them|this)\b", o, re.I) and not self._reminders.plan(o) for o in orders[1:]):       # "pause it": that is about the first one
+            return []
+        return orders if all(skills.is_step(o) and self._knows(o) for o in orders) else []
+
     def _carry_out(self, message: str):
         """An order or a question in English, or a step of a routine"""
         message = TAIL_RE.sub(r"\1", LEAD_RE.sub("", message.strip()))
+        orders = self._one_by_one(message)
+        if orders:
+            whole = self._said
+            for order in orders:
+                if self._dropped():
+                    break
+                self._said = whole if self._tongue else order
+                self._carry_out(order)
+            self._said = whole
+            return
 
         # 1. What she keeps for the user ("remember that ...", "add milk to my shopping list"): the words in it can be anything
         answer = skills.first(self, message)
@@ -3026,7 +3062,7 @@ class AngelEngine:
             self._reply_local(message, about)
             return
 
-        if re.match(r"(?:(?:please|(?:can|could|will) you|angel)[ ,]+)*(?:(?:remind me|set (?:an? |my )?(?:alarm|reminder|timer))\b|wake me(?: up)?(?: (?:tomorrow|at|on|early|every)\b.*)?[ .!]*$)", message, re.I):
+        if re.match(r"(?:(?:please|(?:can|could|will) you|angel)[ ,]+)*(?:(?:remind me|set (?:an? |my |two |three |some )?(?:alarm|reminder|timer)s?)\b|wake me(?: up)?(?: (?:tomorrow|at|on|early|every)\b.*)?[ .!]*$)", message, re.I):
             # Never let the chat promise a reminder that nobody sets
             self._reply_local(message, "[gesture:think] At what time, Daddy? Say it like \"remind me tomorrow at 5 pm to call mom\" "
                                        "or \"remind me every day at 8 am\".")

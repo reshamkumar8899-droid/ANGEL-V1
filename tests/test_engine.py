@@ -43,3 +43,41 @@ def test_the_settings_of_the_user_stay_as_they_are_while_the_tests_run():
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     assert os.path.dirname(os.path.abspath(settings.ENV_PATH)) != here
     assert os.path.dirname(os.path.abspath(angel.LINES_FILE)) != here
+
+
+@pytest.mark.parametrize("sentence, opened, timer", [
+    ("open youtube and set a timer for 10 minutes", ["youtube"], [angel.NO_LABEL]),
+    ("set a timer for 10 minutes and open youtube", ["youtube"], [angel.NO_LABEL]),
+    ("open youtube and then set a pasta timer for 10 minutes", ["youtube"], ["pasta timer"]),
+    ("open Notepad and remind me in 10 minutes to call Sam and close the window", ["notepad"], ["call Sam and close the window"]),
+    ("remind me in 10 minutes to call Sam and open the window", [], ["call Sam and open the window"]),
+    ("remind me in 10 minutes to lock the door and turn off the computer", [], ["lock the door and turn off the computer"]),
+    ("set a timer for 10 minutes and 30 seconds", [], [angel.NO_LABEL]),
+])
+def test_two_orders_in_one_sentence_are_two_orders(her, sentence, opened, timer):
+    her(sentence)
+    assert [name for do, name in her.did if do == "open"] == opened and her.reminders() == timer and not her.talk
+
+
+def test_a_list_and_a_reminder_in_one_sentence(her):
+    her("add milk to my shopping list and remind me in 2 hours to go shopping")
+    assert her.list() == ["milk"] and her.reminders() == ["go shopping"]
+
+
+@pytest.mark.parametrize("sentence", ["take a note: open the window and set a timer for 5 minutes", "remember that I close the window and lock the door",
+                                      "when I say movie time, open Netflix and turn on dark mode", "type open youtube and mute"])
+def test_an_and_in_a_text_begins_no_second_order(her, sentence):
+    her(sentence)
+    assert not [d for d in her.did if d[0] in ("open", "asked")] and not her.reminders()
+
+
+def test_two_timers_in_one_sentence(her):
+    her("set a timer for 5 minutes and another one for 10 minutes")
+    assert her.reminders() == [angel.NO_LABEL] * 2
+    her("set a timer for 5 minutes and a timer for 10 minutes")
+    assert her.reminders() == [angel.NO_LABEL] * 4
+
+
+@pytest.mark.parametrize("sentence", ["add 5 minutes to the timer and pause it", "open youtube, spotify and notepad", "take a screenshot and send it to Sam", "open the door and close the window"])
+def test_what_belongs_together_is_not_torn_apart(her, sentence):
+    assert her.engine._one_by_one(sentence) == []

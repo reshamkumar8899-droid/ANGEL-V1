@@ -61,6 +61,8 @@ def known_order(message: str) -> bool:
 
 
 busy = routines.running
+steps = routines.steps
+is_step = routines._STEP.match
 aloud = routines.aloud
 quiet = clocks.quiet
 show_clocks = clocks.tell
