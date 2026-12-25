@@ -4,7 +4,7 @@ name: "Install on a new PC"
 on:
   push:
     branches: [ "master" ]
-    paths: [ "install.ps1", "ANGEL.bat", "requirements.txt", "overlay/package*.json", ".github/workflows/install.yml" ]
+    paths: [ "install.ps1", "uninstall.ps1", "Install-Angel.bat", "ANGEL.bat", "start.pyw", "starting.py", "update.py", "desk.py", "requirements.txt", "overlay/package*.json", "tests/new_computer.py", ".github/workflows/install.yml" ]
   workflow_dispatch:
 
 permissions:
@@ -12,9 +12,17 @@ permissions:
 
 jobs:
   new-pc:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - { with: "winget", shell: powershell }
+        - { with: "no-winget", shell: pwsh, no_winget: "1" }      # Python straight from its maker, and the newer PowerShell
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
+      ANGEL_REF: ${{ github.sha }}
+      ANGEL_NO_WINGET: ${{ matrix.no_winget }}
       ANGEL_BRAIN: "no"
       ANGEL_NO_START: "1"
       PYTHONIOENCODING: utf-8
@@ -46,7 +54,7 @@ jobs:
       timeout-minutes: 12
       shell: powershell
       run: |
-        irm https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install.ps1 | iex
+        ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install.ps1 | iex"
         $a = "$env:LOCALAPPDATA\Programs\Angel"
         foreach ($f in "$a\.venv\installed.txt", "$a\.env", "$a\overlay\node_modules\electron\dist\electron.exe", "$([Environment]::GetFolderPath('Desktop'))\Angel.lnk") {
           if (Test-Path $f) { "ok       $f" } else { "MISSING  $f"; $bad = $true } }
@@ -57,9 +65,9 @@ jobs:
       shell: powershell
       run: |
         $a = "$env:LOCALAPPDATA\Programs\Angel"; Set-Location $a
-        Start-Process "$a\ANGEL.bat" -WorkingDirectory $a -WindowStyle Minimized
+        Start-Process "$a\.venv\Scripts\pythonw.exe" start.pyw -WorkingDirectory $a
         @'
-        import asyncio, json, time, websockets
+        import asyncio, json, os, time, websockets
         async def main():
             for _ in range(90):
                 try:
@@ -85,10 +93,10 @@ jobs:
                     raise SystemExit("wrong answer")
                 await asyncio.sleep(3)
             import pyautogui
-            pyautogui.screenshot("new-pc.png")
+            pyautogui.screenshot(os.path.expanduser("~/new-pc.png"))
         asyncio.run(main())
-        '@ | Out-File talk.py -Encoding utf8
-        & .venv\Scripts\python.exe talk.py; $code = $LASTEXITCODE
+        '@ | Out-File ~\talk.py -Encoding utf8
+        & .venv\Scripts\python.exe (Resolve-Path ~\talk.py); $code = $LASTEXITCODE
         Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($a) } | Group-Object Name | ForEach-Object { "$($_.Count) x $($_.Name)" }
         if (Test-Path angel.log) { Get-Content angel.log -Tail 20 }
         exit $code
@@ -103,10 +111,23 @@ jobs:
         & .venv\Scripts\python.exe -m pytest -q tests -o faulthandler_timeout=60
         exit $LASTEXITCODE
 
+    - uses: actions/checkout@v4
+      if: always()
+    - name: Open from the shortcut, restart, update, remove
+      timeout-minutes: 10
+      shell: powershell
+      run: |
+        # With another Python than hers, because hers goes when she is removed
+        & "$env:LOCALAPPDATA\Programs\Angel\.venv\Scripts\python.exe" -m venv "$env:RUNNER_TEMP\try"
+        $t = "$env:RUNNER_TEMP\try\Scripts\python.exe"
+        & $t -m pip install -q --disable-pip-version-check websockets comtypes
+        & $t -u tests\new_computer.py "$env:LOCALAPPDATA\Programs\Angel"
+        exit $LASTEXITCODE
+
     - name: Keep the picture
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: new-pc
-        path: ~\AppData\Local\Programs\Angel\new-pc.png
+        name: new-pc-${{ matrix.with }}
+        path: ~\new-pc.png
         if-no-files-found: ignore

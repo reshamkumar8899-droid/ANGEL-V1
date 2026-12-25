@@ -111,6 +111,7 @@ function Install-Angel {
     try {
         $zip = Join-Path $temp 'angel.zip'
         if ($env:ANGEL_ZIP) { Copy-Item -LiteralPath $env:ANGEL_ZIP $zip }
+        elseif ($env:ANGEL_REF) { if (-not (Get-File "$repo/archive/$env:ANGEL_REF.zip" $zip)) { throw 'There is no such version.' } }
         elseif (Get-File "$repo/releases/latest/download/angel.zip" $zip) {
             $sums = Join-Path $temp 'sums.txt'
             $have = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash

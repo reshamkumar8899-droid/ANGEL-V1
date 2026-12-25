@@ -1,0 +1,105 @@
+# A tag such as v3.1.0 becomes a release: checked, tested, packed, installed on clean computers, and only then published.
+# The files keep their names for ever, because the README, the installers and every Angel who looks for updates use them.
+name: "Release"
+
+on:
+  push:
+    tags: [ "v*" ]
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: The tag and the file VERSION say the same
+      if: startsWith(github.ref, 'refs/tags/')
+      run: |
+        [ "$GITHUB_REF_NAME" = "v$(tr -d '[:space:]' < VERSION)" ] || { echo "The tag is $GITHUB_REF_NAME, but the file VERSION says $(cat VERSION)"; exit 1; }
+    - name: Pack
+      run: python3 tests/pack.py out && unzip -l out/angel.zip | tail -60
+    - uses: actions/upload-artifact@v4
+      with: { name: files, path: out, if-no-files-found: error }
+
+  try:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix: { os: [ windows-latest, ubuntu-24.04, ubuntu-22.04, macos-15, macos-15-intel ] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults: { run: { shell: bash } }
+    env:
+      ANGEL_BRAIN: "no"
+      ANGEL_NO_START: "1"
+      PYTHONIOENCODING: utf-8
+      DISPLAY: ${{ startsWith(matrix.os, 'ubuntu') && ':99' || '' }}
+      XDG_SESSION_TYPE: ${{ startsWith(matrix.os, 'ubuntu') && 'x11' || '' }}
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/download-artifact@v4
+      with: { name: files, path: files }
+    - name: The checksums are right
+      run: cd files && { sha256sum -c SHA256SUMS.txt 2>/dev/null || shasum -a 256 -c SHA256SUMS.txt; }
+    - name: A Linux desktop
+      if: startsWith(matrix.os, 'ubuntu')
+      run: |
+        sudo apt-get update -q >/dev/null
+        sudo apt-get install -y -q xvfb openbox picom xdotool x11-utils dbus-x11 libgtk-3-0* libnss3 libgbm1 >/dev/null
+        (Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &) ; sleep 2
+        (openbox >/dev/null 2>&1 &) ; (picom --backend xrender >/dev/null 2>&1 &) ; sleep 1
+        dbus-launch --sh-syntax | grep -oE "^DBUS_SESSION_BUS_ADDRESS='[^']+" | tr -d "'" >> "$GITHUB_ENV"
+    - name: Install the packed files (Windows)
+      if: runner.os == 'Windows'
+      shell: powershell
+      run: |
+        $env:ANGEL_ZIP = "$PWD\files\angel.zip"
+        Get-Content -Raw install.ps1 | Invoke-Expression
+        "HER=$env:LOCALAPPDATA\Programs\Angel" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+        "PY=$env:LOCALAPPDATA\Programs\Angel\.venv\Scripts\python.exe" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+    - name: Install the packed files (Mac and Linux)
+      if: runner.os != 'Windows'
+      run: |
+        ANGEL_ZIP="$PWD/files/angel.tar.gz" sh -c 'cat install.sh | sh'
+        echo "HER=$HOME/.angel" >> "$GITHUB_ENV"; echo "PY=$HOME/.angel/.venv/bin/python" >> "$GITHUB_ENV"
+    - name: All tests, with the Python the installer made
+      timeout-minutes: 12
+      run: |
+        if [ "$RUNNER_OS" = Windows ]; then
+          "$PY" -m venv "$RUNNER_TEMP/try"; t="$RUNNER_TEMP/try/Scripts/python.exe"
+          "$t" -m pip install -q --disable-pip-version-check -r requirements.txt pytest
+        else
+          t="$RUNNER_TEMP/try/bin/python"; cp "$HER/.uv/uv" "$RUNNER_TEMP/uv"; export UV_PYTHON_INSTALL_DIR="$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/uv" venv -q --managed-python --python 3.12 "$RUNNER_TEMP/try" && "$RUNNER_TEMP/uv" pip install -q --python "$t" -r requirements.txt pytest
+        fi
+        echo "TRY=$t" >> "$GITHUB_ENV"
+        "$t" -m pytest -q tests -o faulthandler_timeout=60
+    - name: Open, restart, update, remove
+      timeout-minutes: 10
+      run: |
+        "$TRY" -u tests/new_computer.py "$HER"
+
+  publish:
+    needs: try
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    steps:
+    - uses: actions/checkout@v4
+      with: { fetch-depth: 0 }
+    - uses: actions/download-artifact@v4
+      with: { name: files, path: files }
+    - name: Publish
+      run: |
+        # What is new: the text of the tag (git tag -a), otherwise what GitHub writes. Every Angel shows it in her settings.
+        git fetch -q --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+        notes=()
+        if [ "$(git cat-file -t "$GITHUB_REF_NAME")" = tag ]; then
+          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > notes.md; notes=(--notes-file notes.md)
+        else notes=(--generate-notes); fi
+        # First a draft with every file, then public in one step: "latest" never points to half a release.
+        gh release create "$GITHUB_REF_NAME" files/angel.zip files/angel.tar.gz files/SHA256SUMS.txt files/Install-Angel.bat --draft --verify-tag --title "Angel ${GITHUB_REF_NAME#v}" "${notes[@]}"
+        gh release edit "$GITHUB_REF_NAME" --draft=false --latest
