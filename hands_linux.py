@@ -677,7 +677,7 @@ def _details(found, gtk4):
         bare[i].name = _words(_plain(got[2 * n])) or _words(got[2 * n + 1]) or bare[i].name
     for t in found:
         t.name = re.sub(r" [-–—] Memory usage [-–—] .*$", "", t.name)[:90]                  # Chrome adds that to its tabs
-        if t.role in ("checkbox", "menu item") and (t.kind not in (35, _MENU) or t.is_(_CHECKED)):
+        if t.role in ("checkbox", "menu item") and (t.kind not in (35, _MENU) or t.is_(_CHECKED)) or t.role == "button" and t.kind == 62:       # 62: a switch, or a button like Bold
             t.state = "on" if t.is_(_CHECKED) or t.is_(_PRESSED) else "off"
         elif t.role in ("tab", "option", "item") and (t.is_(_SELECTED) or t.role == "option" and t.is_(_CHECKED)):
             t.state = "selected"
