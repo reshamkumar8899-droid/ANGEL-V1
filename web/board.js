@@ -6,7 +6,7 @@ const WORDS = /\b(?:abstract|and|as|async|await|bool|boolean|break|case|catch|ch
 const PARTS = new RegExp(`(\\/\\/.*|\\/\\*.*?(?:\\*\\/|$)|<!--.*?(?:-->|$)|^\\s*#(?!include|define|if|endif|pragma|[\\w-]+\\s*[{,]).*)|("(?:[^"\\\\]|\\\\.)*"?|'(?:[^'\\\\]|\\\\.)*')|(\\b\\d[\\w.]*)|(#\\w+|<\\/?[a-zA-Z][\\w-]*|${WORDS.source})`, 'g');
 const KINDS = ['note', 'text', 'number', 'word'];
 
-let kind = '', goal = '', shown = 0, lines = [], final = '', hideIn = 0, step = null, stepShown = 0, which = '', side = 0;
+let kind = '', goal = '', shown = 0, lines = [], final = '', hideIn = 0, step = null, stepShown = 0, which = '', side = 0, under = 0;
 const box = () => $('mateBoard'), body = () => $('boardBody');
 export const board = { get open() { return box().classList.contains('open'); }, get writing() { return kind === 'code' && !final && this.open; }, get kind() { return kind; },
   get reading() { return kind === 'list' && this.open && !box().classList.contains('corner'); } };        // a list to click on: she stays with it
@@ -72,7 +72,7 @@ function listed(msg) {
   body().scrollTop = top;
   body().querySelector('.now')?.scrollIntoView({ block: 'nearest' });
   if (on) body().querySelector(`[data-id="${CSS.escape(on)}"]`)?.focus();
-  which = msg.list || ''; hideIn = msg.secret ? 25 : msg.last ? 6 : msg.corner ? 1200 : Math.min(60, 20 + msg.items.length); if (!msg.quiet) side = 0;
+  which = msg.list || ''; hideIn = msg.secret ? 25 : msg.last ? 6 : msg.corner ? 1200 : Math.min(60, 20 + msg.items.length); if (!msg.quiet) side = under = 0;
   $('boardTitle').textContent = msg.title;
   $('boardState').textContent = msg.state;
   box().classList.toggle('secret', !!msg.secret);
@@ -158,6 +158,9 @@ export function boardFrame(dt, at) {
     side ||= at.x + at.room + w + 8 < innerWidth ? 1 : -1;
     left = side > 0 ? at.x + at.room : at.x - at.room - w;
     top = at.y - h * 0.55;
+    const talk = at.talk, x = Math.min(Math.max(8, left), innerWidth - w - 8);
+    if (talk && x < talk.right && x + w > talk.left && Math.max(8, top) < talk.bottom) under = talk.bottom + 8;      // she stands so high that her words are beside her too
+    top = Math.max(top, under);
   } else if (at.x > innerWidth - w - 16 - at.room && at.y > innerHeight - h - at.room * 2) left = 16;      // she is standing there
   box().style.left = Math.min(Math.max(8, left), innerWidth - w - 8) + 'px';
   box().style.top = Math.min(Math.max(8, top), innerHeight - h - 8) + 'px';

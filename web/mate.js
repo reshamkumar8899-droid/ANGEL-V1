@@ -647,7 +647,7 @@ function placeUi() {
     said.style.top = clamp(y + (mode === 'sit' ? H * 0.38 : hipH() - 34), 8, innerHeight - 40) + 'px';
   }
   if (wordsAt < words.length) showWords(tick);
-  boardFrame(tick, { x, y: y - H * 0.1, room: max(H * 0.42, 166) });      // the speech bubble fits in between
+  boardFrame(tick, { x, y: y - H * 0.1, room: max(H * 0.42, 166), talk: bubble.classList.contains('open') && bubble.getBoundingClientRect() });      // the speech bubble fits in between
   const doing = $('mateDoing');
   if (doing.classList.contains('open')) {
     doing.style.left = clamp(x - doing.offsetWidth / 2, 8, innerWidth - doing.offsetWidth - 8) + 'px';
@@ -673,7 +673,7 @@ function clockText({ label, until, since, text }) {
   return `${label} ${text || (h ? h + ':' + two(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + two(s % 60)}`;
 }
 function showClocks() {
-  const now = clocks.map(clockText).join('  ·  '), el = $('mateClock');
+  const now = clocks.slice(0, 2).map(clockText).join('  ·  ') + (clocks.length > 2 ? `  ·  +${clocks.length - 2}` : ''), el = $('mateClock');
   if (el.textContent !== now) { el.textContent = now; clockSize = [el.offsetWidth, el.offsetHeight]; }
 }
 function setClocks(list) {

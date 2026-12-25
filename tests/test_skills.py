@@ -741,3 +741,23 @@ def test_the_same_plan_only_once(busy_bee):
     assert "planned already" in busy_bee.tell("run my good morning routine every weekday at 8")
     assert len(busy_bee._reminders.pending()) == 1
     assert "I'll start good morning" in busy_bee.tell("every weekday at 9 run my good morning routine")
+
+
+def test_a_planned_routine_waits_for_the_user(busy_bee, monkeypatch):
+    import routines
+    sent, gone = [], [True, True, False]
+    monkeypatch.setattr(routines, "CHECK", 0.01)
+    monkeypatch.setattr(routines, "away", lambda a: gone.pop(0) if gone else False)
+    monkeypatch.setattr(busy_bee, "_send_thread", sent.append)
+
+    def plan(name):
+        routines.due(busy_bee, name)
+        for t in threading.enumerate():
+            if t is not threading.current_thread() and t.name.endswith("(wait)"):
+                t.join(5)
+    plan("good morning")
+    assert sent == ["run the routine good morning"] and routines.state(busy_bee).late == "good morning"         # she asks first
+    plan("good morning")
+    assert len(sent) == 2 and not routines.state(busy_bee).late
+    plan("deleted long ago")
+    assert len(sent) == 2
