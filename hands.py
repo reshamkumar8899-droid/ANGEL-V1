@@ -1029,7 +1029,11 @@ class Hands:
                     now = focused()
                     there = now and name_at((now[1][0] + now[1][2]) // 2, (now[1][1] + now[1][3]) // 2)
                     name, role = there[:2] if there else (name, role)
-                if role and (kind == "press" or role in ("button", "link", "menu item", "checkbox")):
+                if role == "text box":
+                    import textbox
+                    if kind == "press" and 13 in parse_keys(step["keys"]) and textbox.here(False).lines is False:      # with one line only, shift+enter sends it like Enter
+                        why = f"press Enter in \"{w.label[:50]}\""
+                elif role and (kind == "press" or role in ("button", "link", "menu item", "checkbox")):
                     why = risk({"do": "click"}, Element(name, role, (0, 0, 0, 0)), w.label)
             if why and why.startswith("press Enter") and enter_is_harmless(w, self.box):
                 why = ""

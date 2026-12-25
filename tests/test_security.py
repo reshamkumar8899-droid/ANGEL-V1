@@ -9,6 +9,7 @@ import angel
 import apps
 import hands
 import settings
+import textbox
 from test_angel import desk, engine, pytestmark_hands  # noqa: F401
 
 
@@ -20,7 +21,6 @@ from test_angel import desk, engine, pytestmark_hands  # noqa: F401
     ("News - Google Chrome", "chrome", "News - Google Chrome", False),
     ("All items", "1password", "", True), ("Vault", "enpass", "", True), ("Letter - Notepad", "notepad", "", False)])
 def test_a_private_window_is_hidden_from_every_brain_on_the_internet(engine, monkeypatch, title, app, name, hidden):  # noqa: F811
-    import textbox
     window = types.SimpleNamespace(hwnd=1, title=title, pid=1, rect=(0, 0, 500, 500), program=app, app=app, shell="", terminal=False)
     monkeypatch.setattr(textbox, "window_name", lambda w: name)
     monkeypatch.setattr(engine.hands(), "look", lambda: (window, [hands.Element("my bank", "text box", (0, 0, 50, 20), False, "hunter2")]))
@@ -127,7 +127,10 @@ def test_no_key_presses_a_button_like_send_without_a_question(desk, monkeypatch)
         assert desk.h.do(step).startswith("Okay, I"), step
     assert desk.asked == ['press "Delete all"'] * 5 and len(desk.open) == 3
     monkeypatch.setattr(hands, "writing_in", lambda: ("Message", "text box"))
-    assert desk.h.do({"do": "press", "keys": "shift+enter"}) == "" and len(desk.asked) == 5         # a new line in a chat
+    monkeypatch.setattr(textbox, "here", lambda patient=True: textbox.Box(lines=False))
+    assert desk.h.do({"do": "press", "keys": "shift+enter"}).startswith("Okay, I") and desk.asked[5:] == ['press Enter in "YouTube - Google Chrome"']      # a form with one line is sent by it
+    monkeypatch.setattr(textbox, "here", lambda patient=True: textbox.Box(lines=True))
+    assert desk.h.do({"do": "press", "keys": "shift+enter"}) == "" and len(desk.asked) == 6         # a new line in a chat
 
 
 @pytestmark_hands
