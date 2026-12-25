@@ -200,3 +200,11 @@ def test_cancel_that_counts_while_she_still_says_what_she_did(her, monkeypatch):
         time.sleep(0.01)
     her.engine._speaking.clear()
     assert sent == ["cancel that"]
+
+
+@pytest.mark.parametrize("yes", ["yes", "yes please", "Yes, please!", "ok", "sure", "add it", "haan", "हाँ"])
+def test_yes_please_puts_it_on_the_list(her, yes):
+    her("add milk to my shopping list")
+    assert "Should I add it" in her("is bread on my shopping list")
+    her(yes)
+    assert her.list() == ["milk", "bread"]

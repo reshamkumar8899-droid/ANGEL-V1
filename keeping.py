@@ -1222,7 +1222,7 @@ def follow_up(angel, message: str):
         return "[gesture:nod] Okay!"
     if what == "add it":
         s.asked = None
-        return add(angel, *more) if here.yes_or_no(text) or re.fullmatch(r"(?:add|put) (?:it|that|them)(?: (?:to|on) .+| there)?", text, re.I) else None
+        return add(angel, *more) if here.yes_or_no(text) or here.yes_or_no(message) or re.fullmatch(r"(?:add|put) (?:it|that|them)(?: (?:to|on) .+| there)?", text, re.I) else None
     if message.strip().endswith(("?", "؟", "？")) or here.yes_or_no(text) or knows(message) and what != "note":
         s.asked = None
         return None
