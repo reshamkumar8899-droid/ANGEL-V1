@@ -1,6 +1,7 @@
 # Core AI
 google-genai>=0.5
 openai>=1.55.3
+httpx>=0.27
 python-dotenv>=1.0
 
 # Web Search (free, no API key needed)

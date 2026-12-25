@@ -306,7 +306,7 @@ def test_opened_twice_ends_quietly_and_she_comes_forward(monkeypatch, door, caps
 def test_opened_once_more_she_shows_herself(monkeypatch):
     sent, pages = [], []
     monkeypatch.setattr(angel, "open_page", lambda: pages.append(1))
-    e = types.SimpleNamespace(_loop=1, _clients={1}, _window=1, _emit=lambda kind, data: sent.append(kind))
+    e = types.SimpleNamespace(_loop=1, _reachable=True, _clients={1}, _window=1, _emit=lambda kind, data: sent.append(kind))
     monkeypatch.setattr(angel, "engine", e)
     assert angel.awake() == "here" and angel.KNOCKS["come back"]() is None and sent == ["come_back"]
     monkeypatch.setattr(angel, "in_browser", lambda: True)
@@ -684,6 +684,26 @@ def test_autostart_tells_the_real_state(home, girl, monkeypatch):
     now.clear()
     update.message(girl, {"type": "autostart", "on": True})
     assert girl.sent[-1][1]["autostart"] is False and "didn't work" in girl.sent[-1][1]["state"]
+
+
+def test_every_library_she_uses_is_installed():
+    """A library that only came along with another one is missing on a new computer the day the other one drops it."""
+    import ast
+    import glob
+    with open(os.path.join(ROOT, "requirements.txt"), encoding="utf-8") as f:
+        named = {re.split(r"[^\w-]", line, maxsplit=1)[0].lower() for line in f if line.strip() and not line.startswith("#")}
+    package = {"PIL": "pillow", "Xlib": "python-xlib", "dotenv": "python-dotenv", "google": "google-genai", "edge_tts": "edge-tts", "faster_whisper": "faster-whisper", "Quartz": "pyobjc-framework-quartz",
+               "AppKit": "pyobjc-framework-quartz", "objc": "pyobjc-framework-quartz", "ApplicationServices": "pyobjc-framework-applicationservices"}
+    extra = {"TTS", "torch", "pygame"}          # she works without them
+    files = glob.glob(os.path.join(ROOT, "*.py")) + [os.path.join(ROOT, "start.pyw")]
+    own = {os.path.splitext(os.path.basename(f))[0] for f in files}
+    for file in files:
+        with open(file, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        for n in ast.walk(tree):
+            for m in [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) and not n.level else []:
+                m = m.split(".")[0]
+                assert m in sys.stdlib_module_names or m in own | extra or package.get(m, m) in named, f"{m} in {file}"
 
 
 # ── The files of a release ────────────────────────────────

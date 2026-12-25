@@ -1087,6 +1087,7 @@ class AngelEngine:
         self._available_models = []
         self._clients     = set()       # all connected WebSocket clients
         self._loop        = None
+        self._reachable   = False               # her window can connect
         self._memory      = AngelMemory(db_path)
         self._reminders   = AngelReminders()
         self._reminders.special = lambda label: skills.reminded(self, label)
@@ -3647,6 +3648,7 @@ async def run_ws():
         max_size=64 * 1024,
     ):
         print(f"[Angel] WebSocket on ws://127.0.0.1:{WS_PORT}")
+        engine._reachable = True
         await asyncio.Future()          # run forever
 
 
@@ -3753,7 +3755,7 @@ def good_night():
 
 
 def awake() -> str:
-    return "starting" if not engine or not engine._loop else "here" if engine._clients else "awake"
+    return "here" if engine and engine._clients else "awake" if engine and engine._reachable else "starting"
 
 
 KNOCKS = {"come back": welcome, "auto": lambda: None, "awake?": awake, "close": good_night, "window": welcome,

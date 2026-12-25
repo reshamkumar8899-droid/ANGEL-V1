@@ -25,7 +25,7 @@ install_angel() {
   }
   refused=
   may() {                                   # who doesn't give the password once isn't asked for every little thing again
-    [ -z "$refused" ] && command -v sudo >/dev/null && sudo -v && return 0
+    [ -z "$refused" ] && command -v sudo >/dev/null && { sudo -n true 2>/dev/null || sudo -v; } && return 0
     refused=yes; return 1
   }
   bring() {                                 # bring <apt names> <dnf names> <pacman names> <zypper names>
