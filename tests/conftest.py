@@ -53,6 +53,19 @@ def no_game_in_front(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_keys_and_programs(monkeypatch):
+    """A test that forgets to replace these doesn't press a key or open something for somebody who works on this computer."""
+    def refuse(*args, **more):
+        raise AssertionError(f"a test wanted to press or open something: {args[1:] or args}")
+    if os.name == "nt":
+        monkeypatch.setattr(os, "startfile", refuse)
+        if "angel" in sys.modules:
+            monkeypatch.setattr(sys.modules["angel"].AngelEngine, "_press", refuse)
+        if "hands_windows" in sys.modules:
+            monkeypatch.setattr(sys.modules["hands_windows"], "_send", refuse)
+
+
+@pytest.fixture(autouse=True)
 def nobody_presses_escape(monkeypatch):
     """Somebody uses the computer while the tests run, and Esc stops her hands."""
     here = sys.modules.get("hands")
