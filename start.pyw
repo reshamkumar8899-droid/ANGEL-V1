@@ -128,8 +128,8 @@ def work(args, splash) -> str:
         os.environ.pop("ANGEL_UPDATING", None)
         update.clean_up()
         splash.text = "Angel is waking up"
-    elif update.unfinished():
-        update.back()
+    else:
+        update.mend()
     if not starting.prepared():
         splash.text = "Angel is getting ready. This can take a few minutes"
         if not starting.set_up() and not os.path.exists(os.path.join(HERE, ".venv", "installed.txt")):

@@ -405,6 +405,14 @@ def unfinished() -> bool:
     return now.get("step") in ("changing", "trying") and now.get("by") != os.environ.get("ANGEL_UPDATING", "-") and not going_on()
 
 
+def mend():
+    """Before every start: finish what a power failure cut off"""
+    if unfinished():
+        back()
+    if "ANGEL_UPDATING" not in os.environ and os.path.isdir(os.path.join(WORK, "backup")) and not going_on():
+        clean_up()
+
+
 # ── The update itself ─────────────────────────────────────
 def _tell(engine, state: str, busy=True):
     _now.update(state=state, busy=busy)
@@ -639,8 +647,7 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["put"]:                # for the installers: python update.py put <new files> <her folder>
         put(sys.argv[2], sys.argv[3])
     elif sys.argv[1:2] == ["mend"]:             # ANGEL.bat and ANGEL.sh, before they start her
-        if unfinished():
-            back()
+        mend()
     elif sys.argv[1:2] == ["apply"]:            # Mac and Linux, in the place of the Angel who was there
         rest = sys.argv[2:]
         good = apply()

@@ -557,8 +557,9 @@ def test_switched_off_in_the_middle(ready, monkeypatch):
     assert update.going_on() and not update.unfinished()                 # as long as the first one lives
     monkeypatch.setattr(starting, "alive", lambda pid: False)
     assert update.unfinished()
-    update.back()
+    update.mend()
     assert (ready / "angel.py").read_text() == "old" and (ready / "gone.py").exists() and not (ready / "brand").exists() and not update.unfinished()
+    assert [p.name for p in (ready / ".update").iterdir()] == ["state.json"]
 
 
 def test_an_avatar_in_the_place_of_hers_stays(home, tmp_path):
