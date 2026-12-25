@@ -200,6 +200,8 @@ def focus(hwnd) -> bool:
     if user32.GetForegroundWindow() != hwnd:
         user32.keybd_event(0x12, 0, 0, 0)        # Windows allows the switch right after an Alt press
         user32.SetForegroundWindow(hwnd)
+        for up in (0, 2):                           # a key that nobody uses: Alt alone would open the menu there, and then the next letters choose in it
+            user32.keybd_event(0xE8, 0, up, 0)
         user32.keybd_event(0x12, 0, 2, 0)
         for _ in range(20):
             if user32.GetForegroundWindow() == hwnd:
