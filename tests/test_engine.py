@@ -387,3 +387,18 @@ def test_an_error_is_told_in_her_words(her, monkeypatch):
     monkeypatch.setattr(her.engine, "_process", broken)
     her.engine._send_thread("hello there")
     assert said == ["Oh no, something went wrong, Daddy. Can you ask me again?"]
+
+
+@pytest.mark.parametrize("words", ["undo", "undo that", "no, undo it", "never mind"])
+def test_undo_answers_her_question(her, monkeypatch, words):
+    started, stopped = [], []
+    monkeypatch.setattr(her.engine, "_send_thread", lambda text, *a, **k: started.append(text))
+    monkeypatch.setattr(her.engine, "stop_hands", lambda: stopped.append(1) or her.engine.answer(False))
+    her.engine._answer = "waiting"
+    her.engine._busy.acquire()
+    try:
+        her.engine.send_message(words)
+    finally:
+        her.engine._busy.release()
+    time.sleep(0.05)
+    assert her.engine._answer == "no" and not started

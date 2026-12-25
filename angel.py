@@ -2195,6 +2195,9 @@ class AngelEngine:
         if self._answer == "waiting" and yes_or_no(message) is not None:
             self.answer(yes_or_no(message))
             return
+        if self._answer == "waiting" and UNDO_RE.fullmatch(message):         # not Ctrl+Z as well
+            self.answer(False)
+            return
         self._last_seen = time.time()
         if self._writer.reader.hears(message):
             return
