@@ -370,3 +370,20 @@ def test_nine_in_the_morning_is_nine_also_when_the_clocks_change():
 @pytest.mark.parametrize("message", [".", "?!?!", "…", "😀😀", "!!!", "\u202e\u202c", "[gesture:wave]", '"' * 3000, "(" * 3000, "a, b, " * 700, "1" * 3500])
 def test_odd_messages_are_talk_and_no_error(her, message):
     assert her(message) == "Mhm."
+
+
+@pytest.mark.parametrize("answer", ["", None, "  \n ", "[gesture:nod]", "[gesture:nod] "])
+def test_an_answer_without_words(her, monkeypatch, answer):
+    monkeypatch.setattr(her.engine, "_think", lambda *a, **k: answer)
+    assert "Try rephrasing" in her("how are you?")
+
+
+def test_an_error_is_told_in_her_words(her, monkeypatch):
+    said = []
+    monkeypatch.setattr(her.engine, "_emit", lambda kind, data: said.append(data["content"]) if kind == "message" else None)
+
+    def broken(message):
+        raise KeyError("C:/secret/place.py")
+    monkeypatch.setattr(her.engine, "_process", broken)
+    her.engine._send_thread("hello there")
+    assert said == ["Oh no, something went wrong, Daddy. Can you ask me again?"]

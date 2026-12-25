@@ -2940,10 +2940,11 @@ class AngelEngine:
             if not self._cancelled:
                 self._process(message)
         except Exception as e:
-            print(f"[Angel] Error: {e}")
+            print(f"[Angel] Error: {type(e).__name__}: {str(e)[:300]}")
             self._emit("status", {"state": "LISTENING"})
-            self._emit("message", {"role": "assistant", "content": f"Error, Daddy: {str(e)[:200]}"})
-            self._speak("Oh no, something went wrong, Daddy. Can you ask me again?")
+            sorry = "Oh no, something went wrong, Daddy. Can you ask me again?"
+            self._emit("message", {"role": "assistant", "content": sorry})
+            self._speak(sorry)
         finally:
             if not self._speaking.is_set():     # never stay on "thinking": the message box is locked then
                 self._emit("status", {"state": "LISTENING"})
@@ -3325,7 +3326,7 @@ class AngelEngine:
             return
 
         text = response.text
-        if not text:                     # blocked / empty response
+        if not self._parse_gestures(text or "")[0]:                     # blocked, empty, or only a gesture
             text = "I couldn't put an answer together for that one, Daddy. Try rephrasing?"
             self._emit("message", {"role": "assistant", "content": text})
             self._speak(text)
@@ -3372,7 +3373,7 @@ class AngelEngine:
         if self._cancelled:
             return
 
-        if not text:
+        if not self._parse_gestures(text or "")[0]:
             text = "I couldn't put an answer together for that one, Daddy. Try rephrasing?"
             self._emit("message", {"role": "assistant", "content": text})
             self._speak(text)
