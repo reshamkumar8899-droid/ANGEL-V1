@@ -211,7 +211,7 @@ def missed(angel) -> list:
     lost = [{"type": "history", "messages": [t for t in talk if t[1]]}]
     if angel._answer == "waiting" and angel._question:
         question = soul.named(angel._question, angel._said)
-        lost += [{"type": "message", "role": "assistant", "content": question}, {"type": "confirm", "text": question}]
+        lost += [{"type": "message", "role": "assistant", "content": question}, {"type": "confirm", "text": question, "id": angel._asking}]
     return lost
 
 

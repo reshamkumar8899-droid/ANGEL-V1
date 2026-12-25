@@ -602,3 +602,52 @@ def test_new_words_cut_off_what_she_says_about_the_order_before(her, monkeypatch
         time.sleep(0.01)
     engine._interrupt.set()
     assert time.time() - began < 8 and sorted(her.list("shopping")) == ["eggs", "milk", "rice", "salt", "tea"]
+
+
+@pytest.fixture
+def asks(her, monkeypatch):
+    """asks(action) asks for real, in a thread. asks.answers = {action: her answer}, asks.sent = the questions that a window got"""
+    engine, answers, sent = her.engine, {}, []
+    monkeypatch.setattr(engine, "_confirm", angel.AngelEngine._confirm.__get__(engine))
+    monkeypatch.setattr(engine, "_emit", lambda kind, data: sent.append(data) if kind == "confirm" else None)
+    monkeypatch.setattr(engine, "hands", lambda: types.SimpleNamespace(check=lambda: None, playing=lambda: False))
+
+    def ask(action):
+        def run():
+            answers[action] = engine._confirm(action)
+        threading.Thread(target=run, daemon=True).start()
+
+    def until(true):
+        end = time.time() + 5
+        while not true() and time.time() < end:
+            time.sleep(0.005)
+        assert true()
+    ask.answers, ask.sent, ask.until = answers, sent, until
+    return ask
+
+
+def test_a_yes_is_only_for_one_question(her, asks):
+    asks("clear your list")
+    asks.until(lambda: len(asks.sent) == 1)
+    asks("shut the computer down")
+    time.sleep(0.2)
+    her.engine.answer(True)
+    asks.until(lambda: asks.answers.get("clear your list"))
+    asks.until(lambda: len(asks.sent) == 2)
+    assert "shut the computer down" not in asks.answers
+    her.engine.answer(False)
+    asks.until(lambda: asks.answers.get("shut the computer down") is False)
+
+
+def test_a_late_click_doesnt_count_for_the_next_question(her, asks):
+    asks("clear your list")
+    asks.until(lambda: len(asks.sent) == 1)
+    her.engine.answer(False)
+    asks.until(lambda: "clear your list" in asks.answers)
+    asks("shut the computer down")
+    asks.until(lambda: len(asks.sent) == 2)
+    her.engine.answer(True, asks.sent[0]["id"])
+    time.sleep(0.2)
+    assert "shut the computer down" not in asks.answers
+    her.engine.answer(True, asks.sent[1]["id"])
+    asks.until(lambda: asks.answers.get("shut the computer down"))

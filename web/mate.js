@@ -755,7 +755,7 @@ addEventListener('contextmenu', e => {
 });
 
 // ── Speech bubble, message box, menu ──────────────────────
-let hideAt = 0, asking = false, hearing = false, aloud = true;
+let hideAt = 0, question, asking = false, hearing = false, aloud = true;
 /** Her words appear one by one while she talks. The rest is already there, but not visible, so the bubble keeps its size. */
 let words = '', wordsAt = 0, wordsShown = -1;
 function showWords(dt) {
@@ -818,7 +818,7 @@ addEventListener('blur', () => {
   closeMenu();
   if (grab) { const hand = grab; grab = null; if (mode === 'drag') putDown(hand); }      // the button may come up in another program
 });
-function answer(yes) { send({ type: 'answer', yes }); api.blur(); }
+function answer(yes) { send({ type: 'answer', yes, id: question }); api.blur(); }
 $('mateYes').onclick = () => answer(true);
 $('mateNo').onclick = () => answer(false);
 addEventListener('keydown', e => { if (e.key === 'Escape') { closeComposer(); closeMenu(); api.blur(); } });
@@ -994,7 +994,7 @@ window.mateEvent = msg => {
   if (msg.type === 'notice') { $('mateHeard').textContent = msg.text; $('mateHeard').classList.add('open'); heardUntil = clock + 5; }
   if (['heard', 'confirm', 'doing', 'board'].includes(msg.type) || msg.type === 'message' && clock - toldAt > 14) wakeUp();
   if (msg.type === 'heard') { $('mateHeard').textContent = msg.text; $('mateHeard').classList.add('open'); heardUntil = clock + 4; calmUntil = clock + 4; }
-  if (msg.type === 'confirm') { asking = true; bubble.classList.add('open', 'asking'); setWorking(false); }
+  if (msg.type === 'confirm') { asking = true; question = msg.id; bubble.classList.add('open', 'asking'); setWorking(false); }
   if (msg.type === 'confirm_done') { asking = false; bubble.classList.remove('asking'); hideAt = 0; if (job) setWorking(true); }
 };
 function setPlace(p) {

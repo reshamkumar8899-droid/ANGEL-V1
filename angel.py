@@ -1199,6 +1199,9 @@ class AngelEngine:
         self._ended       = ""                  # how her last work with mouse and keyboard ended, for a routine
         self._answer      = None                # her open yes/no question
         self._question    = ""                  # and its words
+        self._asking      = 0                   # and its number
+        self._asked_out   = 0.0                 # when the last one was over
+        self._one_question = threading.Lock()
         self._answered    = threading.Event()
         self._asked_at    = 0.0                 # when she asked it
         self._said_yes    = 0.0                 # when the last one got its yes
@@ -2343,8 +2346,11 @@ class AngelEngine:
         self.answer(False)
         self._glide_done.set()
 
-    def answer(self, yes: bool):
-        if self._answer == "waiting":
+    def answer(self, yes: bool, number=None):
+        """number: the question a click belongs to. Words have none."""
+        if self._answer == "waiting" and number in (None, self._asking):
+            if yes and number is None and time.time() - self._asked_at < 0.7 and self._asked_at - self._asked_out < 0.7:      # said to the question that was just there
+                return
             if yes and time.time() - self._said_yes < 0.7:      # the second half of a double click on the question before
                 return
             self._said_yes = time.time() if yes else 0.0
@@ -2354,13 +2360,22 @@ class AngelEngine:
     def _confirm(self, action: str) -> bool:
         """Ask before anything that sends, deletes, pays or can't be undone."""
         newest, question = self._newest, self._local(f"Should I {action}, Daddy?")
+        while not self._one_question.acquire(timeout=0.1):          # a click on her board can ask, too
+            self.hands().check()
+        try:
+            return (self._working or newest == self._newest) and self._ask_now(question, newest)
+        finally:
+            self._one_question.release()
+
+    def _ask_now(self, question: str, newest: int) -> bool:
         self._question = question
+        self._asking += 1
         self.hands().check()
         self._answered.clear()                  # first: a very quick "yes" must not be wiped out
         self._asked_at = time.time()
         self._answer = "waiting"
         self._emit("doing", {"text": "Waiting for your answer"})
-        self._emit("confirm", {"text": question})
+        self._emit("confirm", {"text": question, "id": self._asking})
         self._emit("message", {"role": "assistant", "content": question})
         self._say_aside(question)
         until = time.time() + 45
@@ -2369,7 +2384,7 @@ class AngelEngine:
                 self.hands().check()            # Esc
             yes = self._answer == "yes"
         finally:
-            self._answer = None
+            self._answer, self._asked_out = None, time.time()
             if not self._working:               # a question without a job: "Waiting for your answer" goes away
                 self._emit("hand_free", {})
             self._emit("confirm_done", {})
@@ -3862,7 +3877,7 @@ async def ws_handler(websocket):
                     if msg.get("id") == engine._glide_id:
                         engine._glide_done.set()
                 elif t == "answer":
-                    engine.answer(msg.get("yes") is True)
+                    engine.answer(msg.get("yes") is True, msg.get("id"))
                 elif t == "stop":
                     engine.stop_hands()
                 elif t in ("pat", "dropped", "picked", "seated"):           # may take a while in other languages
