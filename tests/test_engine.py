@@ -549,3 +549,8 @@ def test_stop_is_also_for_the_orders_that_wait(her):
     while her.engine._line and time.time() < end:
         time.sleep(0.01)
     assert her.list("shopping") == []
+
+
+@pytest.mark.parametrize("thing, said", [("eggs", "Eggs are"), ("milk", "Milk is"), ("hummus", "Hummus is"), ("bananas", "Bananas are"), ("swiss", "Swiss is"), ("دودھ", "دودھ is")])
+def test_eggs_are_on_the_list(her, thing, said):
+    assert her(f"add {thing} to my shopping list").startswith(said)

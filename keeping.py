@@ -83,6 +83,11 @@ def key(text: str) -> tuple:
     return tuple(_one(w) for w in tokens(text) if w not in _EMPTY) or tuple(tokens(text))
 
 
+def is_are(things: list) -> str:
+    """"Milk is", but "eggs are\""""
+    return "is" if len(things) == 1 and not re.search(r"[^\Wsui]s$", things[0], re.I) else "are"
+
+
 def and_(some: list) -> str:
     """milk, eggs and bread"""
     some = [str(s) for s in some]
@@ -574,7 +579,7 @@ def add(angel, what: str, name: str, whole=False):
         state(angel).added = ("item", ids, time.time())
         angel.can_undo(lambda: take_back(angel) if state(angel).added else None)
         refresh(angel, name)
-    have = f"{and_(again)} {'is' if len(again) == 1 else 'are'} on it already"
+    have = f"{and_(again)} {is_are(again)} on it already"
     if not new:
         return f"[gesture:nod] {capital(have)}, Daddy."
     return "[gesture:nod] " + _on(new, name, "on") + (f" {capital(have)}." if again else "")
@@ -585,7 +590,7 @@ def _on(things: list, name: str, where: str) -> str:
     some = and_(things) if len(things) <= 5 else f"{len(things)} things"
     if name == "to-do" and len(things) <= 5:
         return f"{capital(where)} your {called(name)}: {some}."
-    return f"{capital(some)} {'is' if len(things) == 1 else 'are'} {where} your {called(name)}."
+    return f"{capital(some)} {is_are(things)} {where} your {called(name)}."
 
 
 def add_to(angel, m):
@@ -774,7 +779,7 @@ def _ticked(angel, found: list, done=True) -> str:
         _touch(angel, n)
         refresh(angel, n)
     if not done:
-        return f"[gesture:nod] Okay, {and_([r[2] for r in found[:5]])} {'is' if len(found) == 1 else 'are'} open again."
+        return f"[gesture:nod] Okay, {and_([r[2] for r in found[:5]])} {is_are([r[2] for r in found])} open again."
     left = sum(not r[3] for r in lists(angel).get(next(iter(names)), []))
     what = and_([r[2] for r in found]) if len(found) < 5 else f"{len(found)} things"
     if len(names) == 1 and not left:
