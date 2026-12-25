@@ -919,11 +919,13 @@ function placeUi() {
     bubble.style.left = Math.round(best[1]) + 'px'; bubble.style.top = Math.round(best[2]) + 'px';
   }
   const ear = $('mateEar'), said = $('mateHeard');
+  let box = composer.classList.contains('open') && clamp(y + (mode === 'sit' ? H * 0.4 : hipH() - 40), 8, innerHeight - 62);
+  const line = (e, top) => { if (box === false) return top; box -= e.offsetHeight + 6; return max(8, box); };      // the message box is at the same place: these lines go above it
   if (hearing) { ear.style.left = x + H * 0.13 + 'px'; ear.style.top = headY() - H * 0.1 + 'px'; }
   if (said.classList.contains('open')) {
     if (clock > heardUntil) said.classList.remove('open');
     said.style.left = clamp(x - said.offsetWidth / 2, 8, innerWidth - said.offsetWidth - 8) + 'px';
-    said.style.top = clamp(y + (mode === 'sit' ? H * 0.38 : hipH() - 34), 8, innerHeight - 40) + 'px';
+    said.style.top = line(said, clamp(y + (mode === 'sit' ? H * 0.38 : hipH() - 34), 8, innerHeight - 40)) + 'px';
   }
   if (wordsAt < words.length) showWords(tick);
   boardFrame(tick, { x, y: y - H * 0.1, room: max(H * 0.42, 166), talk: bubble.classList.contains('open') && bubble.getBoundingClientRect(), aside,
@@ -931,13 +933,13 @@ function placeUi() {
   const doing = $('mateDoing');
   if (doing.classList.contains('open')) {
     doing.style.left = clamp(x - doing.offsetWidth / 2, 8, innerWidth - doing.offsetWidth - 8) + 'px';
-    doing.style.top = clamp(y + (mode === 'sit' ? H * 0.38 : hipH() - 34) + (said.classList.contains('open') ? said.offsetHeight + 6 : 0), 8, innerHeight - 40) + 'px';
+    doing.style.top = line(doing, clamp(y + (mode === 'sit' ? H * 0.38 : hipH() - 34) + (said.classList.contains('open') ? said.offsetHeight + 6 : 0), 8, innerHeight - 40)) + 'px';
   }
   const time = $('mateClock');
   if (clocks.length) {
     time.classList.toggle('open', !said.classList.contains('open') && !doing.classList.contains('open') && !gaming);
     time.style.left = clamp(x - clockSize[0] / 2, 8, innerWidth - clockSize[0] - 8) + 'px';
-    time.style.top = clamp(y + (mode === 'sit' ? H * 0.38 : hipH() + 4), 8, innerHeight - clockSize[1] - 4) + 'px';
+    time.style.top = line(time, clamp(y + (mode === 'sit' ? H * 0.38 : hipH() + 4), 8, innerHeight - clockSize[1] - 4)) + 'px';
   }
   if (composer.classList.contains('open')) {
     composer.style.left = clamp(x, composer.offsetWidth / 2 + 8, innerWidth - composer.offsetWidth / 2 - 8) + 'px';
