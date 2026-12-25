@@ -82,6 +82,8 @@ function handleEvent(msg) {
       setName(msg.settings.CALL_ME);
       body = msg.settings.AVATAR;
       if (!isOverlayMode) window.wearAvatar?.(body);
+      signs = {}; showSign();
+      (msg.signs || []).forEach(showSign);
       toHer(msg);
       showWake(msg.wake_on !== false);
       // Show model picker for OpenAI-compatible backends
@@ -117,6 +119,9 @@ function handleEvent(msg) {
     case 'lips':
       isOverlayMode ? toHer(msg) : window.angelLips?.(msg);
       break;
+    case 'sign':            // she writes down what is said, or reads something out
+      showSign(msg);
+      break;
     case 'pong':
       break;
     default:
@@ -128,6 +133,19 @@ function handleEvent(msg) {
       break;
   }
 }
+
+// The sign that stays for as long as she writes down everything, or reads to the user
+let signs = {};
+function showSign(msg) {
+  if (msg) signs[msg.kind] = msg.on ? msg : null;
+  const now = signs.dictation || signs.reading, box = document.getElementById('mateSign');
+  box.classList.toggle('open', !!now);
+  if (!now) return;
+  box.dataset.kind = now.kind;
+  box.classList.toggle('waits', !!now.waits);
+  for (const part of ['title', 'words', 'hint']) document.getElementById('sign' + part[0].toUpperCase() + part.slice(1)).textContent = now[part] || '';
+}
+document.getElementById('signStop').onclick = () => send({ type: 'writing', do: 'stop' });
 
 // Reset the mic button/state (backend finished listening, or the connection dropped)
 function resetMic() {

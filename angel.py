@@ -1133,6 +1133,7 @@ class AngelEngine:
         self._luna_problem = None               # why Luna can't answer
         self._lines_turn  = 0                   # a new voice was chosen: fetch the sound of her quick answers again
         self._journal     = panel.Journal(self._memory)     # what she did on the computer
+        self._writer      = writing.Writer(self)            # dictation, reading out loud and the text the user is busy with
         if autostart:
             threading.Thread(target=self._init_all, daemon=True).start()
 
@@ -1596,14 +1597,14 @@ class AngelEngine:
     @property
     def VOICE_STYLE(self) -> dict:
         """Light and lively, or as the user and her manner want it"""
-        speed = settings.number("VOICE_SPEED") + {"calm": -4, "professional": 2}.get(soul.manner(), 8)
+        speed = settings.number("VOICE_SPEED") + {"calm": -4, "professional": 2}.get(soul.manner(), 8) + self._writer.reader.speed
         pitch = settings.number("VOICE_PITCH") + (0 if settings.man() else {"calm": 4, "professional": 0}.get(soul.manner(), 12))
         return {"rate": f"{speed:+d}%", "pitch": f"{pitch:+d}Hz"}
 
     def _voice_for(self, text: str) -> str:
         """Her own voice speaks most languages. Some sound better with a voice from there."""
         native = {} if languages.english(text) else languages.MEN if settings.man() else languages.VOICES
-        return native.get(self._tongue) or self.EDGE_VOICE
+        return native.get(self._tongue if self._writer.reader.tongue is None else self._writer.reader.tongue) or self.EDGE_VOICE
 
     def _make_pyttsx3(self):
         import pyttsx3
@@ -1612,7 +1613,7 @@ class AngelEngine:
             if any(k in (v.name or "").lower() for k in (("david", "mark", "george") if settings.man() else ("zira", "hazel", "female", "woman"))):
                 engine.setProperty("voice", v.id)
                 break
-        engine.setProperty("rate", round(170 * (1 + settings.number("VOICE_SPEED") / 100)))
+        engine.setProperty("rate", round(170 * (1 + (settings.number("VOICE_SPEED") + self._writer.reader.speed) / 100)))
         engine.setProperty("volume", settings.number("VOICE_VOLUME") / 100)
         return engine
 
@@ -1655,7 +1656,7 @@ class AngelEngine:
             from ears import Ears
             self._ears = Ears(self.heard, lambda on: self._emit("ear", {"on": on}), self._trouble)
             self._ears.on = self._wake_active
-            self._ears.awake = lambda: time.time() < self._awake_until + 3
+            self._ears.awake = lambda: time.time() < self._awake_until + 3 or self._writer.dictation.on
             self._ears.spoke = lambda: self._last_spoke
             self._ears.hint = self._hinted
             self._ears.start()
@@ -1725,6 +1726,7 @@ class AngelEngine:
     def hush(self):
         """Stop talking right now."""
         if self._speaking.is_set():
+            self._writer.reader.hushed = True
             self._interrupt.set()
             for _ in range(40):
                 if not self._speaking.is_set():
@@ -1770,12 +1772,17 @@ class AngelEngine:
             if not answer or (held or clear) and began >= self._asked_at:
                 self.answer(answer)
             return
+        if not held and not button and self._writer.dictation.hears(text, clear):
+            return
+        if clear and self._writer.reader.hears(ask or text):        # "pause", "faster" while she reads
+            self._emit("heard", {"text": text})
+            return
         if (self._working or self._busy.locked() or self._speaking.is_set()) and is_stop(ask or text):
             self._emit("heard", {"text": text})
             self.send_message("stop")
             return
         awake = began < self._awake_until and (self._just_called or not over_her)
-        if held or button or name:
+        if held or button or name or clear and self._writer.reader.wants(text):
             self._without_name = 0
         else:                                   # only going on with the talk: not for noise, a TV or while she thinks
             if not awake or not clear or self._without_name >= 5 or self._busy.locked():
@@ -1795,7 +1802,7 @@ class AngelEngine:
     def _hinted(self, text: str, began: float, clear=True):
         """The user takes a breath in the middle of a sentence. "Angel, open Notepad and ..." is enough to open Notepad."""
         from ears import called
-        if not clear or self._busy.locked() or self._speaking.is_set() or began < self._last_spoke + 0.4 or self._locked():
+        if not clear or self._writer.dictation.on or self._busy.locked() or self._speaking.is_set() or began < self._last_spoke + 0.4 or self._locked():
             return
         name, ask = called(text)
         m = (name or began < self._awake_until) and EARLY_RE.fullmatch((ask if name else text).strip())
@@ -1831,7 +1838,7 @@ class AngelEngine:
         while True:
             time.sleep(30)
             quiet = time.time() - max(self._last_seen, self._last_spoke)
-            if (self._chatty and soul.manner() != "professional" and self._mate and quiet > wait and not skills.quiet(self) and not self._working and not self._speaking.is_set()
+            if (self._chatty and soul.manner() != "professional" and self._mate and quiet > wait and not skills.quiet(self) and not self._writer.signs() and not self._working and not self._speaking.is_set()
                     and self._user_idle() < 120 and not self._locked() and not self._full_screen()):
                 wait = random.uniform(25, 40) * 60
                 self._mood.change(-0.3)
@@ -2103,6 +2110,12 @@ class AngelEngine:
             self.answer(yes_or_no(message))
             return
         self._last_seen = time.time()
+        if self._writer.reader.hears(message):
+            return
+        if is_stop(message) and self._writer.dictation.on:
+            self._writer.dictation.stop()
+            if not (self._working or self._busy.locked()):
+                return
         if is_stop(message) and controls.stopped(self):         # the shutdown she just warned of
             if self._answer == "waiting":
                 self.stop_hands()
@@ -2124,7 +2137,7 @@ class AngelEngine:
         import apps
         plain = TAIL_RE.sub(r"\1", LEAD_RE.sub("", message.strip()))
         later = AFTER_RE.match(message.strip())
-        if later or self._reminders.plan(plain) or self._reminders.order(plain, act=False) or skills.knows(plain) or CODE_RE.match(plain) and apps.language(plain):
+        if later or self._reminders.plan(plain) or self._reminders.order(plain, act=False) or skills.knows(plain) or writing.meant(plain) or CODE_RE.match(plain) and apps.language(plain):
             self._send_thread(message[later.end():] if later else message, queued=True)
             return
         with self._notes_lock:
@@ -2861,13 +2874,13 @@ class AngelEngine:
     def _in_english(self, message: str):
         """Her commands are English. For other languages the brain turns a request into English,
         or answers right away when it is only talk: then this returns None."""
-        order, tongue = hindi.order(message)                    # "awaaz kam karo": known at once, also without the brain
+        order, tongue = writing.elsewhere(message) or hindi.order(message)                    # "awaaz kam karo": known at once, also without the brain
         if order:
             self._tongue = tongue or (self._tongue if self._tongue in ("Hindi", "Urdu") else "Hindi")
             if self._luna_ready():
                 threading.Thread(target=self._learn_lines, args=(self._tongue,), daemon=True).start()
             return order
-        if (languages.english(message) and not languages.HINGLISH.search(message)) or not self._client or controls.mine(message) or skills.knows(message) or (
+        if (languages.english(message) and not languages.HINGLISH.search(message)) or not self._client or controls.mine(message) or skills.knows(message) or writing.meant(message) or (
                 not languages.HINGLISH.search(message) and (parse_pc_command(message) or steps_in(message) or herself.meant(message) or looks.meant(message))):
             self._tongue = ""
             return message
@@ -2976,6 +2989,8 @@ class AngelEngine:
         answer = controls.follow_up(self, message)          # "Lahore", after she asked for the city
         if answer is None:
             answer = skills.before(self, message)
+        if answer is None:
+            answer = writing.follow_up(self, message)       # "a bit shorter still", "in Urdu"
         if answer is not None:
             self._reply_local(message, answer)
             return
@@ -3216,9 +3231,9 @@ class AngelEngine:
                 return
             time.sleep(1)
 
-    def _speak(self, text: str):
-        """Say it out loud. Returns False when new words from the user kept her from starting."""
-        text = re.sub(r"\s+", " ", self._UNSPOKEN_RE.sub("", soul.named(text, self._said))).strip()
+    def _speak(self, text: str, mine=True):
+        """Say it out loud. Returns False when new words from the user kept her from starting. mine=False: a text of the user, not her own words."""
+        text = re.sub(r"\s+", " ", self._UNSPOKEN_RE.sub("", soul.named(text, self._said) if mine else text)).strip()
         if not text:
             self._emit("status", {"state": "LISTENING"})
             return
@@ -3226,11 +3241,12 @@ class AngelEngine:
             self._speaking.set()
             self._saying = text
             kept_quiet, silent = self._interrupt.is_set(), not settings.on("SPEAK") or not has_speaker()        # then her words are only in the bubble
+            online = not (self._writer.reader.private and not mine)     # a private page isn't sent to a voice on the internet
             try:
                 for ready, speak in (
                     (self._xtts,        self._speak_xtts),
-                    (self._eleven_ok,   self._speak_eleven),
-                    (self._edge_tts_ok, self._speak_edge),
+                    (self._eleven_ok and online,   self._speak_eleven),
+                    (self._edge_tts_ok and online, self._speak_edge),
                     (self._tts_ok,      self._speak_pyttsx3),
                 ):
                     if silent or self._interrupt.is_set() or (ready and speak(text)):
@@ -3318,6 +3334,9 @@ class AngelEngine:
 
     def _fetch_voice(self, text: str) -> str:
         """The sound of one sentence as an mp3 file."""
+        ready = self._writer.reader.ready(text)
+        if ready:
+            return ready
         fd, path = tempfile.mkstemp(suffix=".mp3")
         os.close(fd)
         keep = self._kept_line(text)
@@ -3462,7 +3481,7 @@ class AngelEngine:
     def _speak_pyttsx3(self, text: str) -> bool:
         if os.name != "nt":
             self._emit("status", {"state": "SPEAKING"})
-            return desk.say(text, self._interrupt.is_set, 1 + settings.number("VOICE_SPEED") / 100, settings.number("VOICE_VOLUME") / 100)
+            return desk.say(text, self._interrupt.is_set, 1 + (settings.number("VOICE_SPEED") + self._writer.reader.speed) / 100, settings.number("VOICE_VOLUME") / 100)
         # A fresh engine per phrase: pyttsx3 hangs or goes silent on Windows when one
         # engine is reused from different threads (reply thread, reminder timer, battery).
         try:
@@ -3495,7 +3514,7 @@ class AngelEngine:
             if self._button_until == until:
                 self._button_until = 0
                 self._emit("mic_stopped", {})
-            self._ears.on = self._wake_active
+            self._ears.on = self._wake_active or self._writer.dictation.on
         threading.Thread(target=give_up, daemon=True).start()
 
     def stop_mic(self):
@@ -3504,7 +3523,7 @@ class AngelEngine:
     def listen(self, on: bool):
         self._wake_active = on
         if self._ears:
-            self._ears.on = on
+            self._ears.on = on or self._writer.dictation.on
 
 
 # ── HTTP server ───────────────────────────────────────────
@@ -3554,6 +3573,7 @@ async def ws_handler(websocket):
             "wake_on": engine._wake_active,
             "settings": settings.chosen(),
             "clocks": skills.clocks_now(engine),
+            "signs": engine._writer.signs(),
         }))
         async for raw in websocket:
             try:
@@ -3608,6 +3628,8 @@ async def ws_handler(websocket):
                     threading.Thread(target=settings.change, args=(engine, msg.get("name"), msg.get("value")), daemon=True).start()
                 elif t in skills.MESSAGES:           # a click on her board
                     threading.Thread(target=skills.MESSAGES[t], args=(engine, msg), daemon=True).start()
+                elif t in writing.MESSAGES:          # a button below a text, or on the sign
+                    threading.Thread(target=writing.MESSAGES[t], args=(engine, msg), daemon=True).start()
                 elif t in update.MESSAGES:
                     threading.Thread(target=update.message, args=(engine, msg), daemon=True).start()
                 elif t == "ping":

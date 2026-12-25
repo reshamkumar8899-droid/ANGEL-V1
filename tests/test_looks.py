@@ -290,6 +290,7 @@ def test_words_can_be_read_in_both_themes():
         for name in ("ink", "soft", "c-busy", "c-good", "c-bad", "c-word", "c-number"):
             assert _contrast(t[name], t["card"]) >= 4.5 and _contrast(t[name], t["raised"]) >= 4.5, (name, t[name])
         assert _contrast(t["heard"], t["on-heard"]) >= 4.5
+        assert _contrast(t["on-accent"], t.get("accent") or re.search(r"--accent:\s*(#[0-9a-f]{6})", css)[1]) >= 4.5
 
 
 def test_no_colour_is_overwritten():
@@ -378,3 +379,12 @@ def test_another_movement_begins_softly(tmp_path):
       for (let i = 0; i < 90; i++) { const now = s.step([i < 5 ? 0 : 0.09], dt, 8)[0], speed = now - last; if (i) most = Math.max(most, Math.abs(speed - v)); v = speed; last = now; }
       console.log(JSON.stringify([most, last]));""")
     assert speed < 0.003 and abs(end - 0.09) < 0.001
+
+
+def test_the_sign_and_the_text_follow_her_looks():
+    """Dictation and changed texts came from another part: no fixed colours, and she keeps the sign free"""
+    css = open(os.path.join(ROOT, "web", "style.css"), encoding="utf-8").read()
+    for line in css.splitlines():
+        if re.match(r"\.(mate-sign|board-text|board-buttons)\b", line):
+            assert not re.search(r"(?<!-)color:#|font-size:[\d.]+px", line), line
+    assert "$('mateSign')" in open(os.path.join(ROOT, "web", "mate.js"), encoding="utf-8").read()

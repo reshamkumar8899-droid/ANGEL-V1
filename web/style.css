@@ -427,8 +427,8 @@ a.wake-btn { text-decoration:none; }
    ON THE DESKTOP (?overlay=true, see mate.js)
    ═══════════════════════════════════════════════════ */
 /* Two dresses for everything she writes: dark navy, and light. All words have a contrast of at least 4.5 to 1, over any wallpaper */
-:root { --big:1; --card:#0b1726; --ink:#e6f1f8; --soft:#a9c0d1; --line:#2b4a63; --raised:#17304a; --box:#6d8ca3; --heard:#e6f1f8; --on-heard:#0b1726; --c-busy:#8fd8f0; --c-good:#8fe3b0; --c-bad:#f3b48b; --c-word:#7cbcff; --c-number:#f0c274; }
-:root[data-theme=light]:has(body.overlay-mode) { --card:#fbfdff; --ink:#10202f; --soft:#4a6176; --line:#b9cbd9; --raised:#e4edf5; --box:#5a7488; --heard:#17304a; --on-heard:#f2f8fc; --accent:#0a74a8; --c-busy:#0b6390; --c-good:#116b3f; --c-bad:#a13f0b; --c-word:#1457b8; --c-number:#855400; }
+:root { --big:1; --card:#0b1726; --ink:#e6f1f8; --soft:#a9c0d1; --line:#2b4a63; --raised:#17304a; --box:#6d8ca3; --heard:#e6f1f8; --on-heard:#0b1726; --c-busy:#8fd8f0; --c-good:#8fe3b0; --c-bad:#f3b48b; --on-accent:#06121d; --c-word:#7cbcff; --c-number:#f0c274; }
+:root[data-theme=light]:has(body.overlay-mode) { --card:#fbfdff; --ink:#10202f; --soft:#4a6176; --line:#b9cbd9; --raised:#e4edf5; --box:#5a7488; --heard:#17304a; --on-heard:#f2f8fc; --accent:#0a74a8; --c-busy:#0b6390; --c-good:#116b3f; --c-bad:#a13f0b; --on-accent:#ffffff; --c-word:#1457b8; --c-number:#855400; }
 :root[data-theme=light] #mateYes { color:#fff; }
 html:has(body.overlay-mode), body.overlay-mode { background:transparent; }
 body.overlay-mode::before, body.overlay-mode .scanline, body.overlay-mode .frame-corner,
@@ -551,6 +551,24 @@ body.overlay-mode .mate-board.corner { max-height:min(300px, 42vh); pointer-even
 .board-found:hover, .board-found:focus-visible { background:var(--raised); outline:none; }
 .board-found::before { content:attr(data-number); position:absolute; left:12px; top:9px; width:20px; height:20px; border-radius:50%; background:var(--raised); color:var(--c-busy); font-size:12px; line-height:20px; text-align:center; }
 .board-found b { display:block; font-weight:500; overflow-wrap:anywhere; } .board-found small { display:block; font-size:calc(12.5px * var(--big)); color:var(--soft); }
+/* A text she changed or explains, with buttons */
+body.overlay-mode .mate-board.text { max-height:min(460px, 60vh); }
+.board-text { padding:2px 16px 6px; font-size:calc(15px * var(--big)); line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
+.board-buttons { display:none; } .mate-board.text .board-buttons:not(:empty) { display:flex; gap:8px; padding:9px 12px; border-top:1px solid var(--line); }
+.board-buttons button { padding:6px 14px; border:1px solid var(--line); border-radius:9px; background:var(--raised); color:inherit; font:inherit; font-size:calc(14px * var(--big)); cursor:pointer; }
+.board-buttons button:hover, .board-buttons button:focus-visible { background:var(--raised); outline:none; border-color:var(--accent); }
+.board-buttons button[data-do=replace] { background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:600; } .board-buttons button[data-do=close] { margin-inline-start:auto; background:none; }
+/* The sign while she writes down what is said, or reads: always at the same place */
+.mate-sign { display:none; position:fixed; z-index:41; left:50%; bottom:14px; transform:translateX(-50%); align-items:center; gap:12px; width:max-content; max-width:min(560px, 92vw); padding:9px 10px 9px 16px;
+  border:1px solid #e0565b; border-radius:14px; background:var(--card); color:var(--ink); font-size:calc(14px * var(--big)); line-height:1.4; box-shadow:0 6px 20px rgba(0,0,0,.35); }
+.mate-sign.open { display:flex; } body.overlay-mode:has(.mate-sign.open) .mate-heard { display:none; } body:not(.overlay-mode) .mate-sign { top:64px; bottom:auto; }
+.mate-sign[data-kind=reading], .mate-sign.waits { border-color:var(--accent); }
+.mate-sign i { flex:none; width:12px; height:12px; border-radius:50%; background:#ff5a60; animation:sign-on 1.6s ease-in-out infinite; } .mate-sign[data-kind=reading] i { background:var(--accent); } .mate-sign.waits i { background:var(--c-number); animation:none; }
+.mate-sign div { min-width:0; } .mate-sign b { display:block; font-weight:600; } .mate-sign small { font-size:calc(12.5px * var(--big)); color:var(--soft); }
+.mate-sign p { margin:1px 0; max-height:4.2em; overflow:hidden; color:var(--c-good); overflow-wrap:anywhere; } .mate-sign p:empty { display:none; }
+.mate-sign button { flex:none; padding:6px 14px; border:1px solid var(--line); border-radius:9px; background:var(--raised); color:inherit; font:inherit; font-size:calc(14px * var(--big)); cursor:pointer; } .mate-sign button:hover, .mate-sign button:focus-visible { background:var(--raised); outline:none; border-color:var(--accent); }
+@keyframes sign-on { 50% { opacity:.35; } }
+@media (prefers-reduced-motion:reduce) { .mate-sign i { animation:none; } }
 @keyframes board-blink { to { opacity:0; } }
 @media (prefers-reduced-motion:reduce) { .board-line.now::after { animation:none; } }
 

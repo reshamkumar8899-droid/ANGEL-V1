@@ -505,18 +505,24 @@ function hopTo(to, at = x + between(-260, 260)) {
   go('hop');
 }
 
-/** Her settings are open there: she goes where she covers least of them, half out of the screen if there is no other room. */
+/** What she keeps free: the settings window, or else the sign at the bottom. The same one as long as it hardly moves */
+function toAvoid() {
+  if (aside || !$('mateSign').classList.contains('open')) return aside;
+  const r = $('mateSign').getBoundingClientRect(), at = { x0: r.left - 6, y0: r.top, x1: r.right + 6, y1: r.bottom };
+  return avoid && abs(avoid.x0 - at.x0) < 12 && abs(avoid.y0 - at.y0) < 40 ? avoid : at;
+}
+/** Her settings are open there, or the sign that she writes down what is said: she goes where she covers least of them, half out of the screen if there is no other room. */
 function stepAside() {
-  if (!aside || job || grab || !surface || !quiet.includes(mode)) return;
-  const half = H * 0.2, hidden = at => max(0, min(at + half, aside.x1) - max(at - half, aside.x0));
-  const covers = at => surface.y - H < aside.y1 && surface.y + (mode === 'sit' && surface.id ? H * 0.36 : 0) > aside.y0 && hidden(at) > 0;
+  if (!avoid || job || grab || !surface || !quiet.includes(mode)) return;
+  const half = H * 0.2, hidden = at => max(0, min(at + half, avoid.x1) - max(at - half, avoid.x0));
+  const covers = at => surface.y - H < avoid.y1 && surface.y + (mode === 'sit' && surface.id ? H * 0.36 : 0) > avoid.y0 && hidden(at) > 0;
   if (mode === 'walk') { if (!covers(walkTo) || posing.aside) return; }
-  else if (!covers(x) || posing.aside === aside) return;
-  const places = [aside.x1 + half, aside.x0 - half].map(at => clamp(at, -H * 0.02, innerWidth + H * 0.02)).sort((a, b) => hidden(a) - hidden(b) || abs(a - x) - abs(b - x));
+  else if (!covers(x) || posing.aside === avoid) return;
+  const places = [avoid.x1 + half, avoid.x0 - half].map(at => clamp(at, -H * 0.02, innerWidth + H * 0.02)).sort((a, b) => hidden(a) - hidden(b) || abs(a - x) - abs(b - x));
   wakeUp();
   if (surface.id) { hopTo(ground(), places[0]); return; }
-  walkTo = places[0]; go('walk'); posing = { wait: 20, aside };
-  if (abs(places[0] - x) < 3) { mode = 'stand'; posing = { aside }; }
+  walkTo = places[0]; go('walk'); posing = { wait: 20, aside: avoid };
+  if (abs(places[0] - x) < 3) { mode = 'stand'; posing = { aside: avoid }; }
 }
 
 // ── Working: her hand is the mouse ────────────────────────
@@ -629,11 +635,11 @@ function after() {
   const clip = cut ? `inset(0 0 ${max(0, top + view.h - cut)}px 0)` : '';
   if (clip !== clipped) canvas.style.clipPath = clipped = clip;
   if (grab && mode !== 'drag' && hypot(mouse.x - grab.x, mouse.y - grab.y) > 6) pickUp();
-  if ((asideCheck -= tick) < 0) { asideCheck = 0.4; stepAside(); }
+  if ((asideCheck -= tick) < 0) { asideCheck = 0.4; avoid = toAvoid(); stepAside(); }
   placeUi();
   hover();
 }
-let clipped = '', asideCheck = 0;
+let clipped = '', asideCheck = 0, avoid = null;
 
 /** The part of the picture she needs right now: small while she stands, bigger when she spreads her arms. Less to draw, less warmth. */
 let view = { l: 0, t: 0, w: 0, h: 0 }, slack = 0;
@@ -683,7 +689,7 @@ function onHer(px, py) {
   if (near(fy, y + H * 0.1, max(H * 0.13, min(rig.body.wide * P * 0.7, H * 0.2)))) return 'body';
   return mode === 'sit' ? abs(px - x - sitSide * H * 0.08) < H * 0.15 && py > y && py < y + (surface.id ? H * 0.33 : H * 0.12) && 'body' : near(y, y + hipH(), H * 0.12) && 'body';
 }
-const ui = '.composer.open, .mate-board.open.code, .mate-board.open.found, .mate-board.open.list:not(.corner), .mate-bubble.open, .mate-menu.open, .chat-overlay.open';
+const ui = '.composer.open, .mate-board.open.code, .mate-board.open.found, .mate-board.open.text, .mate-board.open.list:not(.corner), .mate-sign.open, .mate-bubble.open, .mate-menu.open, .chat-overlay.open';
 const overUi = (px, py) => document.elementFromPoint(px, py)?.closest(ui);
 let part = false, heardUntil = 0, tick = 0;
 /** Linux with Wayland: the places where her window exists. Around her there is room for her hair and the signs next to her head. */
@@ -693,7 +699,7 @@ function showParts() {
     return x1 > x0 && y1 > y0 ? [{ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }] : [];
   };
   const parts = box(x + view.l, max(headY() - H * 0.32, y + view.t), x + view.l + view.w, y + view.t + view.h);
-  for (const el of document.querySelectorAll('.composer.open, .mate-board.open, .mate-bubble.open, .mate-menu.open, .chat-overlay.open, .mate-seat.open, #mateHeard.open, #mateDoing.open')) {
+  for (const el of document.querySelectorAll('.composer.open, .mate-board.open, .mate-bubble.open, .mate-menu.open, .chat-overlay.open, .mate-seat.open, #mateHeard.open, #mateDoing.open, .mate-sign.open')) {
     const r = el.getBoundingClientRect();
     parts.push(...box(r.left - 12, r.top - 12, r.right + 12, r.bottom + 12));
   }
@@ -798,6 +804,13 @@ $('boardBody').addEventListener('click', e => {        // a file to choose
   const row = e.target.closest('.board-found');
   if (row) { send({ type: 'message', content: `open number ${row.dataset.number}` }); api.blur(); }
 });
+$('boardButtons').addEventListener('click', e => {     // below a text
+  const what = e.target.dataset.do;
+  if (!what) return;
+  if (what === 'close') boardClose(); else send({ type: 'writing', do: what });
+  api.blur();
+});
+$('signStop').addEventListener('click', () => api.blur());
 $('bubbleX').onclick = () => { bubble.classList.remove('open'); api.blur(); };    // give the keyboard back
 // Clicking anywhere else closes the empty box too
 addEventListener('blur', () => {
@@ -899,7 +912,7 @@ function placeUi() {
     let best = null;
     [[x - w / 2, face - r - h], [x + side, face - h / 2], [x - side - w, face - h / 2], [x - w / 2, face + r]].forEach(([l, t], n) => {
       l = clamp(l, 8, max(8, innerWidth - w - 8)); t = clamp(t, 8, max(8, innerHeight - h - 8));
-      const cost = over(l, t, [x - r * 0.95, face - r * 0.95, x + r * 0.95, face + r * 0.95]) * 9 + (wall ? over(l, t, wall) : 0) + (aside ? over(l, t, [aside.x0, aside.y0, aside.x1, aside.y1]) * 0.3 : 0) + (n === place3 ? 0 : 60) + n * 30;
+      const cost = over(l, t, [x - r * 0.95, face - r * 0.95, x + r * 0.95, face + r * 0.95]) * 9 + (wall ? over(l, t, wall) : 0) + (avoid ? over(l, t, [avoid.x0, avoid.y0, avoid.x1, avoid.y1]) * (aside ? 0.3 : 5) : 0) + (n === place3 ? 0 : 60) + n * 30;
       if (!best || cost < best[0]) best = [cost, l, t, n];
     });
     place3 = best[3];
