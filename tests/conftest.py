@@ -33,6 +33,19 @@ def pretend_machine(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def own_settings(monkeypatch, tmp_path):
+    """No test writes into the .env of somebody who runs the tests in the folder they use, and what one test chose doesn't stay for the next."""
+    import settings
+    before = dict(os.environ)
+    monkeypatch.setattr(settings, "ENV_PATH", str(tmp_path / "settings.env"))
+    if "angel" in sys.modules:
+        monkeypatch.setattr(sys.modules["angel"], "LINES_FILE", str(tmp_path / "lines_of_the_test.json"))
+    yield
+    os.environ.clear()
+    os.environ.update(before)
+
+
+@pytest.fixture(autouse=True)
 def no_game_in_front(monkeypatch):
     """Somebody may be playing on this computer while the tests run. A test about games says so itself."""
     if "angel" in sys.modules:
