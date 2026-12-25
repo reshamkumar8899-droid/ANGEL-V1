@@ -3706,7 +3706,8 @@ async def run_ws():
         max_size=64 * 1024,
     ):
         print(f"[Angel] WebSocket on ws://127.0.0.1:{WS_PORT}")
-        engine._reachable = True
+        if engine:
+            engine._reachable = True
         await asyncio.Future()          # run forever
 
 
