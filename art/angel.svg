@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Angel</title>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6d6bff"/><stop offset="1" stop-color="#2b1f8f"/></linearGradient>
+    <linearGradient id="hair" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4457d"/><stop offset="1" stop-color="#b3174f"/></linearGradient>
+    <linearGradient id="wing" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c3d0ff"/></linearGradient>
+    <linearGradient id="dress" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a9c0ff"/><stop offset="1" stop-color="#5f7bff"/></linearGradient>
+    <clipPath id="tile"><rect x="16" y="16" width="480" height="480" rx="118"/></clipPath>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="118" fill="url(#sky)"/>
+  <g clip-path="url(#tile)">
+    <g fill="url(#wing)">
+      <path d="M150 402C96 402 58 372 54 330C74 340 92 340 104 336C64 314 40 274 44 226C68 246 92 254 112 254C86 226 78 192 90 158C132 188 168 232 176 300Z"/>
+      <path d="M362 402C416 402 454 372 458 330C438 340 420 340 408 336C448 314 472 274 468 226C444 246 420 254 400 254C426 226 434 192 422 158C380 188 344 232 336 300Z"/>
+    </g>
+    <path d="M92 512C100 448 160 420 256 420S412 448 420 512Z" fill="url(#dress)"/>
+    <path d="M218 380H294V436C294 470 218 470 218 436Z" fill="#f3bfae"/>
+    <path d="M216 424C236 440 276 440 296 424V442C276 458 236 458 216 442Z" fill="#231a6e"/>
+    <path d="M256 124C160 124 118 192 118 272C118 332 122 378 136 418C160 432 196 428 214 412H298C316 428 352 432 376 418C390 378 394 332 394 272C394 192 352 124 256 124Z" fill="url(#hair)"/>
+    <path d="M160 262C160 222 200 200 256 200S352 222 352 262V306C352 364 308 404 256 404S160 364 160 306Z" fill="#ffe8de"/>
+    <path d="M256 140C186 140 142 190 142 268C142 290 146 306 152 316C164 300 172 282 176 262C180 280 184 290 190 298C202 284 210 268 214 250C220 268 226 280 234 290C252 268 262 246 266 220C278 254 306 282 344 292C348 300 354 308 360 316C366 306 370 290 370 268C370 190 326 140 256 140Z" fill="url(#hair)"/>
+    <path d="M182 196C200 172 226 162 254 162" fill="none" stroke="#ff9dbd" stroke-width="12" stroke-linecap="round" opacity=".75"/>
+    <g fill="#33208f"><ellipse cx="208" cy="326" rx="17" ry="23"/><ellipse cx="304" cy="326" rx="17" ry="23"/></g>
+    <g fill="#fff"><circle cx="214" cy="317" r="7"/><circle cx="310" cy="317" r="7"/></g>
+    <g fill="#ff8fa9" opacity=".7"><ellipse cx="186" cy="358" rx="16" ry="9"/><ellipse cx="326" cy="358" rx="16" ry="9"/></g>
+    <path d="M238 362C246 374 266 374 274 362" fill="none" stroke="#a5244f" stroke-width="9" stroke-linecap="round"/>
+  </g>
+  <ellipse cx="256" cy="90" rx="88" ry="26" fill="none" stroke="#ffd257" stroke-width="20"/>
+  <path d="M176 82C190 70 220 64 256 64" fill="none" stroke="#fff3c4" stroke-width="7" stroke-linecap="round"/>
+</svg>

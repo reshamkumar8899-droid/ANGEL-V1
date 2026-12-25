@@ -2,6 +2,7 @@
 
 import os
 import re
+import sys
 from dataclasses import dataclass
 
 ENV_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
@@ -30,6 +31,9 @@ ROWS = [
         apply=lambda engine, value: engine.listen(value == "on")),
     Row("SIZE", "looks", "choice", "Her size", "", "Medium", (("Small", "Small"), ("Medium", "Medium"), ("Large", "Large")), apply=lambda engine, value: None),
 ]
+if os.name == "nt" or sys.platform == "darwin":                          # Linux has nothing for it
+    ROWS.append(Row("PRIVATE_WINDOW", "privacy", "switch", "Hide her from screen sharing and recordings",
+                    "In a call or a recording nobody sees her or her words. Your own screenshots don't show her either.", "off", apply=lambda engine, value: None))
 
 
 def row(name: str) -> Row:

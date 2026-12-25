@@ -1050,12 +1050,16 @@ class AngelEngine:
         self._interrupt   = threading.Event()   # a new message cuts off what she is saying
         self._last_spoke  = 0.0
         self._mate        = None                # the desktop window's connection, when it is open
+        self._shell       = None                # the program around her window: it stays when she is hidden
+        self._hidden      = False
+        self._watching    = False               # looks for games while she is hidden
         self._own_pids    = {os.getpid()}       # never click on Angel herself
         self._glide_id    = 0
         self._glide_done  = threading.Event()
         self._last_cursor = None
         self._pushed      = 0                   # how far the user moved the mouse while she carried it
         self._answer      = None                # her open yes/no question
+        self._question    = ""                  # and its words
         self._answered    = threading.Event()
         self._asked_at    = 0.0                 # when she asked it
         self._said_yes    = 0.0                 # when the last one got its yes
@@ -1780,6 +1784,8 @@ class AngelEngine:
         """Broadcast a message to all connected WebSocket clients."""
         if type_ in ("message", "reminder", "doing", "notice", "confirm") and data.get("role") != "user" and not data.get("note"):       # her own words
             data = {k: soul.named(v, self._said) if k in ("content", "text") and isinstance(v, str) else v for k, v in data.items()}
+        if type_ == "open_settings" and not self._shell:                        # without her desktop window
+            webbrowser.open(f"http://127.0.0.1:{HTTP_PORT}/settings.html?page={data.get('page', '')}")
         clients, loop = self._clients.copy(), self._loop
         if not clients or not loop:
             return
@@ -2115,7 +2121,7 @@ class AngelEngine:
 
     def _confirm(self, action: str) -> bool:
         """Ask before anything that sends, deletes, pays or can't be undone."""
-        question = self._local(f"Should I {action}, Daddy?")
+        question = self._question = self._local(f"Should I {action}, Daddy?")
         self.hands().check()
         self._answered.clear()                  # first: a very quick "yes" must not be wiped out
         self._asked_at = time.time()
@@ -2246,6 +2252,7 @@ class AngelEngine:
 
     def _point(self, x: int, y: int, label: str):
         """Fly to something and point at it. The mouse stays where it is."""
+        herself.appear(self)
         if not self._mate:
             return
         self._glide_id += 1
@@ -2725,7 +2732,7 @@ class AngelEngine:
         """Her commands are English. For other languages the brain turns a request into English,
         or answers right away when it is only talk: then this returns None."""
         if (languages.english(message) and not languages.HINGLISH.search(message)) or not self._client or (
-                not languages.HINGLISH.search(message) and (parse_pc_command(message) or steps_in(message))):
+                not languages.HINGLISH.search(message) and (parse_pc_command(message) or steps_in(message) or herself.meant(message))):
             self._tongue = ""
             return message
         if not self._luna_ready():
@@ -3342,8 +3349,8 @@ class SilentHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=WEB_DIR, **kwargs)
 
-    # On some computers Windows calls .js files plain text, and then the page stays empty
-    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript"}
+    # On some computers Windows calls these files plain text, and then the page stays empty
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
 
     def log_message(self, *a):
         pass   # suppress request logs
@@ -3402,8 +3409,17 @@ async def ws_handler(websocket):
                 elif t == "mate":                    # the desktop window
                     if engine._mate is not websocket:
                         engine._mate = websocket
+                        for lost in herself.missed(engine):         # what was said and asked while her window was away
+                            await websocket.send(json.dumps(lost))
                         threading.Thread(target=engine.watch_windows, args=(websocket,), daemon=True).start()
                         threading.Thread(target=engine.greet, daemon=True).start()
+                elif t == "shell":
+                    herself.shell(engine, websocket, msg.get("hidden") is True)
+                elif t == "keyboard_back":
+                    threading.Thread(target=herself.keyboard_back, args=(engine,), daemon=True).start()
+                elif t == "to_front":
+                    if isinstance(msg.get("id"), int):
+                        threading.Thread(target=herself.to_front, args=(engine, msg["id"]), daemon=True).start()
                 elif t == "hand_at":
                     if isinstance(msg.get("x"), int) and isinstance(msg.get("y"), int):
                         engine.hand_at(msg["x"], msg["y"])
@@ -3451,6 +3467,9 @@ async def ws_handler(websocket):
         engine._clients.discard(websocket)
         if engine._mate is websocket:
             engine._mate = None
+            engine._glide_done.set()            # nobody carries the mouse there any more
+        if engine._shell is websocket:
+            engine._shell, engine._hidden = None, False
         print(f"[Angel] Browser disconnected. ({len(engine._clients)} client(s))")
 
 

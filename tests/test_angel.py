@@ -2568,16 +2568,18 @@ Date.now = () => now;
 global.setTimeout = fn => { timers.push(fn); return fn; };
 global.clearTimeout = fn => { if (timers.includes(fn)) timers.splice(timers.indexOf(fn), 1); };
 global.setInterval = () => 0;
+global.WebSocket = class {};
 require('fs').appendFileSync = () => {};
-Object.assign(page, { send: what => out.push(what), setWindowOpenHandler() {}, getURL: () => 'http://127.0.0.1:7771/?overlay=true' });
+Object.assign(page, { send: what => out.push(what), setWindowOpenHandler() {}, isDestroyed: () => false, getURL: () => 'http://127.0.0.1:7771/?overlay=true' });
 class BrowserWindow extends EventEmitter {
   constructor() { super(); win = this; this.webContents = page; this.focused = true; }
-  setIgnoreMouseEvents() {} setMenu() {} loadURL() {} isFocused() { return this.focused; } blur() { out.push('blur'); this.focused = false; }
+  setIgnoreMouseEvents() {} setMenu() {} setContentProtection() {} loadURL() {} isFocused() { return this.focused; } blur() { out.push('blur'); this.focused = false; }
 }
 const screen = Object.assign(new EventEmitter(), { getPrimaryDisplay: () => ({ workArea: {}, scaleFactor: 1 }) });
-Object.assign(app, { whenReady: () => ({ then: fn => fn() }), quit: () => out.push('quit'), exit: () => out.push('exit') });
+class Tray extends EventEmitter { isDestroyed() { return false; } setContextMenu() {} setToolTip() {} }
+Object.assign(app, { whenReady: () => ({ then: fn => fn() }), setPath() {}, getPath: () => '', setName() {}, setAppUserModelId() {}, quit: () => out.push('quit'), exit: () => out.push('exit') });
 const permissions = {};
-const electron = { app, BrowserWindow, screen, shell: {}, ipcMain: Object.assign(ipc, { handle() {} }),
+const electron = { app, BrowserWindow, screen, shell: {}, Tray, Menu: { buildFromTemplate: rows => rows, setApplicationMenu() {} }, nativeImage: { createFromPath: () => ({}) }, nativeTheme: {}, powerMonitor: new EventEmitter(), ipcMain: Object.assign(ipc, { handle() {} }),
   session: { defaultSession: { setPermissionRequestHandler: fn => { permissions.ask = fn; }, setPermissionCheckHandler: fn => { permissions.check = fn; } } },
   globalShortcut: { register: k => out.push('takes ' + k), unregister: k => out.push('leaves ' + k) } };
 const load = Module._load;
@@ -2628,7 +2630,7 @@ def test_her_window(tmp_path):
 
 PAGE = r"""
 const out = [], parts = {};
-const part = id => parts[id] ||= { id, style: {}, value: '', children: [], classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, focus() {}, append() {}, appendChild() {} };
+const part = id => parts[id] ||= { id, style: {}, value: '', children: [], classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, focus() {}, append() {}, appendChild() {}, addEventListener() {} };
 global.document = { getElementById: part, createElement: () => part('new'), addEventListener() {}, body: part('body'), querySelectorAll: () => [] };
 global.window = { location: { search: '' }, addEventListener: (_n, fn) => fn() };
 global.setTimeout = () => 0;
@@ -2652,7 +2654,7 @@ def test_typed_words_are_sent_or_kept(tmp_path):
 
 def test_the_page_loads_one_version_of_every_file():
     import re
-    pages = [open(os.path.join(angel.WEB_DIR, f), encoding="utf-8").read() for f in ("index.html", "mate.js")]
+    pages = [open(os.path.join(angel.WEB_DIR, f), encoding="utf-8").read() for f in ("index.html", "app.js", "mate.js")]
     assert len(set(re.findall(r"\?v=(\d+)", " ".join(pages)))) == 1
 
 

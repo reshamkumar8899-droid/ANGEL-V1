@@ -357,6 +357,33 @@ def windows(skip=()) -> list:
     return [w for w, pid, *_ in _all_windows() if pid not in skip and w.rect[2] - w.rect[0] > 120 and w.rect[3] - w.rect[1] > 80]
 
 
+def keyboard_back(skip=()):
+    """Mac and Linux: a window that lets go of the keyboard gives it to nobody. So it goes to the front one of the others."""
+    def give(d):
+        from Xlib import X
+        from Xlib.protocol import event
+        def is_she(w, pid):                         # her settings are a normal window
+            return pid in skip and bytes(_value(d, d.create_resource_object("window", w.hwnd), "_NET_WM_NAME")) == b"Angel"
+        window = next((w.hwnd for w, pid, *_ in _x_windows(d) if not is_she(w, pid)), None)
+        if window:
+            root = d.screen().root
+            wish = event.ClientMessage(window=d.create_resource_object("window", window), client_type=d.intern_atom("_NET_ACTIVE_WINDOW"), data=(32, [2, X.CurrentTime, 0, 0, 0]))
+            root.send_event(wish, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+            d.flush()
+    if not MAC:
+        return _ask_x(give, None)
+    try:
+        from AppKit import NSRunningApplication
+        front = next((pid for _, pid, *_ in _all_windows()), 0)
+        if front in skip:                           # her settings
+            return
+        program = NSRunningApplication.runningApplicationWithProcessIdentifier_(front) if front else next(iter(NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.finder")), None)
+        if program:
+            program.activateWithOptions_(2)
+    except Exception as e:
+        print(f"[Angel] Keyboard: {type(e).__name__}")
+
+
 def in_game(skip=()) -> bool:
     """Is a game or something in full screen in front?"""
     for w, pid, full, front in _all_windows():
