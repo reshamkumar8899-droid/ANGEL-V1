@@ -15,7 +15,7 @@ tell() {                                      # started from a menu there is no 
 
 # An update that was cut off by a power failure: the old version first.
 [ -d .update/backup ] && "$py" update.py mend
-if ! { [ -f .venv/installed.txt ] && cmp -s requirements.txt .venv/installed.txt && "$py" -c "" 2>/dev/null; }; then
+if ! { [ -f .venv/installed.txt ] && [ "$(cat requirements.txt)" = "$(cat .venv/installed.txt)" ] && "$py" -c "" 2>/dev/null; }; then
   case "${1:-}" in close|settings|restart) exit 0 ;; esac
   echo "Setting up Angel. This happens only once and takes a few minutes."
   failed() { tell "Setup did not finish. Check your internet, then try again." "$1"; exit 1; }
