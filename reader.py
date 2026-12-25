@@ -96,7 +96,7 @@ class Reader:
 
     def __init__(self, angel):
         self.angel, self.on = angel, False          # is she reading right now?
-        self.pieces, self.at, self.when = [], 0, 0.0
+        self.pieces, self.at, self.when, self.serving = [], 0, 0.0, 0
         self.speed, self.tongue = 0, None           # percent faster than she talks, and the language while she reads
         self.wish = ""
         self.sign, self._ahead, self._lock = {"on": False}, {}, threading.Lock()
@@ -124,7 +124,7 @@ class Reader:
 
     def _read(self):
         a, by_voice = self.angel, self.angel._by_voice
-        self.on, self.wish, whole = True, "", " ".join(self.pieces)
+        self.on, self.wish, self.serving, whole = True, "", a._serving, " ".join(self.pieces)
         self.tongue = tongue(whole)
         a._by_voice = False                         # she listens for an answer after the last sentence, not after every one
         try:
@@ -164,9 +164,9 @@ class Reader:
             self.control(what)
         return bool(what)
 
-    def waits_for(self, text: str) -> bool:
-        """She was told to pause: "go on" is for her, also without her name."""
-        return self.wish == "pause" and self.can_go_on() and order(text) == "on"
+    def wants(self, text: str) -> bool:
+        """She was told to pause, or stopped a moment ago: "go on" is for her."""
+        return self.can_go_on() and (self.wish == "pause" or time.time() - self.when < 120 and self.angel._serving - self.serving <= 1) and order(text) == "on"
 
     def control(self, what: str):
         a = self.angel
