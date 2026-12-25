@@ -42,7 +42,9 @@ remove_angel() {
     done
     rm -rf "${XDG_CONFIG_HOME:-${home:?}/.config}/angel-overlay"
   fi
-  rm -rf "${TMPDIR:-/tmp}/angel_voice"
+  voice="${TMPDIR:-/tmp}/angel_voice"       # on Linux only from version 2: there /tmp belongs to everybody
+  [ ! -O "$voice" ] || [ -L "$voice" ] || rm -rf "${voice:?}"
+  [ "$(uname)" = Darwin ] || rm -rf "${home:?}/.cache/angel_voice"
 
   sum() { { sha256sum <"$1" 2>/dev/null || shasum -a 256 <"$1"; } | cut -c1-64; }
   linked() {                                # is a folder on the way to it only a link to another place?

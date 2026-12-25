@@ -703,6 +703,7 @@ def desk(monkeypatch):
     monkeypatch.setattr(hands.time, "sleep", lambda s: None)
     monkeypatch.setattr(hands, "name_at", lambda x, y: None)
     monkeypatch.setattr(hands, "focused", lambda: None)
+    monkeypatch.setattr(hands, "writing_in", lambda: ("", ""))
     monkeypatch.setattr(hands, "covered", lambda *a: False, raising=False)
     monkeypatch.setattr(hands, "minimized", lambda skip=(): [], raising=False)
 
@@ -1951,12 +1952,16 @@ def test_slow_model_list_does_not_block_stop(engine, monkeypatch):
     monkeypatch.setattr(engine, "stop_hands", lambda: engine.sent.append(("stopped", angel.time.time())))
 
     class Page:
+        remote_address, local_address = ("127.0.0.1", 1), ("127.0.0.1", 2)
+
         async def send(self, text):
             pass
 
         async def __aiter__(self):
             yield '{"type": "fetch_models"}'
             yield '{"type": "stop"}'
+    import desk
+    monkeypatch.setattr(desk, "ours", lambda port, to: True)
     start = angel.time.time()
     asyncio.run(angel.ws_handler(Page()))
     assert dict(engine.sent)["stopped"] - start < 0.5

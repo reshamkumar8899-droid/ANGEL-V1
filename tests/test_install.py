@@ -299,6 +299,22 @@ def test_only_the_same_angel_and_no_web_page(door, monkeypatch):
     assert not calls
 
 
+def test_somebody_else_who_is_signed_in_cannot_close_her():
+    here, calls, asked = starting.take_place(0), [], []
+    port = here.getsockname()[1]
+    starting.answer_knocks(here, {"close": lambda: calls.append("close"), "awake?": lambda: "here"}, lambda who, to: asked.append((who, to)))
+    assert starting.knock("close", port) == "other" and starting.knock("awake?", port) == "here"
+    here.close()
+    assert not calls and len(asked) == 1 and asked[0][1] == port != asked[0][0]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the folder of the user sees to it on Windows")
+def test_only_the_user_reads_the_log(monkeypatch, tmp_path):
+    monkeypatch.setattr(starting, "LOG", str(tmp_path / "angel.log"))
+    starting.log("hello")
+    assert os.stat(tmp_path / "angel.log").st_mode & 0o777 == 0o600
+
+
 def test_nobody_answers():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

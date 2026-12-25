@@ -558,6 +558,42 @@ def overlay() -> tuple:
     return [electron(), *([] if MAC else ["--ozone-platform=x11", "--enable-transparent-visuals"]), OVERLAY], env
 
 
+def _owner(port: int, to: int):
+    """True when the program at this end of a connection on this computer belongs to the user, False when it is somebody else's, None when nobody can tell"""
+    if sys.platform.startswith("linux"):
+        with open("/proc/net/tcp", encoding="ascii") as f:
+            for line in f:
+                part = line.split()
+                if part[1:3] == [f"0100007F:{port:04X}", f"0100007F:{to:04X}"]:
+                    return int(part[7]) == os.getuid()
+        return None
+    if MAC:                                     # lsof only shows the user's own programs
+        out = subprocess.run(["/usr/sbin/lsof", "-nP", "-a", "-u", str(os.getuid()), f"-iTCP@127.0.0.1:{port}", "-Fpn"], capture_output=True, text=True, timeout=8)
+        return True if f":{port}->" in out.stdout else None if out.stderr.strip() else False
+    import ctypes
+    import psutil
+    mine, its = ctypes.c_ulong(), ctypes.c_ulong()
+    pid = next((c.pid for c in psutil.net_connections("tcp4") if c.laddr and c.raddr and (c.laddr.port, c.raddr.port) == (port, to) and c.pid), 0)
+    session = ctypes.windll.kernel32.ProcessIdToSessionId
+    if not pid or not session(os.getpid(), ctypes.byref(mine)) or not session(pid, ctypes.byref(its)):
+        return None
+    return mine.value == its.value              # everybody who is signed in has a session of their own
+
+
+def ours(port: int, to: int) -> bool:
+    """Is it the user who connects to her? On a computer that several people use at once, everybody can reach 127.0.0.1."""
+    for _ in range(2):
+        try:
+            answer = _owner(port, to)
+        except Exception as e:                  # no way to tell here: better she works
+            print(f"[Angel] Who is connecting: {type(e).__name__}")
+            return True
+        if answer:
+            return True
+        time.sleep(0.15)                        # the list can be a moment behind
+    return answer is None
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["electron"]:
         try:

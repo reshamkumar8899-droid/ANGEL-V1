@@ -160,6 +160,7 @@
     { "what": "One of your lists, now and then", "where": "To her brain, when you talk about a list in another language, or when she can't find a thing on it by herself. The free brain is on this computer. Notes and routines stay in her folder.", "leaves": true },
     { "what": "Passwords she makes for you", "where": "On your clipboard, nowhere else. She never keeps passwords, PINs or card numbers.", "leaves": false },
     { "what": "Web searches and websites", "where": "DuckDuckGo or the website, as if you opened it yourself. Only when you ask for it, or when a question needs something new.", "leaves": true },
-    { "what": "Getting her ears and new versions", "where": "Hugging Face and GitHub. Nothing about you is sent along.", "leaves": true }
+    { "what": "Weather, exchange rates and your connection", "where": "For the weather only the name and place of the town, to open-meteo.com. Exchange rates come from open.er-api.com, and your internet address from api.ipify.org. To see whether the internet works she opens an empty page of Google or Microsoft. Only when you ask, or for your look at the day.", "leaves": true },
+    { "what": "Getting her ears, her free brain and new versions", "where": "Hugging Face, Ollama and GitHub. Nothing about you is sent along.", "leaves": true }
   ]
 }

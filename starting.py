@@ -55,7 +55,7 @@ def log(text: str):
         except OSError:                         # somebody is reading it: next time
             pass
         try:
-            with open(LOG, "a", encoding="utf-8", errors="replace") as f:
+            with open(LOG, "a", encoding="utf-8", errors="replace", opener=lambda path, how: os.open(path, how, 0o600)) as f:      # nobody else on this computer reads it
                 f.write(lines)
         except OSError:
             pass
@@ -153,15 +153,17 @@ def take_place(port=PORT):
     return here
 
 
-def answer_knocks(here, words: dict):
-    """words: {"come back": what to do, ...}. What it returns is the answer. A page in a browser can't say these lines: its first line is always another one."""
+def answer_knocks(here, words: dict, ours=lambda port, to: True):
+    """words: {"come back": what to do, ...}. What it returns is the answer. A page in a browser can't say these lines: its first line is always another one.
+    ours: is it the user who knocks, and not somebody else who is signed in to this computer? They may only ask whether she is there."""
     def one(line):
         with line:
             try:
                 line.settimeout(3)
                 word, _, key = line.recv(200).decode("ascii", "replace").split("\n")[0].strip().rpartition(" ")
                 if word in words:
-                    line.sendall(((words[word]() or "ok") if key == KEY else "other").encode())
+                    mine = key == KEY and (word == "awake?" or ours(line.getpeername()[1], line.getsockname()[1]))
+                    line.sendall(((words[word]() or "ok") if mine else "other").encode())
                     line.recv(1)                # the other side hangs up first
             except OSError:
                 pass

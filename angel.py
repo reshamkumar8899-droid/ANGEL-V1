@@ -895,6 +895,7 @@ class AngelMemory:
     def __init__(self, db_path: str):
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        settings.only_me(db_path)
         try:
             self._create_tables()
             if self._conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
@@ -907,6 +908,7 @@ class AngelMemory:
             os.replace(db_path, kept)
             print(f"[Angel] My memory file was damaged. I kept it as {os.path.basename(kept)} and started a new one.")
             self._conn = sqlite3.connect(db_path, check_same_thread=False)
+            settings.only_me(db_path)
             self._create_tables()
 
     def _create_tables(self):
@@ -2413,7 +2415,7 @@ class AngelEngine:
         """What is on screen, as the numbered list the AI reads."""
         from hands import private
         window, items = self.hands().look()
-        if self._luna and private(window):          # these words must not leave the computer
+        if (self._luna or LLM_BACKEND != "local") and private(window):          # these words must not leave the computer
             return items, "", "WINDOW: a private one\nON SCREEN:\nhidden. You never read password managers and private browser windows: say so, and stop there"
         if self._luna and window and getattr(window, "shell", "") != "menu" and hasattr(self.hands(), "others"):
             others = self.hands().others()
@@ -3336,7 +3338,8 @@ class AngelEngine:
         """Where the sound of one of her fixed lines is kept ("Yes, Daddy?"). Nothing from a conversation is kept."""
         if text not in soul.spoken():
             return ""
-        folder = os.path.join(tempfile.gettempdir(), "angel_voice")
+        shared = sys.platform.startswith("linux")      # there everybody can put something into /tmp first, also a link to a file of the user
+        folder = os.path.join(os.path.expanduser("~/.cache") if shared else tempfile.gettempdir(), "angel_voice")
         os.makedirs(folder, exist_ok=True)
         key = hashlib.md5(f"{self.EDGE_VOICE}|{self.VOICE_STYLE}|{text}".encode()).hexdigest()
         return os.path.join(folder, key + ".mp3")
@@ -3568,6 +3571,16 @@ class SilentHandler(http.server.SimpleHTTPRequestHandler):
             return looks.served(urllib.parse.unquote(path.split("?")[0][9:])) or os.path.join(WEB_DIR, "no such file")
         return super().translate_path(path)
 
+    def send_head(self):
+        # A website can let its own name point at this computer. Its page would then be "at home" here and could read the avatars of the user
+        port = self.server.server_address[1]
+        if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+            return self.send_error(403)
+        return self.send_error(404) if "%00" in self.path else super().send_head()
+
+    def list_directory(self, path):
+        return self.send_error(404)
+
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
@@ -3592,6 +3605,10 @@ engine = None   # created in main()
 
 
 async def ws_handler(websocket):
+    import desk
+    if not await asyncio.to_thread(desk.ours, websocket.remote_address[1], websocket.local_address[1]):
+        print("[Angel] Somebody else on this computer tried to talk to me. I didn't answer.")
+        return await websocket.close(1008)
     import websockets
     engine._clients.add(websocket)
     engine._loop = asyncio.get_running_loop()
@@ -3854,6 +3871,7 @@ def main():
     print("  A.N.G.E.L  |  Starting up...")
     print("=" * 45)
 
+    settings.only_me(ENV_PATH, os.path.join(BASE_DIR, "angel.log"))
     # Two Angels would both listen and both use the mouse. This port says that she is here, and a second start talks to her through it.
     here = None
     for _ in range(20):
@@ -3880,7 +3898,8 @@ def main():
         web = WebServer(("127.0.0.1", HTTP_PORT), SilentHandler)
         threading.Thread(target=web.serve_forever, daemon=True).start()
         engine = AngelEngine()
-        starting.answer_knocks(here, KNOCKS)
+        import desk
+        starting.answer_knocks(here, KNOCKS, desk.ours)
         threading.Thread(target=update.watch, args=(engine,), daemon=True).start()
         print(f"[Angel] HTTP server on http://127.0.0.1:{HTTP_PORT}")
         opening.start()

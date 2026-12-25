@@ -164,6 +164,13 @@ def main():
     open_her()
     expect("a second start brings the first one to the front", wait(lambda: seen and seen[0] and len([p for p in processes() if "angel.py" in p]) == count, 20))      # the second one needs a moment to end
 
+    if not NT and not subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode:       # another user of this computer
+        code = "import socket, sys; s = socket.create_connection(('127.0.0.1', 7773)); s.settimeout(20); s.sendall(sys.argv[1].encode()); print(s.recv(99).decode())"
+        said = subprocess.run(["sudo", "-n", "-u", "nobody", "/usr/bin/python3", "-c", code, f"close {starting.KEY}\n"], capture_output=True, text=True, cwd="/")
+        expect(f"another user cannot close her: {said.stdout.strip()} {said.stderr.strip()[-200:]}", said.stdout.strip() == "other" and here())
+        private = [n for n in (".env", "angel.log", "angel_memory.db") if os.stat(os.path.join(FOLDER, n)).st_mode & 0o77]
+        expect(f"nobody else can read her settings, log and chats {private or ''}", not private)
+
     expect("a reminder", says("remind me tomorrow at 5 pm to call mom", "tomorrow at 5 pm"))
     talk("restart", lambda m: False, 3)
     expect("she restarts", wait(here))

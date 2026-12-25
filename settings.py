@@ -67,6 +67,9 @@ def _address(text: str) -> str:
     text = text.strip().rstrip("/")
     if text and not re.fullmatch(r"https?://[^\s/$?#]+\.?[^\s]*", text, re.I):
         raise ValueError("Start with http:// or https://, like http://127.0.0.1:1234/v1")
+    host = re.match(r"(?i)http://(?:[^/@]*@)?(\[[^\]]*\]|[^/:]*)", text)
+    if host and not re.fullmatch(r"\[.*\]|[\d.]+|[^.]+|.+\.(?:local|lan|home|internal|localhost|home\.arpa)", host[1], re.I):
+        raise ValueError("Start with https:// here. With http:// everybody on the way could read your key and your questions.")
     return re.sub(r"/chat/completions$", "", text)
 
 
@@ -219,6 +222,16 @@ def number(name: str) -> int:
     return int(value(name))
 
 
+def only_me(*paths):
+    """Other people who use this computer cannot read these files. On Windows the folder of the user already sees to that."""
+    for path in paths:
+        try:
+            if os.name != "nt":
+                os.chmod(path, 0o600)
+        except OSError:                             # not there yet, or a disk that knows no rights
+            pass
+
+
 def save(name: str, text: str):
     """Write one setting to .env and keep everything else in it."""
     with _writing:
@@ -228,12 +241,13 @@ def save(name: str, text: str):
         except OSError:
             old = ""
         end = "\r\n" if "\r\n" in old else "\n"
-        lines = [line for line in old.splitlines() if not re.match(rf"\s*(?:export\s+)?{name}\s*=", line)]
+        lines = [line for line in re.split(r"\r\n|\r|\n", old) if not re.match(rf"\s*(?:export\s+)?{name}\s*=", line)]
         while lines and not lines[-1].strip():
             lines.pop()
         # "Sam #1" or a key with a $ in it must come back the same
         kept = text if re.fullmatch(r"(?:[^\s'\"#$\\`](?:[^'\"#$\\`\r\n]*[^\s'\"#$\\`])?)?", text) else "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
         with open(ENV_PATH + ".new", "w", encoding="utf-8", newline="") as f:
+            only_me(ENV_PATH + ".new")                  # there can be keys in it
             f.write(end.join([*lines, f"{name}={kept}", ""]))
         os.replace(ENV_PATH + ".new", ENV_PATH)         # never half a file
         os.environ[name] = text
