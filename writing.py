@@ -444,7 +444,17 @@ class Writer:
 
     def _new_selection(self) -> bool:
         old = self.work
-        return old.window is not None and self._seen_selected() and _even(self._box().selected) not in {_even(t) for t in (old.original, old.result, *old.placed)}
+        if old.window is None or self.angel._no_hands() or self.angel._playing():
+            return False
+        w = self._target()
+        if not w or w.terminal or not self._go_to(w):
+            return False
+        import dictation
+        box = self._box()
+        words = box.selected
+        if words is None and not box.password and not dictation.password_manager(w):        # the program doesn't tell: only copying does
+            words = self._copy(w, box, True)[0]
+        return bool(words and words.strip()) and _even(words) not in {_even(t) for t in (old.original, old.result, *old.placed)}
 
     # ── getting the text ──
     def from_clipboard(self, order: Order) -> tuple:

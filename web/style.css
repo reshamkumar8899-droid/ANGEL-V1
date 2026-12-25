@@ -554,7 +554,7 @@ body.overlay-mode .mate-board.text { max-height:min(460px, 60vh); }
 /* The sign while she writes down what is said, or reads: always at the same place */
 .mate-sign { display:none; position:fixed; z-index:41; left:50%; bottom:14px; transform:translateX(-50%); align-items:center; gap:12px; width:max-content; max-width:min(560px, 92vw); padding:9px 10px 9px 16px;
   border:1px solid #e0565b; border-radius:14px; background:#0b1726; color:#e6f1f8; font-size:14px; line-height:1.4; box-shadow:0 6px 20px rgba(0,0,0,.35); }
-.mate-sign.open { display:flex; } body:not(.overlay-mode) .mate-sign { top:64px; bottom:auto; }
+.mate-sign.open { display:flex; } body.overlay-mode:has(.mate-sign.open) .mate-heard { display:none; } body:not(.overlay-mode) .mate-sign { top:64px; bottom:auto; }
 .mate-sign[data-kind=reading], .mate-sign.waits { border-color:var(--accent); }
 .mate-sign i { flex:none; width:12px; height:12px; border-radius:50%; background:#ff5a60; animation:sign-on 1.6s ease-in-out infinite; } .mate-sign[data-kind=reading] i { background:var(--accent); } .mate-sign.waits i { background:#f0c274; animation:none; }
 .mate-sign div { min-width:0; } .mate-sign b { display:block; font-weight:600; } .mate-sign small { font-size:12.5px; color:#a9c0d1; }

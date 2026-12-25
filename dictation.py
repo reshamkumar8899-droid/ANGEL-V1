@@ -390,7 +390,7 @@ class Dictation:
         box = self._box()
         if box.password:
             return None, "password"
-        if box.writable is False or not box.writable and box.role in ("button", "checkbox", "link", "menu item", "tab", "option", "slider", "dropdown"):
+        if not w.terminal and (box.writable is False or not box.writable and box.role in ("button", "checkbox", "link", "menu item", "tab", "option", "slider", "dropdown")):
             return None, "nothing"
         if w.terminal and w.hwnd not in self.allowed:
             if w.hwnd in self.refused or not self._ask("write in this terminal"):

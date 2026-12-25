@@ -1,5 +1,6 @@
 """Dictation, the tools for selected text, the clipboard and reading out loud: without a real mouse, keyboard, clipboard, voice or AI."""
 import os
+import importlib
 import re
 import sys
 import threading
@@ -17,6 +18,7 @@ import settings  # noqa: E402
 import skills  # noqa: E402
 import writing  # noqa: E402
 
+real_hands = importlib.import_module("hands")
 WINDOW = types.SimpleNamespace(hwnd=1, title="letter - Notepad", program="notepad", app="notepad", terminal=False, pid=1)
 
 
@@ -86,9 +88,10 @@ def her(tmp_path, monkeypatch):
     monkeypatch.setattr(clipboard, "loan", clipboard.Loan())
     page = Page(board)
     fake = types.ModuleType("hands")
-    fake.__dict__.update(NT=False, MAC=False, _BROWSERS={"chrome", "msedge", "firefox"}, _PRIVATE=re.compile("password|incognito|inprivate", re.I), in_front=lambda: page.window and page.window.hwnd, focus=lambda n: None, exists=lambda n: True,
+    fake.__dict__.update(MAC=False, _BROWSERS={"chrome", "msedge", "firefox"}, _PRIVATE=re.compile("password|incognito|inprivate", re.I), in_front=lambda: page.window and page.window.hwnd, focus=lambda n: None, exists=lambda n: True,
                          windows=lambda pids=(): [page.window] if page.window else [], parse_keys=lambda keys: keys, for_here=lambda keys: keys, press=page.press, private=lambda w: "private" in w.title,
                          escape_pressed=lambda: False, forget_escape=lambda: None, type_text=lambda words, check: page.type(None, words), trouble=lambda: "")
+    assert all(hasattr(real_hands, name) for name in vars(fake))       # nothing here that she wouldn't find on a real computer
     monkeypatch.setitem(sys.modules, "hands", fake)
     box = types.ModuleType("textbox")
     from dataclasses import make_dataclass
@@ -308,6 +311,21 @@ def test_a_terminal_is_asked_about_once(writes):
     writes.page.window = WINDOW
     writes.hear("And this.")
     assert "one more" in writes.page.text.lower()
+
+
+def test_this_is_the_new_text_even_when_the_program_does_not_tell(her):
+    her.page.selected = "Hello there"
+    her.tell("explain this")
+    her.page.tells, her.page.selected = False, "Good night"
+    her.tell("translate this into Hindi")
+    assert her._writer.work.original == "Good night"
+
+
+def test_a_terminal_that_calls_itself_read_only(writes):
+    writes.page.window = types.SimpleNamespace(**{**vars(WINDOW), "program": "terminal", "terminal": True})
+    writes.page.writable = False
+    writes.hear("echo hello.")
+    assert writes.asked == ["write in this terminal"]
 
 
 def test_the_text_in_a_terminal(her):

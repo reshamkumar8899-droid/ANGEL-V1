@@ -1836,7 +1836,7 @@ class AngelEngine:
         while True:
             time.sleep(30)
             quiet = time.time() - max(self._last_seen, self._last_spoke)
-            if (self._chatty and soul.manner() != "professional" and self._mate and quiet > wait and not skills.quiet(self) and not self._working and not self._speaking.is_set()
+            if (self._chatty and soul.manner() != "professional" and self._mate and quiet > wait and not skills.quiet(self) and not self._writer.signs() and not self._working and not self._speaking.is_set()
                     and self._user_idle() < 120 and not self._locked() and not self._full_screen()):
                 wait = random.uniform(25, 40) * 60
                 self._mood.change(-0.3)

@@ -113,18 +113,36 @@ if os.name == "nt":
         return any(system.user32.GetAsyncKeyState(k) & 0x8000 for k in (16, 17, 18, 91, 92, 32))
 
 elif MAC:
+    _woken = {}
+
+    def _secret_keys() -> bool:
+        """macOS itself knows when some program is taking a password."""
+        import ctypes
+        try:
+            return bool(ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon").IsSecureEventInputEnabled())
+        except (OSError, AttributeError):
+            return False
+
     def _here():
         ax, e = system.ax, system._focused()
         if e is None:
-            return None
+            window = system.in_front()
+            if window and window not in _woken:             # Chrome begins to tell once somebody has looked at its page
+                _woken[window] = True
+                system._shows_pages(system._front_pid())
+                system._things(window, 60)
+                e = system._focused()
+        if e is None:
+            return Box(password=_secret_keys())
         got = system._many(e, [*system._ASKED, "AXSelectedText", "AXSelectedTextRange", "AXNumberOfCharacters"])
         name, role, password = system._what(e, got)
         box = Box(name, role or "item", password)
         if password:
             return box
         kind, place = got.get("AXRole"), got.get("AXSelectedTextRange")
-        if role in ("button", "checkbox", "dropdown", "link", "menu item", "option", "slider", "item") and place is None:
-            box.writable = False
+        if role in ("button", "checkbox", "link", "menu item", "option", "slider") or role in ("dropdown", "item") and place is None:
+            box.writable, selected = False, got.get("AXSelectedText")
+            box.selected = _even(selected)[:MOST] if isinstance(selected, str) and selected else None      # "" isn't sure: a button has the keyboard, and the page has the selection
             return box
         settable = [ax.AXUIElementIsAttributeSettable(e, what, None) for what in ("AXValue", "AXSelectedText")]
         if role == "text box" or kind == "AXWebArea":
@@ -149,6 +167,8 @@ elif MAC:
                 return _even(words)
             return _even(whole.encode("utf-16-le")[2 * at:2 * (at + n)].decode("utf-16-le", "ignore")) if whole is not None else None
         box.selected = _even(selected)[:MOST] if isinstance(selected, str) and (selected or not size) else part(start, min(size, MOST))
+        if not box.selected and role != "text box":
+            box.selected = None
         box.before = part(max(0, start - NEAR), min(start, NEAR))
         box.after = part(start + size, min(NEAR, total - start - size)) if total is not None else None
         return box
