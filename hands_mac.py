@@ -28,12 +28,20 @@ _window_number.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
 _own = set()                    # Angel's own programs. Her window lies over all others, but clicks go through it
 
 
+def _on_the_list() -> str:
+    """How the Mac calls her in its list of permissions: Angel, or the terminal she was started from"""
+    from AppKit import NSWorkspace
+    started = os.environ.get("__CFBundleIdentifier", "")
+    place = started and NSWorkspace.sharedWorkspace().URLForApplicationWithBundleIdentifier_(started)
+    return os.path.basename(place.path()).removesuffix(".app") if place else "Angel"
+
+
 def trouble() -> str:
     """Why she can't use the mouse yet, in words for the user, or ''."""
     if ax.AXIsProcessTrusted():
         return ""
     ax.AXIsProcessTrustedWithOptions({ax.kAXTrustedCheckOptionPrompt: True})
-    return ("Your Mac wants you to allow it first, Daddy. Open System Settings, Privacy and Security, Accessibility, and switch on Terminal. "
+    return (f"Your Mac wants you to allow it first, Daddy. Open System Settings, Privacy and Security, Accessibility, and switch on {_on_the_list()}. "
             "Then ask me again.")
 
 

@@ -66,3 +66,14 @@ def test_country_and_language(monkeypatch):
     for said, want in (("ur_PK.UTF-8", ("PK", "ur")), ("C.UTF-8", ("", "")), ("", ("", ""))):
         monkeypatch.setenv("LANG", said)
         assert desk.home() == want
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Mac only")
+def test_the_mac_lists_her_under_the_name_she_says(monkeypatch):
+    import hands_mac
+    monkeypatch.setattr(hands_mac.ax, "AXIsProcessTrusted", lambda: False)
+    monkeypatch.setattr(hands_mac.ax, "AXIsProcessTrustedWithOptions", lambda options: False)
+    monkeypatch.setenv("__CFBundleIdentifier", "com.apple.Terminal")
+    assert "switch on Terminal." in hands_mac.trouble()
+    monkeypatch.setenv("__CFBundleIdentifier", "io.github.angel-desktop.nowhere")       # her own app, or one the Mac doesn't know
+    assert "switch on Angel." in hands_mac.trouble()
