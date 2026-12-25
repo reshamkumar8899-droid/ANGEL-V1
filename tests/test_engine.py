@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import time
+import types
 
 import pytest
 
@@ -480,3 +481,21 @@ def test_a_stopwatch_and_a_clock_that_was_set_back(her, monkeypatch):
     real = time.time
     monkeypatch.setattr(time, "time", lambda: real() - 3600)
     assert "Stop! 0.0 seconds" in her("stop the stopwatch")
+
+
+@pytest.mark.parametrize("name", ["Sam", ""])
+def test_no_daddy_in_other_letters(her, monkeypatch, name):
+    engine, asked = her.engine, []
+
+    def ask(system, text, **k):
+        asked.append(text)
+        return text.replace("Daddy", "ڈیڈی")
+    monkeypatch.setenv("CALL_ME", name)
+    monkeypatch.setattr(engine, "_luna", types.SimpleNamespace(ask=ask))
+    monkeypatch.setattr(engine, "_luna_ready", lambda: True)
+    monkeypatch.setattr(engine, "_known_lines", {"Urdu": {"Leave it to me, Daddy!": "ڈیڈی"}})
+    monkeypatch.setattr(engine, "_tongue", "Urdu")
+    engine._learn_lines("Urdu")
+    assert engine._local("Nothing is set right now, Daddy.") == ("Nothing is set right now, Sam." if name else "Nothing is set right now.")
+    assert engine._local("Leave it to me, Daddy!", wait=False) == ("Leave it to me, Sam!" if name else "Leave it to me!")
+    assert len(asked) == 2 and "Daddy" not in "".join(asked)

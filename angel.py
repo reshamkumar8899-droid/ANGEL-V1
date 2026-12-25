@@ -3032,11 +3032,12 @@ class AngelEngine:
 
     def _learn_lines(self, tongue: str):
         known = self._lines()
-        texts = sorted({self._parse_gestures(t)[0] for kind in ("called", "start", "task", "done", "change", "later", "yours", "stopped", "missed", "unsure", "thinking", "pat", "dropped", "bored", "bored_night")
+        texts = sorted({self._parse_gestures(soul.named(t))[0] for kind in ("called", "start", "task", "done", "change", "later", "yours", "stopped", "missed", "unsure", "thinking", "pat", "dropped", "bored", "bored_night")
                         for t in soul.lines(kind)} | {"Right here!"})
-        if tongue in self._learning or all(t in known.get(tongue, {}) for t in texts):      # an update can bring new lines
+        this = tongue, soul.name()
+        if this in self._learning or all(t in known.get(tongue, {}) for t in texts):      # an update can bring new lines
             return
-        self._learning.add(tongue)
+        self._learning.add(this)
         try:
             answer = self._luna.ask(soul.who_speaks(languages.ANSWERS).format(language=tongue), "\n".join(f"{i}. {t}" for i, t in enumerate(texts, 1)), timeout=60)
             found = {int(n): t.strip() for n, t in re.findall(r"^\s*(\d+)[.):]\s*(.+)$", answer, re.M)}
@@ -3046,7 +3047,7 @@ class AngelEngine:
             with open(LINES_FILE, "w", encoding="utf-8") as f:
                 json.dump(known, f, ensure_ascii=False, indent=1)
         except Exception as e:
-            self._learning.discard(tongue)
+            self._learning.discard(this)
             print(f"[Angel] Learning {tongue}: {type(e).__name__}: {str(e)[:80]}")
 
     def _local(self, text: str, wait=True) -> str:
@@ -3055,6 +3056,7 @@ class AngelEngine:
         tongue = self._tongue
         if not tongue or not text:
             return text
+        text = soul.named(text, self._said)             # before it is translated: "ڈیڈی" would stay
         clean, _ = self._parse_gestures(text)
         known = self._lines().get(tongue, {}).get(clean)
         if known:
