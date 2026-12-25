@@ -32,6 +32,13 @@ def pretend_machine(monkeypatch):
     monkeypatch.setattr(machine, "fahrenheit", lambda: False)
 
 
+@pytest.fixture(autouse=True)
+def no_game_in_front(monkeypatch):
+    """Somebody may be playing on this computer while the tests run. A test about games says so itself."""
+    if "angel" in sys.modules:
+        monkeypatch.setattr(sys.modules["angel"].AngelEngine, "_in_game", lambda self: False)
+
+
 try:
     import hands  # noqa: F401
 except ImportError:
