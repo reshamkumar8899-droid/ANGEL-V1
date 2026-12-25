@@ -17,6 +17,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import angel  # noqa: E402
+import desk  # noqa: E402
 import settings  # noqa: E402
 import starting  # noqa: E402
 import update  # noqa: E402
@@ -129,6 +130,62 @@ def test_the_log_stays_small(monkeypatch, tmp_path):
         starting.log(f"line {n}")
     assert sorted(p.name for p in tmp_path.iterdir()) == ["angel.log", "angel.old.log"]
     assert all(p.stat().st_size < 700 for p in tmp_path.iterdir()) and "line 59" in (tmp_path / "angel.log").read_text()
+
+
+def test_the_same_line_only_once(tmp_path):
+    for _ in range(50):
+        starting.log("Microphone: Error")
+    starting.log("something else")
+    starting.log("Microphone: Error")
+    assert len((tmp_path / "angel.log").read_text().splitlines()) == 3
+
+
+def window_of_her(monkeypatch, code, seconds):
+    """Her desktop window ends with this code after some seconds: what does she do?"""
+    clock, done = [1000.0], []
+
+    class Window:
+        pid = 1
+
+        def __init__(self, *a, **k): done.append("window")
+
+        def wait(self):
+            clock[0] += seconds
+            return code
+
+    def bye(code):
+        done.append("end")
+        raise SystemExit
+    monkeypatch.setattr(angel, "in_browser", lambda: False)
+    monkeypatch.setattr(angel, "desk", types.SimpleNamespace(overlay=lambda: (["electron"], None)), raising=False)
+    monkeypatch.setattr(angel, "open_page", lambda: done.append("page"))
+    monkeypatch.setattr(angel, "engine", types.SimpleNamespace(_own_pids=set(), _leaving=False, _window=None))
+    monkeypatch.setattr(angel, "subprocess", types.SimpleNamespace(Popen=Window))
+    monkeypatch.setattr(angel, "time", types.SimpleNamespace(time=lambda: clock[0], sleep=lambda s: None))
+    monkeypatch.setattr(angel.os, "_exit", bye)
+    monkeypatch.setattr(starting, "console", lambda: True)
+    try:
+        angel.open_browser()
+    except SystemExit:
+        pass
+    return done
+
+
+def test_a_window_that_cannot_start_becomes_a_page(monkeypatch):
+    assert window_of_her(monkeypatch, 127, 0.5) == ["window"] * 4 + ["page"]
+    assert window_of_her(monkeypatch, 0, 0.5) == ["window", "end"]          # closed by the user
+    assert window_of_her(monkeypatch, 5, 100) == ["window"] * 4 + ["end"]   # it worked for a while
+
+
+def test_a_folder_with_a_space_on_linux(monkeypatch):
+    monkeypatch.setattr(desk, "MAC", False)
+    monkeypatch.setattr(desk.os, "stat", lambda p: types.SimpleNamespace(st_uid=0, st_mode=0o104755))
+    monkeypatch.setattr(desk.os.path, "realpath", lambda p: p)
+    monkeypatch.setattr(desk.subprocess, "run", lambda *a, **k: types.SimpleNamespace(returncode=1))
+    monkeypatch.setattr(desk, "electron", lambda: "/home/sam/angel/dist/electron")
+    assert desk.boxed()
+    monkeypatch.setattr(desk, "electron", lambda: "/home/sam/my angel/dist/electron")
+    assert not desk.boxed()
 
 
 def test_prints_without_any_console(monkeypatch, tmp_path):

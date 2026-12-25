@@ -3535,6 +3535,7 @@ def open_browser():
     if command:
         crashes = []
         while True:
+            began = time.time()
             shell = engine._window = subprocess.Popen(command, env=env)
             engine._own_pids.add(shell.pid)
             code = shell.wait()
@@ -3543,11 +3544,14 @@ def open_browser():
             if engine._leaving:
                 return
             if not come_back(code, crashes, time.time()):
-                break
+                if code and time.time() - began < 15:
+                    engine._window = None
+                    print("[Angel] Her desktop window can't start here. She opens in the browser.")
+                    break
+                print("[Angel] Goodbye.")
+                os._exit(0)     # closing her on the desktop closes everything
             print("[Angel] Her window crashed. Bringing her back...")
             time.sleep(2)
-        print("[Angel] Goodbye.")
-        os._exit(0)             # closing her on the desktop closes everything
     open_page()
     if not starting.console():                  # nothing else could close her then
         threading.Thread(target=end_with_page, daemon=True).start()

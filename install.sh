@@ -95,7 +95,10 @@ install_angel() {
       { bring "libgtk-3-0t64 libnss3 libgbm1 libasound2t64" "gtk3 nss mesa-libgbm alsa-lib" "gtk3 nss alsa-lib mesa" "libgtk-3-0 mozilla-nss libgbm1 libasound2" ||
         bring "libgtk-3-0 libnss3 libgbm1 libasound2" "gtk3 nss mesa-libgbm alsa-lib" "gtk3 nss alsa-lib mesa" "gtk3 mozilla-nss libgbm1 alsa"; } 2>/dev/null || say "That did not work. She opens in your browser for now."
     fi
-    if ! (cd "$folder" && "$py" desk.py boxed); then
+    if (cd "$folder" && "$py" desk.py boxed); then :
+    elif [ "$folder" != "${folder#*[[:space:]]}" ]; then
+      say "Your Linux can't show her desktop window from a folder with a space in its name. She opens in your browser."
+    else
       say "To run her desktop window safely, Linux wants your permission once (your password)."
       box="$folder/overlay/node_modules/electron/dist/chrome-sandbox"
       { command -v sudo >/dev/null && sudo chown root:root "$box" && sudo chmod 4755 "$box"; } || say "Without it she opens in your browser."

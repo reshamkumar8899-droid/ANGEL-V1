@@ -518,8 +518,9 @@ def boxed() -> bool:
     if MAC:
         return True
     try:
-        s = os.stat(os.path.join(os.path.dirname(electron()), "chrome-sandbox"))
-        if s.st_uid == 0 and s.st_mode & stat.S_ISUID:
+        box = os.path.join(os.path.dirname(os.path.realpath(electron())), "chrome-sandbox")
+        s = os.stat(box)
+        if s.st_uid == 0 and s.st_mode & stat.S_ISUID and not re.search(r"\s", box):       # Chromium cuts this path at a space
             return True
     except OSError:
         pass
@@ -534,7 +535,7 @@ def overlay() -> tuple:
     if not os.path.exists(electron()):
         return None, None
     if not boxed():
-        print("[Angel] Your Linux doesn't let my desktop window start yet. Run the installer again and allow it. For now I open in your browser.")
+        print("[Angel] Your Linux doesn't let my desktop window start yet. Run the installer again and allow it (it can't work in a folder with a space in its name). For now I open in your browser.")
         return None, None
     env = {k: v for k, v in os.environ.items() if not k.startswith(("ELECTRON_", "VSCODE_"))}
     if WAYLAND:

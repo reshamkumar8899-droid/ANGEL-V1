@@ -27,6 +27,7 @@ QUIET = {"creationflags": 0x08000000} if NT else {}         # no black window
 
 # ── Her log ───────────────────────────────────────────────
 _log_lock = threading.Lock()
+_last = "", 0.0                                 # the newest line, and when
 
 
 def clean(line: str) -> str:
@@ -40,6 +41,11 @@ def clean(line: str) -> str:
 
 def log(text: str):
     """Add lines with the date to angel.log. It stays small: the older half is in angel.old.log."""
+    global _last
+    with _log_lock:
+        if text == _last[0] and time.time() - _last[1] < 3600:      # the same again and again would push everything else out
+            return
+        _last = text, time.time()
     now = time.strftime("%Y-%m-%d %H:%M:%S ")
     lines = "".join(now + clean(line.rstrip()) + "\n" for line in str(text).splitlines() if line.strip(" =\r"))
     with _log_lock:
