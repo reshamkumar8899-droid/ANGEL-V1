@@ -475,3 +475,142 @@ def test_a_planned_routine_waits_for_the_user_and_asks(busy_bee, monkeypatch, th
     assert busy_bee._reminders.special("run the routine study time") is True and done.wait(5)
     assert busy_bee.asked == ([] if there else ["start your routine study time now"]) and busy_bee.did[-1] == "open Notepad"
     assert busy_bee._reminders.special("drink water") is False
+
+
+# ── Timers, stopwatch, focus ──────────────────────────────
+@pytest.fixture
+def clock(monkeypatch):
+    """clock[0] is the time for clocks.py; only the test moves it"""
+    import clocks
+    now = [time.time()]
+    monkeypatch.setattr(clocks, "time", __import__("types").SimpleNamespace(time=lambda: now[0], sleep=lambda s: time.sleep(0.002)))
+    return now
+
+
+@pytest.mark.parametrize("said, seconds, label", [
+    ("set a timer for twenty five minutes", 1500, "time's up"), ("set a timer for 2 minutes and 30 seconds", 150, "time's up"), ("set a timer for a minute and a half", 90, "time's up"), ("set a timer for two and a half minutes", 150, "time's up"),
+    ("set a pasta timer for 10 minutes", 600, "pasta timer"), ("start an egg timer for 6 minutes", 360, "egg timer"), ("set a timer called tea for 3 minutes", 180, "tea timer"), ("remind me in an hour and a half to stretch", 5400, "stretch"),
+    ("set a timer for quarter of an hour", 900, "time's up"), ("set a timer for thirty-five seconds", 35, "time's up"), ("remind me in ten minutes to check the timer", 600, "check the timer")])
+def test_length_and_name_of_a_timer(said, seconds, label):
+    assert angel.AngelReminders().plan(said) == (seconds, label, "")
+
+
+def test_a_timer(her):
+    assert "No timer" in her.tell("how long is left on my timer?")
+    assert "how long" in her.tell("set a timer")
+    assert "10 minutes" in her.tell("ten minutes")
+    for said in ("how long is left on my timer?", "how much time is left?", "How long left?", "check the timer"):
+        assert "10 minutes left" in her.tell(said), said
+    her.tell("remind me tomorrow at 5 pm to call mom")                               # a reminder is no timer
+    assert "15 minutes" in her.tell("add five minutes to the timer") and "14 minutes" in her.tell("take a minute off the timer")
+    assert "Paused" in her.tell("pause the timer") and len(her._reminders.pending()) == 1
+    assert "14 minutes" in her.tell("continue the timer") and len(her._reminders.pending()) == 2
+    her.tell("stop the timer")
+    assert [t.label for t in her._reminders.pending()] == ["call mom"]
+
+
+def test_two_timers(her):
+    her.tell("set a pasta timer for 10 minutes")
+    her.tell("set a timer for 20 minutes")
+    assert "2 timers" in her.tell("how long left?") and "10 minutes left on the pasta timer" in her.tell("how long is left on the pasta timer?")
+    assert "Which one" in her.tell("stop the timer") and len(her._reminders.pending()) == 2
+    her.tell("cancel the pasta timer")
+    assert len(her._reminders.pending()) == 1
+    assert [c["label"] for kind, d in her.sent if kind == "clock" for c in d["clocks"]][-1:] == ["Timer"]
+
+
+def test_snooze(her):
+    assert her.tell("snooze") == "CHAT"
+    her._reminders.special("drink water")
+    assert "10 minutes: drink water" in her.tell("snooze for 10 minutes") and her._reminders.pending()[0].label == "drink water"
+
+
+@pytest.mark.parametrize("said", ["how long is the movie?", "how long have you been awake?", "time", "now", "continue", "again", "add 5 minutes", "10 more minutes", "stop", "focus on your work", "what is a stopwatch?", "I can't focus today", "stop it",
+                                  "how much time do cats sleep?", "how long is a pomodoro?", "is the break over in the movie?", "I'm back", "make me a stopwatch app"])
+def test_not_about_time(her, said):
+    said = her.tell(said)
+    assert said in ("CHAT", "PC", "make") and not her._reminders.pending() and not skills.clocks_now(her)
+
+
+def test_the_stopwatch(her, clock):
+    assert "Go" in her.tell("start a stopwatch")
+    clock[0] += 83
+    assert her.tell("how long now?") == "1 minute and 23 seconds so far."
+    clock[0] += 60
+    assert "2 minutes and 23 seconds" in her.tell("stop") and not skills.clocks_now(her)
+    clock[0] += 500
+    assert "2 minutes and 23 seconds" in her.tell("what does the stopwatch say?")
+    her.tell("start the stopwatch")
+    assert "since" in skills.clocks_now(her)[0]
+
+
+def until(what):
+    end = time.time() + 5
+    while not what() and time.time() < end:
+        time.sleep(0.005)
+    assert what()
+
+
+def test_focus(her, clock):
+    said = []
+    her._speak_surely = said.append
+    assert "25 minutes of focus" in her.tell("focus for 25 minutes") and skills.quiet(her)
+    clock[0] += 600
+    assert "15 minutes left" in her.tell("how long left?")
+    clock[0] += 900.5
+    until(lambda: said)
+    assert "25 minutes of focus done" in said[0] and "25 minutes today" in said[0] and not skills.quiet(her) and not skills.clocks_now(her)
+    assert "25 minutes" in her.tell("how long did I focus today?")
+
+
+def test_pomodoro_with_breaks(her, clock):
+    said = []
+    her._speak_surely = said.append
+    assert "4 rounds" in her.tell("start a pomodoro (4 rounds)")
+    her.tell("start a pomodoro with 2 rounds")
+    assert len(her._memory.kept("focus")) <= 1
+    clock[0] += 1501
+    until(lambda: len(said) == 1)
+    assert "break for 5 minutes" in said[0] and not skills.quiet(her) and "break goes on" in her.tell("how long left?")
+    clock[0] += 301
+    until(lambda: len(said) == 2)
+    assert "Round 2 of 2" in said[1] and skills.quiet(her)
+    clock[0] += 1501
+    until(lambda: len(said) == 3)
+    assert "50 minutes" in said[2]
+
+
+def test_focus_pauses_grows_and_stops(her, clock):
+    her.tell("start a focus of 50 minutes")
+    clock[0] += 600
+    her.tell("pause the focus")
+    clock[0] += 5000
+    assert "40 minutes left" in her.tell("continue")
+    assert "45 minutes" in her.tell("add 5 minutes")
+    clock[0] += 300
+    assert "15 minutes today" in her.tell("stop the focus") and not skills.clocks_now(her)
+
+
+def test_no_remarks_of_her_own_while_the_user_works(her, monkeypatch):
+    remarks = []
+    her._chatty, her._last_seen, her._last_spoke = True, 0, 0
+    monkeypatch.setattr(her, "_user_idle", lambda: 1)
+    monkeypatch.setattr(her, "_locked", lambda: False)
+    monkeypatch.setattr(her, "_full_screen", lambda: False)
+    monkeypatch.setattr(her, "_reply_aside", remarks.append)
+    rounds = []
+
+    def sleep(seconds):
+        rounds.append(1)
+        if len(rounds) == 3:
+            assert not remarks
+            her.tell("stop the focus")
+        if len(rounds) == 5:
+            raise StopIteration
+    her.tell("focus for 25 minutes")
+    monkeypatch.setattr(angel, "time", __import__("types").SimpleNamespace(time=time.time, sleep=sleep))
+    her._last_seen = 0
+    with pytest.raises(StopIteration):
+        her._last_seen = her._last_spoke = -1e9
+        her._keep_company()
+    assert remarks

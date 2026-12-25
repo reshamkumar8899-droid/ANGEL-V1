@@ -583,15 +583,23 @@ class AngelReminders:
     def __init__(self):
         self._timers = []
         self.special = lambda label: False      # True when it is a routine that starts now, so nothing is said
+        self.changed = lambda: None             # one more or one less: for the small clock under her
         self._lock = threading.Lock()
         self._arming = threading.RLock()        # one at a time, or a reminder made while she starts is armed twice
 
     _NUMBERS = {w: n for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
-    _NUMBERS.update({"fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "forty-five": 45, "forty five": 45, "fifty": 50, "sixty": 60, "ninety": 90})
+    _NUMBERS.update({w: n for n, w in enumerate("thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(), 13)})
+    for _ten, _word in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2):
+        _NUMBERS[_word] = _ten * 10
+        for _one in "one two three four five six seven eight nine".split():       # "twenty five" and "twenty-five"
+            _NUMBERS[f"{_word} {_one}"] = _NUMBERS[f"{_word}-{_one}"] = _ten * 10 + _NUMBERS[_one]
 
     def _in_digits(self, text: str) -> str:
         """'half an hour' -> '30 minutes', 'five minutes' -> '5 minutes', '1 hour and 30 minutes' -> '90 minutes'"""
+        text = re.sub(r"\b(?:an?|one) (hour|minute) and a half\b", lambda m: "90 minutes" if m[1].lower() == "hour" else "90 seconds", text, flags=re.I)
+        text = re.sub(r"\bthree[- ]quarters of an hour\b", "45 minutes", re.sub(r"\b(?:a )?quarter of an hour\b", "15 minutes", text, flags=re.I), flags=re.I)
         text = re.sub(r"\b(?:a )?half (?:an |a )?hour\b", "30 minutes", text, flags=re.I)
+        text = re.sub(r"\bhalf a minute\b", "30 seconds", text, flags=re.I)
         text = re.sub(r"\ban? (?=(?:hour|minute)\b)", "1 ", text, flags=re.I)
         text = re.sub(r"\bat noon\b", "at 12 pm", re.sub(r"\bat midnight\b", "at 12 am", text, flags=re.I), flags=re.I)
         words = "|".join(sorted(self._NUMBERS, key=len, reverse=True))
@@ -600,7 +608,9 @@ class AngelReminders:
                       lambda m: f"{m[1]} {self._NUMBERS[m[3].lower()]}" + (":30" if m[2] else f":{self._NUMBERS[m[4].lower()]}" if m[4] else ""), text, flags=re.I)
         text = re.sub(rf"\b({words})(?=[\s-]+{self._UNIT}\b)", lambda m: str(self._NUMBERS[m.group(1).lower()]), text, flags=re.I)
         text = re.sub(r"\b(\d+)\s*(?:hours?|hrs?)(?:,? and|,)?\s+(\d+)\s*min(?:ute)?s?\b", lambda m: f"{int(m[1]) * 60 + int(m[2])} minutes", text, flags=re.I)
-        return re.sub(r"\b(\d+)\s*(?:hours?|hrs?) and a half\b", lambda m: f"{int(m[1]) * 60 + 30} minutes", text, flags=re.I)
+        text = re.sub(r"\b(\d+)\s*(?:hours?|hrs?) and a half\b", lambda m: f"{int(m[1]) * 60 + 30} minutes", text, flags=re.I)
+        text = re.sub(rf"\b(\d+|{words}) and a half (minute|hour)s?\b", lambda m: f"{(int(m[1]) if m[1].isdigit() else self._NUMBERS[m[1].lower()]) * 60 + 30} {'seconds' if m[2].lower() == 'minute' else 'minutes'}", text, flags=re.I)
+        return re.sub(r"\b(\d+)\s*(?:minutes?|mins?)(?:,? and|,)?\s+(\d+)\s*sec(?:ond)?s?\b", lambda m: f"{int(m[1]) * 60 + int(m[2])} seconds", text, flags=re.I)
 
     _PART = r"(?:(?:in the|this) (?:morning|afternoon|evening)|at night|tonight|today)"
     CLOCK = re.compile(rf"(?:\b({_PART}),? )?\b(at|by|around|for) (\d{{1,2}})(?:[:. ](\d{{2}})(?!\d))?(?: ?([ap])\.?m\b\.?| ?(o'?clock))?(?:,? ({_PART}))?(?!\w|\s*(?:%|percent|[a-z]+ street))", re.I)
@@ -649,6 +659,12 @@ class AngelReminders:
         if seconds < 1 or seconds > MAX_REMINDER_SECONDS:
             return None, None
 
+        named = re.match(r"(?:.*?\b)?(?:(?:set|start|make|put on|need|want)(?: me)? )?(?:an?|the|my|another) (?!new\b|\d)((?:[a-z][\w'-]* ){1,3}timer)(?: (?:for|of))?\s*$", message[:match.start()], re.I)
+        if named and not message[match.end():].strip(" .!") and not re.search(r"\b(?:remind|alarm)\b", message, re.I):       # "set a pasta timer for 10 minutes"
+            return seconds, named[1].lower()
+        called = re.search(r"\b(?:timer|alarm) (?:called|named) (.+?)\s*$", message[:match.start()], re.I) or re.search(r"^\s*(?:called|named) (.+?)[ .!]*$", message[match.end():], re.I)
+        if called:
+            return seconds, re.sub(r"\s+for$", "", called[1].strip(" \"")).lower() + " timer"
         text = message[:match.start()] + " " + message[match.end():]
         text = re.sub(r",? please$", "", re.sub(r"\s+", " ", text).strip(" ,.!?"), flags=re.I)
         label = self.LABEL_PREFIX.sub("", text, count=1).strip(" ,.!?") or "time's up"
@@ -755,6 +771,7 @@ class AngelReminders:
             t.cancel()
             if memory is not None and t.rid is not None:
                 memory.complete_reminder(t.rid)
+        self.changed()
 
     def order(self, message: str, memory=None, act=True) -> str:
         """The answer to a question about the reminders, or to cancelling one. '' when it is something else."""
@@ -815,8 +832,9 @@ class AngelReminders:
             _fire()
 
         def _fire():
+            self.changed()
             if not self.special(label):
-                msg = f"Daddy, just a reminder — {label}."
+                msg = f"Daddy, your {label} is done!" if label.endswith(" timer") else f"Daddy, just a reminder — {label}."
                 emit_fn("reminder", {"content": msg})
                 speak_fn(msg)
             print("[Angel] Reminder fired")
@@ -836,6 +854,7 @@ class AngelReminders:
             self._timers = [x for x in self._timers if x.is_alive()]
             self._timers.append(t)
         print(f"[Angel] Reminder set, in {round(seconds)}s")
+        self.changed()
 
     def restore(self, memory, emit_fn, speak_fn):
         """Re-arm reminders that were pending when Angel last closed."""
@@ -1066,6 +1085,7 @@ class AngelEngine:
         self._memory      = AngelMemory(db_path)
         self._reminders   = AngelReminders()
         self._reminders.special = lambda label: skills.reminded(self, label)
+        self._reminders.changed = lambda: skills.show_clocks(self)
         self._busy        = threading.Lock()    # one request at a time
         self._history_lock = threading.Lock()  # protect conversation history
         self._speak_lock  = threading.Lock()    # one voice at a time
@@ -1808,7 +1828,7 @@ class AngelEngine:
         while True:
             time.sleep(30)
             quiet = time.time() - max(self._last_seen, self._last_spoke)
-            if (self._chatty and soul.manner() != "professional" and self._mate and quiet > wait and not self._working and not self._speaking.is_set()
+            if (self._chatty and soul.manner() != "professional" and self._mate and quiet > wait and not skills.quiet(self) and not self._working and not self._speaking.is_set()
                     and self._user_idle() < 120 and not self._locked() and not self._full_screen()):
                 wait = random.uniform(25, 40) * 60
                 self._mood.change(-0.3)
@@ -2924,7 +2944,7 @@ class AngelEngine:
         """Set it, and what she says about it"""
         mins = secs // 60
         when = (self._reminders.when(time.time() + secs, repeat) if repeat or mins >= 90
-                else f"in {mins} minute{'s' if mins != 1 else ''}" if mins >= 1 else f"in {secs} second{'s' if secs != 1 else ''}")
+                else f"in {mins} minutes" if mins >= 10 else f"in {skills.spell(secs)}")
         self._reminders.schedule(secs, label, self._emit, self._speak_surely, self._memory, repeat=repeat)
         return f"Got it, Daddy. I'll tell you {when}" + ("." if label == "time's up" else f": {label}.")
 
@@ -3486,6 +3506,7 @@ async def ws_handler(websocket):
             "current_model": engine._current_model,
             "wake_on": engine._wake_active,
             "settings": settings.chosen(),
+            "clocks": skills.clocks_now(engine),
         }))
         async for raw in websocket:
             try:

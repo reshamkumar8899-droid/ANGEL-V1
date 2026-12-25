@@ -1,7 +1,9 @@
 """Facts she remembers, lists, notes, routines, timers, the look at the day and the little helpers. The parts are in files of their own; angel.py only knows this one."""
 
 import sqlite3
+import time
 
+import clocks
 import keeping
 import routines
 
@@ -25,13 +27,15 @@ def _safely(do):
 def before(angel, message: str):
     """Before anything is translated: the answer to a question she asked, or the name of a routine. None when it is something else."""
     said = keeping.follow_up(angel, message)
+    said = clocks.answered(angel, message) if said is None else said
     return routines.started(angel, message) if said is None else said
 
 
 @_safely
 def first(angel, message: str):
     """Clear orders whose words can be anything, so they come before the reminders and the sums."""
-    said = routines.first(angel, message)
+    said = clocks.first(angel, message)
+    said = routines.first(angel, message) if said is None else said
     return keeping.first(angel, message) if said is None else said
 
 
@@ -48,11 +52,15 @@ def knows(message: str) -> bool:
 
 def known_order(message: str) -> bool:
     """The same without the routines: such an order can't be the name of one."""
-    return keeping.knows(message)
+    return keeping.knows(message) or clocks.knows(message)
 
 
 busy = routines.running
 aloud = routines.aloud
+quiet = clocks.quiet
+show_clocks = clocks.tell
+clocks_now = clocks.running
+spell = clocks.spell
 
 
 def reminded(angel, label: str) -> bool:
@@ -60,4 +68,6 @@ def reminded(angel, label: str) -> bool:
     m = routines.LABEL.fullmatch(label)
     if m:
         routines.due(angel, m[1])
+    else:
+        clocks.state(angel).rang = label, time.time()
     return bool(m)

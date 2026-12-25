@@ -196,7 +196,7 @@ function update(dt) {
   clock += dt; since += dt; tick = dt;
   const out = { arms: {}, legs: straight, head: [0, 0, 0], face: {}, spine: 0 };
   let wantYaw = 0, wantRoll = 0, wantDip = 0;
-  const attention = speaking || hearing || gaming || board.writing || clock < calmUntil || composer.classList.contains('open');
+  const attention = speaking || hearing || gaming || board.writing || clocks.some(c => c.calm) || clock < calmUntil || composer.classList.contains('open');
 
   if (['stand', 'walk', 'sit', 'land'].includes(mode) && !ride()) startFall();
 
@@ -653,10 +653,34 @@ function placeUi() {
     doing.style.left = clamp(x - doing.offsetWidth / 2, 8, innerWidth - doing.offsetWidth - 8) + 'px';
     doing.style.top = clamp(y + (mode === 'sit' ? H * 0.38 : hipH() - 34) + (said.classList.contains('open') ? said.offsetHeight + 6 : 0), 8, innerHeight - 40) + 'px';
   }
+  const time = $('mateClock');
+  if (clocks.length) {
+    time.classList.toggle('open', !said.classList.contains('open') && !doing.classList.contains('open') && !gaming);
+    time.style.left = clamp(x - clockSize[0] / 2, 8, innerWidth - clockSize[0] - 8) + 'px';
+    time.style.top = clamp(y + (mode === 'sit' ? H * 0.38 : hipH() + 4), 8, innerHeight - clockSize[1] - 4) + 'px';
+  }
   if (composer.classList.contains('open')) {
     composer.style.left = clamp(x, composer.offsetWidth / 2 + 8, innerWidth - composer.offsetWidth / 2 - 8) + 'px';
     composer.style.top = clamp(y + (mode === 'sit' ? H * 0.4 : hipH() - 40), 8, innerHeight - 62) + 'px';
   }
+}
+
+// ── The small clock under her: a timer, the stopwatch or the focus ──
+let clocks = [], clockSize = [0, 0], ticking = 0;
+const two = n => String(n).padStart(2, '0');
+function clockText({ label, until, since, text }) {
+  const s = max(0, until ? Math.ceil(until - Date.now() / 1000) : Math.floor(Date.now() / 1000 - since)), h = Math.floor(s / 3600);
+  return `${label} ${text || (h ? h + ':' + two(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + two(s % 60)}`;
+}
+function showClocks() {
+  const now = clocks.map(clockText).join('  ·  '), el = $('mateClock');
+  if (el.textContent !== now) { el.textContent = now; clockSize = [el.offsetWidth, el.offsetHeight]; }
+}
+function setClocks(list) {
+  clocks = list || [];
+  clearInterval(ticking);
+  $('mateClock').classList.toggle('open', clocks.length > 0);
+  if (clocks.length) { $('mateClock').textContent = ''; showClocks(); ticking = setInterval(showClocks, 500); }
 }
 
 // ── Messages from Angel's brain ───────────────────────────
@@ -673,8 +697,10 @@ window.mateEvent = msg => {
     asking = hearing = false; bubble.classList.remove('asking'); $('mateEar').classList.remove('open');
     Object.entries(msg.settings).forEach(([name, value]) => useSetting(name, value));
     moveOldSettings();
+    setClocks(msg.clocks);
     if (rig) send({ type: 'mate' });
   }
+  if (msg.type === 'clock') setClocks(msg.clocks);
   if (msg.type === 'setting') useSetting(msg.name, msg.value);
   if (msg.type === 'come_back') hello();
   if (msg.type === 'game') { gaming = msg.on; api.setGame(gaming || !talkKey); }

@@ -424,7 +424,7 @@ a.wake-btn { text-decoration:none; }
 @media (max-width:640px) { button.wake-btn { display:none; } }
 
 /* Before the desktop styles apply, nothing of these shows */
-.mate-bubble, .mate-menu, .mate-yesno, .mate-heard, .mate-doing, .mate-board, .mate-ear { display:none; }
+.mate-bubble, .mate-menu, .mate-yesno, .mate-heard, .mate-doing, .mate-clock, .mate-board, .mate-ear { display:none; }
 
 /* ═══════════════════════════════════════════════════
    ON THE DESKTOP (?overlay=true, see mate.js)
@@ -479,6 +479,7 @@ body.overlay-mode { transition:opacity .3s; } body.overlay-mode.gone { opacity:0
 .mate-heart { position:absolute; color:#ff6f9c; font-size:22px; animation:mate-heart 1.25s ease-out forwards; }
 body.overlay-mode .mate-heard.open { display:block; position:fixed; z-index:39; max-width:320px; padding:5px 12px; border-radius:14px;
   background:#e6f1f8; color:#0b1726; font-size:13px; box-shadow:0 3px 10px rgba(0,0,0,.3); overflow-wrap:anywhere; }
+body.overlay-mode .mate-clock.open { display:block; position:fixed; z-index:36; padding:1px 9px; border-radius:10px; pointer-events:none; background:rgba(9,20,32,.78); color:#cfeaf6; font-size:13px; line-height:1.5; white-space:nowrap; font-variant-numeric:tabular-nums; }
 body.overlay-mode .mate-doing.open { display:block; position:fixed; z-index:39; max-width:360px; padding:5px 12px; border-radius:14px; pointer-events:none;
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:600; color:#e6f1f8; background:rgba(11,23,38,.92); border:1px solid var(--accent); }
 body.overlay-mode .mate-ear.open { display:flex; gap:3px; align-items:center; height:22px; position:fixed; z-index:39; }
