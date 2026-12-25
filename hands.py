@@ -162,7 +162,18 @@ _PRIVATE = re.compile(r"password|1password|bitwarden|keepass|lastpass|authentica
 
 def private(window) -> bool:
     """A password manager or a private browser window: what is in it stays on this computer."""
-    return bool(window and _PRIVATE.search(window.title))
+    if not window:
+        return False
+    if _PRIVATE.search(window.title):
+        return True
+    import dictation
+    if dictation.password_manager(window):
+        return True
+    if window.program not in _BROWSERS:
+        return False
+    import textbox
+    import writing
+    return writing.private_name(textbox.window_name(window), window.title)       # Chrome only says it there, not in the title
 
 
 @dataclass
@@ -804,7 +815,7 @@ class Hands:
     def others(self) -> list:
         """The other programs that are open, by name only: their titles can be private."""
         w = self.target()
-        return sorted({o.program for o in windows(self.own_pids()) + minimized(self.own_pids()) if o.program and not (w and o.pid == w.pid) and not private(o)})
+        return sorted({o.program for o in windows(self.own_pids()) + minimized(self.own_pids()) if o.program and not (w and o.pid == w.pid) and not _PRIVATE.search(o.title)})
 
     def do(self, step: dict, asked="", element=None) -> str:
         """Carry out one step. Returns '' when it worked, or a sentence about what went wrong."""

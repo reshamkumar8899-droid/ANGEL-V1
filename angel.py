@@ -2406,7 +2406,7 @@ class AngelEngine:
         """What is on screen, as the numbered list the AI reads."""
         from hands import private
         window, items = self.hands().look()
-        if self._luna and private(window):          # these words must not leave the computer
+        if (self._luna or LLM_BACKEND != "local") and private(window):          # these words must not leave the computer
             return items, "", "WINDOW: a private one\nON SCREEN:\nhidden. You never read password managers and private browser windows: say so, and stop there"
         if self._luna and window and getattr(window, "shell", "") != "menu" and hasattr(self.hands(), "others"):
             others = self.hands().others()
