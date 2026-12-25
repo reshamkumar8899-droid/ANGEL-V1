@@ -1,10 +1,12 @@
 """What must not leave this computer, and who may tell her what to do."""
 import os
+import re
 import types
 
 import pytest
 
 import angel
+import apps
 import hands
 import settings
 from test_angel import engine, pytestmark_hands  # noqa: F401
@@ -106,3 +108,11 @@ def test_her_web_server_gives_only_the_files_of_her_pages(pages):
                  "/avatars/%00", "/%00", "/vendor/..%5c..%5csettings.py", "/avatars/C:%5cWindows%5cwin.ini"):
         status, _, text = pages(path)
         assert status in (400, 404) or status == 301 and not text, path          # 301: back to her own page
+
+
+@pytest.mark.parametrize("page", ["<!DOCTYPE html><html><script>x()</script><head></head><body></body></html>", "<!DOCTYPE html>\n<html><title>a</title><body><header>hi</header><script>x()</script></body></html>",
+                                  "<!doctype HTML PUBLIC \"a\"><html><head lang=en><script>x()</script></head></html>"])
+def test_the_rule_against_the_internet_stands_before_everything_in_an_app(page):
+    """A browser only obeys it when it stands in the head, and only for what comes after it."""
+    made = apps.clean(page)
+    assert re.fullmatch(r"<!doctype html[^>]*>", made[:made.index(apps.POLICY)], re.I) and apps.clean(made) == made
