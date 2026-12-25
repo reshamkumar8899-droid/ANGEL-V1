@@ -3877,6 +3877,9 @@ async def ws_handler(websocket):
                 elif t == "to_front":
                     if isinstance(msg.get("id"), int):
                         threading.Thread(target=herself.to_front, args=(engine, msg["id"]), daemon=True).start()
+                elif t == "no_taskbar":
+                    if isinstance(msg.get("id"), int) and sys.platform.startswith("linux"):
+                        threading.Thread(target=desk.no_taskbar, args=(msg["id"], engine._own_pids), daemon=True).start()
                 elif t == "hand_at":
                     if isinstance(msg.get("x"), int) and isinstance(msg.get("y"), int):
                         engine.hand_at(msg["x"], msg["y"])

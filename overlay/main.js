@@ -81,6 +81,7 @@ function createWindow() {
   guard(w, url => url === `${HOME}/?overlay=true`);
   win.loadURL(`${HOME}/?overlay=true`);
   win.once('ready-to-show', () => { if (win === w) w.showInactive(); });
+  win.on('show', () => later(200, () => { if (win === w) aside(); }));
 
   // Her picture crashed: leave with an error, and angel.py brings her back
   win.webContents.on('render-process-gone', (_e, d) => { if (win === w && !hidden) { note(`picture stopped: ${d.reason}`); app.exit(1); } });
@@ -295,8 +296,11 @@ function makeTray() {
 // ── What she is told by angel.py, also while her page is closed ──
 let link = null;
 const tell = message => { if (link) link.send(JSON.stringify(message)); };
+/** On Linux Electron can't keep a window out of the taskbar and out of Alt+Tab. angel.py can. */
+function aside() { if (process.platform === 'linux' && win?.isVisible()) tell({ type: 'no_taskbar', id: win.getNativeWindowHandle().readUInt32LE(0) }); }
 function news() {
   tell({ type: 'shell', hidden });
+  aside();
   drawTray();
 }
 const HEARD = {

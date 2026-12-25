@@ -239,6 +239,17 @@ def entry():
 
 
 @real
+def test_out_of_the_taskbar(entry):
+    pytest.importorskip("Xlib")
+    import desk
+    state = lambda: subprocess.run(["xprop", "-id", str(entry.hwnd), "_NET_WM_STATE"], capture_output=True, text=True).stdout  # noqa: E731
+    desk.no_taskbar(entry.hwnd, {1})                            # another program: hands off
+    assert "SKIP_TASKBAR" not in state()
+    desk.no_taskbar(entry.hwnd, {entry.pid})
+    assert "SKIP_TASKBAR" in state() or not h.focus(entry.hwnd)  # without a window manager there is no taskbar either
+
+
+@real
 def test_somebody_takes_the_keyboard():
     pytest.importorskip("Xlib")
     from Xlib import X, display

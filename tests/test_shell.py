@@ -306,7 +306,7 @@ Object.assign(app, { whenReady: () => ({ then: fn => fn() }), setPath() {}, getP
 const electron = { app, BrowserWindow, screen, Tray, shell: { openExternal: async url => links.push(url) }, ipcMain: Object.assign(ipc, { handle: (n, fn) => ipc.on('ask ' + n, fn) }), nativeImage: { createFromPath: () => ({}) }, nativeTheme: {}, powerMonitor: new EventEmitter(),
   Menu: { buildFromTemplate: rows => rows, setApplicationMenu() {} }, session: { defaultSession: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} } }, globalShortcut: { register() { out.push('takes key'); }, unregister() { out.push('leaves key'); } } };
 const load = Module._load;
-Object.defineProperty(process, 'platform', { value: 'win32' });
+Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
 Module._load = (name, ...rest) => name === 'electron' ? electron : load(name, ...rest);
 require(path.resolve(process.argv[2]));
 const seen = () => out.splice(0).join(', '), said = () => sent.splice(0), hears = m => line.onmessage({ data: JSON.stringify(m) }), row = name => labels.find(r => r.label?.startsWith(name));
@@ -331,6 +331,7 @@ hears({ type: 'setting', name: 'PRIVATE_WINDOW', value: 'on' }); r.secret = wind
 said(); row('Type').click(); r.type = seen(); said(); row('Check').click(); r.updates = [seen(), said().pop()];
 for (const m of [{ type: 'setting', name: 'TALK_KEY', value: 'off' }, { type: 'game', on: true }, { type: 'game', on: false }, { type: 'setting', name: 'TALK_KEY', value: 'on' }]) { hears(m); (r.key ||= []).push(seen()); }
 hears({ type: 'nonsense' }); hears({ type: 'constructor' }); line.onmessage({ data: 'not json' }); r.odd = seen();
+said(); windows.find(w => w.name === 'angel').emit('show'); run(); r.taskbar = [said()]; Object.defineProperty(process, 'platform', { value: 'linux' }); windows.find(w => w.name === 'angel').emit('show'); run(); r.taskbar.push(said());
 row('Close').click(); r.close = seen();
 console.log(JSON.stringify(r));
 """
@@ -370,6 +371,10 @@ def test_hidden_she_shows_notices_and_comes_back_to_ask(program):
     assert program["reminder"] == "notice gets text: Tea!"
     assert program["asked"] == ["new angel, angel shows /?overlay=true, notice is gone", [{"type": "shell", "hidden": False}]]
     assert program["quick"] == "angel gets leave, angel gets hello" and program["stays"] == ["", ["angel"]]      # called back before she was gone
+
+
+def test_not_in_the_taskbar_of_linux(program):
+    assert program["taskbar"] == [[], [{"type": "no_taskbar", "id": 263}]]             # Windows and Mac do it by themselves
 
 
 def test_her_settings_window(program):

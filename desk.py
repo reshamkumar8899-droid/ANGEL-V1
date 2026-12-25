@@ -375,6 +375,26 @@ def windows(skip=()) -> list:
     return [w for w, pid, *_ in _all_windows() if pid not in skip and w.rect[2] - w.rect[0] > 120 and w.rect[3] - w.rect[1] > 80]
 
 
+def no_taskbar(number: int, own=()):
+    """Linux: her window is as big as the screen, and has no place in the taskbar, in Alt+Tab or among the windows of an overview."""
+    def ask(d):
+        from Xlib import X
+        from Xlib.protocol import event
+        w, root = d.create_resource_object("window", number), d.screen().root
+        if not set(_value(d, w, "_NET_WM_PID")) & set(own):
+            return True
+        state = {d.get_atom_name(a) for a in _value(d, w, "_NET_WM_STATE")}
+        for add, one, two in ((1, "_NET_WM_STATE_SKIP_TASKBAR", "_NET_WM_STATE_SKIP_PAGER"), (1, "_KDE_NET_WM_STATE_SKIP_SWITCHER", ""), (0, "_NET_WM_STATE_DEMANDS_ATTENTION", "")):
+            wish = event.ClientMessage(window=w, client_type=d.intern_atom("_NET_WM_STATE"), data=(32, [add, d.intern_atom(one), d.intern_atom(two) if two else 0, 2, 0]))
+            root.send_event(wish, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+        d.flush()
+        return "_NET_WM_STATE_SKIP_TASKBAR" in state and "_NET_WM_STATE_DEMANDS_ATTENTION" not in state
+    for _ in range(8):                          # the window manager may not know the window yet
+        if _ask_x(ask, True):
+            return
+        time.sleep(0.4)
+
+
 def keyboard_back(skip=()):
     """Mac and Linux: a window that lets go of the keyboard gives it to nobody. So it goes to the front one of the others."""
     def give(d):
