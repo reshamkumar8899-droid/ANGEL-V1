@@ -42,7 +42,7 @@ jobs:
       timeout-minutes: 12
       run: |
         exec > >(tee -a ~/install.txt) 2>&1
-        curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install.sh" | sh
+        curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install.sh" | sh
         a="$HOME/.angel"
         for f in "$a/.venv/installed.txt" "$a/.env" "$a/overlay/node_modules/electron/dist/version"; do [ -e "$f" ] && echo "ok       $f" || { echo "MISSING  $f"; exit 1; }; done
         ls -lad "$HOME/Applications/Angel.app" 2>/dev/null || ls -la "$HOME/.local/share/applications/angel.desktop"
