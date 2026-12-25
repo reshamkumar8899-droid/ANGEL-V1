@@ -445,7 +445,7 @@ def _blank(angel, state):
 
 _ACTION = {"off": "shut the computer down", "restart": "restart the computer", "sleep": "put the computer to sleep", "hibernate": "hibernate the computer", "log out": "log you out of the computer", "lock": "lock the computer"}
 _BYE = {"off": "[gesture:wave] Okay, shutting down. Bye bye, see you soon!", "restart": "[gesture:wave] Okay, restarting. I'll be right back!", "sleep": "[gesture:wave] Sweet dreams, little computer!",
-        "hibernate": "[gesture:wave] Okay, a deep sleep. See you!", "log out": "[gesture:wave] Okay, logging you out. See you!", "lock": "[gesture:salute] Locked. Nobody gets past me!"}
+        "hibernate": "[gesture:wave] Okay, a deep sleep. See you!", "log out": "[gesture:wave] Okay, logging you out. See you!", "lock": "[gesture:salute] Locking it. Nobody gets past me!"}
 
 
 def _now(angel, what):

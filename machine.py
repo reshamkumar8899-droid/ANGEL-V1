@@ -435,7 +435,12 @@ def lock():
         except (OSError, AttributeError):
             done = _run("pmset", "displaysleepnow")[0]
     else:
-        done = _any(["loginctl", "lock-session"], ["xdg-screensaver", "lock"], ["cinnamon-screensaver-command", "-l"], ["xflock4"], ["dm-tool", "lock"])
+        # loginctl only passes the word on: it says "done" also where nobody listens
+        import psutil
+        listens = any(x in _desktop() for x in ("gnome", "kde", "unity", "budgie", "pantheon", "cosmic", "deepin")) or any(
+            p.info["name"] in ("xss-lock", "light-locker", "swayidle", "hypridle", "xfce4-screensaver") for p in psutil.process_iter(["name"]))
+        done = listens and _any(["loginctl", "lock-session"]) or _any(["cinnamon-screensaver-command", "-l"], ["mate-screensaver-command", "-l"], ["xflock4"], ["light-locker-command", "-l"],
+                                                                      ["xscreensaver-command", "-lock"], ["dm-tool", "lock"])
     if not done:
         raise Cannot(f"This {NAME} didn't let me lock it")
 

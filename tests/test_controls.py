@@ -204,7 +204,7 @@ def test_asks_before_the_computer_goes_off(me, monkeypatch, said, done):
 
 
 def test_locks_without_asking(me):
-    assert "Locked" in me("lock my computer") and me.did == [("lock",)] and me.asked == []
+    assert "Locking" in me("lock my computer") and me.did == [("lock",)] and me.asked == []
 
 
 def test_stop_is_a_no(me, monkeypatch):
