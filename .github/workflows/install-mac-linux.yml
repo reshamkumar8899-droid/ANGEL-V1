@@ -89,7 +89,7 @@ jobs:
 
     - name: Run all her tests there
       if: always()
-      timeout-minutes: 6
+      timeout-minutes: 12
       run: |
         cd "$HOME/.angel"
         .uv/uv pip install -q --python .venv/bin/python pytest

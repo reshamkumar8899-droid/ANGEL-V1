@@ -28,8 +28,8 @@ remove_angel() {
   if [ "$(uname)" = Darwin ]; then
     app="${home:?}/Applications/Angel.app" id=io.github.angel-desktop
     start="$home/Library/LaunchAgents/io.github.angel-desktop.plist"
-    if mine "$start" || grep -qF "/Applications/Angel.app" "$start" 2>/dev/null; then rm -f "${start:?}"; fi
-    if [ -f "$app/Contents/Resources/made.txt" ]; then
+    if mine "$start" || { mine "$app/Contents/Resources/made.txt" && grep -qF "/Applications/Angel.app" "$start" 2>/dev/null; }; then rm -f "${start:?}"; fi
+    if mine "$app/Contents/Resources/made.txt"; then
       [ ! -L "$home/Desktop/Angel.app" ] || rm -f "${home:?}/Desktop/Angel.app"
       rm -rf "${home:?}/Applications/Angel.app"; tccutil reset All $id >/dev/null 2>&1
     fi

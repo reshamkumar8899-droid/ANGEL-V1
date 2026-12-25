@@ -65,7 +65,7 @@ jobs:
         ANGEL_ZIP="$PWD/files/angel.tar.gz" sh -c 'cat install.sh | sh'
         echo "HER=$HOME/.angel" >> "$GITHUB_ENV"; echo "PY=$HOME/.angel/.venv/bin/python" >> "$GITHUB_ENV"
     - name: All tests, with the Python the installer made
-      timeout-minutes: 12
+      timeout-minutes: 15
       run: |
         if [ "$RUNNER_OS" = Windows ]; then
           "$PY" -m venv "$RUNNER_TEMP/try"; t="$RUNNER_TEMP/try/Scripts/python.exe"

@@ -1569,8 +1569,9 @@ def test_waits_for_the_right_window_and_says_what_is_missing(desk):
         return "Opening notepad for you, Daddy~"
 
     def sleep(_):
-        looks.append(1)
-        if len(looks) >= 10 and paper not in desk.open:     # other threads sleep too
+        if chat in desk.open:                               # threads left over from other tests sleep too
+            looks.append(1)
+        if len(looks) >= 10 and paper not in desk.open:
             desk.open.insert(0, paper)
     hands.time.sleep = sleep                            # the fixture puts the real one back
     desk.h.open_app = open_app

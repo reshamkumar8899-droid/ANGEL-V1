@@ -515,8 +515,9 @@ def make_app() -> bool:
     mark = hashlib.sha256(source.encode() + json.dumps(WHY).encode() + face).hexdigest()
     try:
         with open(os.path.join(app(), "Contents", "Resources", "made.txt"), encoding="utf-8") as f:
-            if f.read() == mark:
-                return True
+            told = f.read().split("\n")
+        if told == [mark, HERE + "/"]:
+            return True
     except OSError:
         if os.path.lexists(app()):              # another program with this name
             log("Another program is called Angel.app, so I left it alone")
@@ -543,7 +544,7 @@ def make_app() -> bool:
         with open(info, "wb") as f:
             plistlib.dump(about, f)
         with open(os.path.join(inside, "made.txt"), "w", encoding="utf-8") as f:
-            f.write(mark)
+            f.write(f"{mark}\n{HERE}/")          # whose it is: the uninstaller of another Angel leaves it alone
         signed = subprocess.run(["codesign", "--force", "--deep", "-s", "-", new], capture_output=True, text=True, timeout=120)
         if signed.returncode:
             log(f"Angel.app: {signed.stderr.strip()[:300]}")

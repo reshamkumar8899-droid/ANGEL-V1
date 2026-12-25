@@ -200,8 +200,10 @@ def main():
         subprocess.run(["powershell", "-NoProfile", "-Command", "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:AT); $s.TargetPath = \"$env:SystemRoot\\notepad.exe\"; $s.Save()"], env={**os.environ, "AT": shortcut}, check=True)
     else:
         shortcut, kept = os.path.join(HOME, "Applications", "Angel.app", "x") if MAC else os.path.join(HOME, ".local", "share", "applications", "angel.desktop"), ""
-        if os.path.exists(shortcut) or MAC and os.path.exists(os.path.dirname(shortcut)):
-            print("skip  another program called Angel: she is installed here")
+        if os.path.exists(shortcut) or MAC and os.path.exists(os.path.dirname(shortcut)):       # she is installed here: it must stay hers
+            before = seen(os.path.dirname(shortcut))
+            uninstall(world("another Angel")[1])
+            expect("the app or menu entry of an Angel in another folder stays", seen(os.path.dirname(shortcut)) == before)
             shortcut = ""
         else:
             write(shortcut, "[Desktop Entry]\nExec=game\n")

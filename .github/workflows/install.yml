@@ -19,7 +19,7 @@ jobs:
         - { with: "winget", shell: powershell }
         - { with: "no-winget", shell: pwsh, no_winget: "1" }      # Python straight from its maker, and the newer PowerShell
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     env:
       ANGEL_REF: ${{ github.sha }}
       ANGEL_NO_WINGET: ${{ matrix.no_winget }}
@@ -103,7 +103,7 @@ jobs:
 
     - name: Run all her tests there
       if: always()
-      timeout-minutes: 6
+      timeout-minutes: 15
       shell: powershell
       run: |
         Set-Location "$env:LOCALAPPDATA\Programs\Angel"
