@@ -1862,6 +1862,8 @@ class AngelEngine:
         """Broadcast a message to all connected WebSocket clients."""
         if type_ in ("message", "reminder", "doing", "notice", "confirm") and data.get("role") != "user" and not data.get("note"):       # her own words
             data = {k: soul.named(v, self._said) if k in ("content", "text") and isinstance(v, str) else v for k, v in data.items()}
+            if type_ == "message":
+                data["on_desktop"] = bool(self._mate)       # her own speech bubble shows it: the settings window needn't
         clients, loop = self._clients.copy(), self._loop
         if not clients or not loop:
             return

@@ -92,7 +92,7 @@ function hear(m) {
   else if (m.type === 'about') { store.about = m; waiting.about?.(m); }
   else if (m.type === 'config' && ready) { hear.fresh = true; }                 // she is back: ask for everything again
   else if (m.type === 'open_settings') { if (m.page && m.page !== page) open(m.page); }
-  else if (m.type === 'message' && m.role === 'assistant') bubble(m.content);
+  else if (m.type === 'message' && m.role === 'assistant') bubble(m.on_desktop ? lineOf() : m.content);       // her words stand in one place only
   else if (m.type === 'trouble' && !waiting.trouble?.(m)) toast(m.text);
   else waiting[m.type]?.(m);
 }
@@ -233,6 +233,7 @@ const LINES = {                                     // what she says about each 
   about: ['A little bit about little me.', 'My version, my files and who helped.'],
 };
 const playful = () => (valueOf('MANNER') || 'playful') === 'playful';
+const lineOf = () => LINES[page]?.[playful() ? 0 : 1] || '';
 function bubble(text) {
   $('bubble').textContent = String(text).slice(0, 220);
   $('bubble').hidden = !text;
@@ -282,7 +283,7 @@ function draw() {
   document.title = `${name} - Angel settings`;
   $('title').textContent = name;
   $('her').src = 'her.webp';
-  bubble(LINES[page][playful() ? 0 : 1]);
+  bubble(lineOf());
   const more = pages[page]?.() || {}, groups = new Map();
   for (const r of store.rows) if (pageOf(r) === page && fits(r)) {
     if (!groups.has(r.group)) groups.set(r.group, []);

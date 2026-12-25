@@ -53,10 +53,10 @@ svg.icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentCol
 /* ── The page ──────────────────────────────────────── */
 main { position: relative; overflow-y: auto; scroll-padding: 90px; padding: 0 36px 96px; overflow-wrap: anywhere; }
 #top, #body { max-width: 800px; margin: 0 auto; }
-#top { display: grid; grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) 120px; align-items: end; column-gap: 20px; min-height: 128px; border-bottom: 1px solid var(--line); }
+#top { display: grid; grid-template-columns: max-content minmax(0, 1fr) 120px; align-items: end; column-gap: 20px; min-height: 128px; border-bottom: 1px solid var(--line); }
 h1 { align-self: end; padding-bottom: 8px; font: 700 34px/1.15 'Baloo 2', 'Segoe UI', sans-serif; letter-spacing: -.01em; overflow-wrap: normal; }
 #her { display: block; width: 120px; height: 120px; object-fit: contain; object-position: bottom; }
-#bubble { position: relative; align-self: center; max-width: 290px; margin-top: 12px; padding: 9px 14px; border: 1px solid var(--bubble-line); border-radius: 14px; background: var(--bubble); color: var(--bubble-text); font-size: 14px; line-height: 1.42; }
+#bubble { position: relative; align-self: center; justify-self: end; max-width: 290px; margin-top: 12px; padding: 9px 14px; border: 1px solid var(--bubble-line); border-radius: 14px; background: var(--bubble); color: var(--bubble-text); font-size: 14px; line-height: 1.42; }
 #bubble::after { content: ''; position: absolute; right: -6px; top: 50%; width: 10px; height: 10px; margin-top: -5px; background: var(--bubble); border: solid var(--bubble-line); border-width: 1px 1px 0 0; transform: rotate(45deg); }
 section + section { margin-top: 24px; }
 #body > section:first-child { margin-top: 10px; }
@@ -264,7 +264,7 @@ dialog .do { justify-content: flex-end; margin-top: 20px; }
   nav:not(.open) { display: none; }
   #top { grid-template-columns: minmax(0, 1fr) 84px; min-height: 92px; }
   #her { width: 84px; height: 84px; }
-  #bubble { grid-row: 2; grid-column: 1 / -1; max-width: none; margin: 10px 0; }
+  #bubble { grid-row: 2; grid-column: 1 / -1; max-width: none; margin: 10px 0; justify-self: stretch; }
   #bubble::after { right: 30px; top: -6px; margin: 0; transform: rotate(-45deg); }
   .row:not(.row:has(.switch)) { grid-template-columns: minmax(0, 1fr); }
   .goes { grid-template-columns: minmax(0, 1fr); }

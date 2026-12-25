@@ -197,6 +197,14 @@ def check():
         expect(row("LUNA_EYES")).to_have_count(0)
         her.settings.change(her.engine, "LUNA", "on")
         expect(row("LUNA_EYES")).to_be_visible()
+        # Her words stand here only when she isn't on the desktop: there she has her own speech bubble
+        her.engine._mate = object()
+        her.engine._emit("message", {"role": "assistant", "content": "Done, all of it!"})
+        g.wait_for_timeout(300)
+        expect(g.locator("#bubble")).not_to_contain_text("Done")
+        her.engine._mate = None
+        her.engine._emit("message", {"role": "assistant", "content": "Done, all of it!"})
+        expect(g.locator("#bubble")).to_have_text("Done, all of it!")
         # What the user wrote is only text, and comes at once when she learns it
         g.goto(f"{her.url}?page=memory")
         expect(g.locator("#panel")).to_contain_text("<img src=x onerror=alert(1)>")
