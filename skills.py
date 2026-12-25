@@ -49,6 +49,8 @@ def first(angel, message: str):
 @_safely
 def answer(angel, message: str):
     """What only counts because of what is on a list, after all other parts had a look."""
+    if not keeping.tidy(message):
+        return None                             # only "?!" or "."
     said = little.days_until(message)
     return keeping.loose(angel, message) if said is None else said
 

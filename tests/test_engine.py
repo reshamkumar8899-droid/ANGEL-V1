@@ -365,3 +365,8 @@ def test_nine_in_the_morning_is_nine_also_when_the_clocks_change():
                 print(day.fromtimestamp(now.timestamp() + wait).hour, end=" ")"""
     out = subprocess.run([sys.executable, "-c", code, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))], env={**os.environ, "TZ": "EST5EDT"}, capture_output=True, text=True, timeout=60)
     assert out.stdout.split()[-8:] == ["9"] * 8, out.stderr[-500:]
+
+
+@pytest.mark.parametrize("message", [".", "?!?!", "…", "😀😀", "!!!", "\u202e\u202c", "[gesture:wave]", '"' * 3000, "(" * 3000, "a, b, " * 700, "1" * 3500])
+def test_odd_messages_are_talk_and_no_error(her, message):
+    assert her(message) == "Mhm."
