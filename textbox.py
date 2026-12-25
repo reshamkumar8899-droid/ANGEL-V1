@@ -1,0 +1,187 @@
+"""What Angel is writing in: the text around the cursor, what is selected there, and whether it can be changed.
+It comes from the same place as the buttons she finds (see hands.py), and it stays on this computer."""
+import os
+import sys
+import time
+from dataclasses import dataclass
+
+NEAR = 200          # so many letters around the cursor are enough
+MOST = 60000        # a longer selection isn't read any further
+
+MAC = sys.platform == "darwin"
+if os.name == "nt":
+    import hands_windows as system
+elif MAC:
+    import hands_mac as system
+else:
+    import hands_linux as system
+
+
+@dataclass
+class Box:
+    """None means: the program doesn't tell."""
+    name: str = ""
+    role: str = ""
+    password: bool = False
+    writable: bool | None = None
+    before: str | None = None       # the last letters before the cursor or the selection
+    after: str | None = None
+    selected: str | None = None     # "" when nothing is selected
+    lines: bool | None = None       # can there be more than one line in it?
+
+
+def here() -> Box:
+    """The box that has the keyboard"""
+    try:
+        return _here() or Box()
+    except Exception as e:
+        print(f"[Angel] The text here: {type(e).__name__}: {str(e)[:80]}")
+        return Box()
+
+
+def _even(text: str) -> str:
+    """The same sign for the end of a line everywhere"""
+    return text.replace("\r\n", "\n").replace("\r", "\n").replace("\u2028", "\n").replace("\u2029", "\n").replace("\x0b", "\n")
+
+
+if os.name == "nt":
+    _BUTTONS = {50000, 50002, 50003, 50005, 50007, 50011, 50012, 50013, 50014, 50015, 50019, 50020, 50024, 50027, 50029, 50031, 50035, 50006}
+
+    def _here():
+        auto = system._automation()
+        uia, e = system._uia, auto.GetFocusedElement()
+        kind = e.CurrentControlType
+        box = Box(" ".join((e.CurrentName or "").split())[:90], system._ROLES.get(kind, "item"))
+        box.password = bool(e.CurrentIsPassword) or system.secret(box.name, box.role)
+        if box.password:
+            return box
+        value, words = e.GetCurrentPattern(10002), e.GetCurrentPattern(10014)
+        for _ in range(3):                      # some programs give the keyboard to a part of the box
+            if words or kind in _BUTTONS:
+                break
+            e = auto.ControlViewWalker.GetParentElement(e)
+            if not e or e.CurrentControlType in (50032, 50033):
+                break
+            words, value = e.GetCurrentPattern(10014), value or e.GetCurrentPattern(10002)
+        if value:
+            box.writable = not value.QueryInterface(uia.IUIAutomationValuePattern).CurrentIsReadOnly
+        if words:
+            found = words.QueryInterface(uia.IUIAutomationTextPattern).GetSelection()
+            ranges = [found.GetElement(i) for i in range(found.Length)] if found else []
+            if ranges:
+                box.selected = _even("\n".join(r.GetText(MOST) for r in ranges))
+                for start, attribute in ((True, "before"), (False, "after")):
+                    r = ranges[0 if start else -1].Clone()
+                    r.MoveEndpointByRange(1 if start else 0, r, 0 if start else 1)          # only the place where the selection starts, or ends
+                    r.MoveEndpointByUnit(0 if start else 1, 0, -NEAR if start else NEAR)
+                    setattr(box, attribute, _even(r.GetText(NEAR + 50)))
+                if box.writable is None:
+                    locked = ranges[0].GetAttributeValue(40015)
+                    box.writable = not locked if isinstance(locked, bool) else None
+        elif not value and kind in _BUTTONS:
+            box.writable = False
+        about = str(e.GetCurrentPropertyValue(30102) or "").lower()        # web pages tell it here
+        r = e.CurrentBoundingRectangle
+        box.lines = True if "multiline=true" in about else None if r.bottom - r.top > 60 or kind == 50030 else False if kind == 50004 else None
+        if box.lines is None and (kind == 50030 or r.bottom - r.top > 60):
+            box.lines = True
+        return box
+
+    def _held() -> bool:
+        return any(system.user32.GetAsyncKeyState(k) & 0x8000 for k in (16, 17, 18, 91, 92, 32))
+
+elif MAC:
+    def _here():
+        ax, e = system.ax, system._focused()
+        if e is None:
+            return None
+        got = system._many(e, [*system._ASKED, "AXSelectedText", "AXSelectedTextRange", "AXNumberOfCharacters"])
+        name, role, password = system._what(e, got)
+        box = Box(name, role or "item", password)
+        if password:
+            return box
+        kind, place = got.get("AXRole"), got.get("AXSelectedTextRange")
+        if role in ("button", "checkbox", "dropdown", "link", "menu item", "option", "slider", "item") and place is None:
+            box.writable = False
+            return box
+        settable = [ax.AXUIElementIsAttributeSettable(e, what, None) for what in ("AXValue", "AXSelectedText")]
+        if role == "text box" or kind == "AXWebArea":
+            box.writable = any(not error and yes for error, yes in settable)
+        rect = system._rect(got)
+        box.lines = kind == "AXTextArea" or (None if kind != "AXTextField" and kind != "AXComboBox" else bool(rect and rect[3] - rect[1] > 60))
+        selected = got.get("AXSelectedText")
+        if place is None:
+            box.selected = _even(selected)[:MOST] if isinstance(selected, str) else None
+            return box
+        ok, span = ax.AXValueGetValue(place, ax.kAXValueCFRangeType, None)
+        start, size = (span.location, span.length) if hasattr(span, "location") else tuple(span)
+        whole = got.get("AXValue") if isinstance(got.get("AXValue"), str) else None
+        total = got.get("AXNumberOfCharacters")
+        total = int(total) if total is not None else len(whole.encode("utf-16-le")) // 2 if whole is not None else None
+
+        def part(at, n):
+            if n <= 0:
+                return ""
+            error, words = ax.AXUIElementCopyParameterizedAttributeValue(e, "AXStringForRange", ax.AXValueCreate(ax.kAXValueCFRangeType, (at, n)), None)
+            if not error and isinstance(words, str):
+                return _even(words)
+            return _even(whole.encode("utf-16-le")[2 * at:2 * (at + n)].decode("utf-16-le", "ignore")) if whole is not None else None
+        box.selected = _even(selected)[:MOST] if isinstance(selected, str) and (selected or not size) else part(start, min(size, MOST))
+        box.before = part(max(0, start - NEAR), min(start, NEAR))
+        box.after = part(start + size, min(NEAR, total - start - size)) if total is not None else None
+        return box
+
+    def _held() -> bool:
+        q = system.Quartz
+        flags = q.CGEventSourceFlagsState(q.kCGEventSourceStateHIDSystemState)
+        return bool(flags & (q.kCGEventFlagMaskShift | q.kCGEventFlagMaskControl | q.kCGEventFlagMaskAlternate | q.kCGEventFlagMaskCommand))
+
+else:
+    def _here():
+        t = system._focused()
+        if not t:
+            return None
+        box = Box(t.name, t.role or "item", t.password)
+        if box.password:
+            return box
+        text, node = system._T, t.node
+        box.writable = t.is_(system._EDITABLE) and not t.bits >> 44 & 1 if t.role in ("text box", "document") or t.is_(system._EDITABLE) else False if t.role in ("button", "checkbox", "link", "menu item", "tab", "option", "slider") else None
+        box.lines = True if t.bits >> 17 & 1 else False if t.bits >> 26 & 1 else None
+        if t.rect and box.lines is None and box.role == "text box":
+            box.lines = t.rect[3] - t.rect[1] > 60
+        at, total, n = system._many([system._get(node, text, "CaretOffset"), system._get(node, text, "CharacterCount"), (*node, text, "GetNSelections")])
+        at, total = system._plain(at), system._plain(total)
+        if at is None or total is None:
+            return box
+        start = end = at
+        if n:
+            got = system._many([(*node, text, "GetSelection", "i", (0,))])[0]
+            if isinstance(got, tuple) and len(got) == 2:
+                start, end = sorted(got)
+        elif n is None:
+            start = end = at
+        spans = [(max(0, start - NEAR), start), (start, min(end, start + MOST)), (end, min(total, end + NEAR))]
+        got = system._many([(*node, text, "GetText", "ii", span) for span in spans])
+        box.before, box.selected, box.after = ("" if a == b else _even(g) if isinstance(g, str) else None for (a, b), g in zip(spans, got))
+        return box
+
+    def _held() -> bool:
+        def ask(d):
+            down = d.query_keymap()
+            codes = [code for code, syms in system._rows(d).items() if any(0xFFE1 <= s <= 0xFFEE and s != 0xFFE5 for s in syms)]
+            return any(down[c // 8] >> c % 8 & 1 for c in codes)
+        return bool(system._ask_x(ask, False))
+
+
+def keys_free(seconds=2.5) -> bool:
+    """Wait until the user holds no shift, ctrl or the like: with one of them down her own shortcut would be another one."""
+    until = time.time() + seconds
+    while True:
+        try:
+            if not _held():
+                return True
+        except Exception:
+            return True
+        if time.time() > until:
+            return False
+        time.sleep(0.03)
