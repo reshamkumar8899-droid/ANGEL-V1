@@ -2949,7 +2949,8 @@ class AngelEngine:
                 if waited and time.time() > waited:
                     waited = 0                      # she can't be interrupted: her answer still counts, and then comes this one
                     self._interrupt.clear()
-                    self._reply_aside("One moment, Daddy — I'm still working on your last request.")
+                    if mine == self._newest:        # said once, not by each one that waits
+                        self._reply_aside("One moment, Daddy — I'm still working on your last request.")
         finally:
             with self._notes_lock:
                 if not queued:
