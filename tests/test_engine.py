@@ -1,4 +1,5 @@
 """How she understands orders and how her parts fit together: the real engine, with a pretend brain and pretend hands."""
+import datetime
 import os
 import sys
 import time
@@ -88,3 +89,33 @@ def test_a_reminder_that_names_a_list_is_a_reminder(her):
     assert her.reminders() == ["add milk to my shopping list"] and her.list() == []
     her("remind me to add eggs to my shopping list")
     assert her.list() == []
+
+
+FRIDAY = datetime.datetime(2026, 12, 25, 17, 55)
+
+
+@pytest.mark.parametrize("sentence, day, label", [
+    ("remind me in 3 days at 9 am to water the plants", (2026, 12, 28, 9), "water the plants"),
+    ("remind me in two weeks at 9 to renew my passport", (2027, 1, 8, 9), "renew my passport"),
+    ("remind me on 5 March at 9 am to call Sara", (2027, 3, 5, 9), "call Sara"),
+    ("remind me on the 5th of march at 5 pm to call Sara", (2027, 3, 5, 17), "call Sara"),
+    ("remind me at 9 am on March 5 to call Sara", (2027, 3, 5, 9), "call Sara"),
+    ("remind me to call Sara on 29 December at 9 am", (2026, 12, 29, 9), "call Sara"),
+    ("remind me at 9.30 pm to go", (2026, 12, 25, 21, 30), "go"),
+    ("remind me at 9 pm to book a table for 5 March", (2026, 12, 25, 21), "book a table for 5 March"),
+    ("remind me at 9 pm to tell Sam that the party is on 5 March", (2026, 12, 25, 21), "tell Sam that the party is on 5 March"),
+])
+def test_a_reminder_comes_on_the_day_that_was_said(monkeypatch, sentence, day, label):
+    class Friday(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(*FRIDAY.timetuple()[:5])
+    monkeypatch.setattr(angel.datetime, "datetime", Friday)
+    seconds, what, repeat = angel.AngelReminders().plan(sentence)
+    assert FRIDAY + datetime.timedelta(seconds=seconds) == datetime.datetime(*day) and (what, repeat) == (label, "")
+
+
+@pytest.mark.parametrize("sentence", ["remind me next month at 9 to pay rent", "remind me on the 1st at 5 pm to pay rent", "remind me this weekend at 9 to clean", "remind me every other day at 9 to train",
+                                      "remind me on 5/3 at 9 to call Sara", "remind me every monday and thursday at 9 to train", "remind me on 31 February at 9 to laugh"])
+def test_she_asks_when_she_cannot_tell_the_day(her, sentence):
+    assert "Got it" not in her(sentence) and not her.reminders() and not her.talk

@@ -33,6 +33,7 @@ load_dotenv(ENV_PATH)
 
 if os.name != "nt":
     import desk      # what Windows does there, on a Mac and on Linux
+import clock
 import controls
 import hindi
 import herself
@@ -687,11 +688,41 @@ class AngelReminders:
         before = text[:day.start()] if day else ""
         return None if re.search(r"\b(?:for|before|until|till|about|by)\s+$", before, re.I) and not re.search(r"\b(?:alarm|reminder|timer|me) for\s+$", before, re.I) else day
 
+    # "in 3 days", "on 5 March". And days she can't tell for sure: then she asks, and doesn't take today
+    FAR = re.compile(rf"\bin (?P<n>\d+|an?|{'|'.join(sorted(_NUMBERS, key=len, reverse=True))}) (?P<unit>day|week)s?(?: from now)?\b|(?:\bon )?(?P<date>(?:\bthe )?\b\d{{1,2}}(?:st|nd|rd|th)?(?: of)? (?:{clock._MONTH})|\b(?:{clock._MONTH}) (?:the )?\d{{1,2}}(?:st|nd|rd|th)?)(?:,? (?P<y>20\d\d))?(?![\w:]| ?[ap]\.?m\b)", re.I)
+    VAGUE = re.compile(r"\b(?:(?:next|this|the|every|each) (?:week(?:end)?|month|year)|in (?:a|an|\w+) (?:months?|years?)|(?:on )?the \d{1,2}(?:st|nd|rd|th)\b" rf"(?!(?: of)? (?:{clock._MONTH}))|" r"\d{1,2}/\d{1,2}(?:/\d+)?|yesterday|every (?:other|second)"
+                       rf"|(?:{'|'.join(_WEEK)})(?:,| and|, and) (?:{'|'.join(_WEEK)}))\b", re.I)
+    _CONTENT = re.compile(r"\b(?:remind|alert|notify) me\b.*?\b(?:to|that|about|of)\b", re.I)
+
+    def _belongs(self, found, text: str) -> bool:
+        """Does this day say when? "remind me at 5 to book a table for 5 March" is about that day, not on that day."""
+        what, clock_ = self._CONTENT.search(text), self.CLOCK.search(text)
+        near = clock_ and (0 <= found.start() - clock_.end() < 3 or 0 <= clock_.start() - found.end() < 3)
+        return not re.search(r"\b(?:for|before|until|till|about|by)\s+$", text[:found.start()], re.I) and (not what or found.start() < what.end() or bool(near) or not clock_)
+
+    def vague(self, message: str) -> bool:
+        """A day is named, but not one she can put in a calendar"""
+        found = self.VAGUE.search(message)
+        return bool(found and has_phrase(message, REMINDER_KEYWORDS) and self._belongs(found, self._in_digits(message)))
+
+    def _far(self, text: str, now):
+        """(the place in the text, the day) for "in 3 days" and "on 5 March\""""
+        for m in self.FAR.finditer(text):
+            if self._belongs(m, text):
+                if m["n"]:
+                    n = int(m["n"]) if m["n"].isdigit() else self._NUMBERS.get(m["n"].lower(), 1)
+                    return m, now.date() + datetime.timedelta(days=n * (7 if m["unit"].lower() == "week" else 1)) if n < 400 else None
+                return m, clock.day((m["date"] + (f" {m['y']}" if m["y"] else "")).lower(), now.date())
+        return None, None
+
     def plan(self, message: str, now=None):
         """(seconds, label, repeat) for a reminder on any day, or None. repeat: "", "daily", "weekdays", "weekly" or "every 7200"."""
         text = self._in_digits(message)
+        if self.vague(message):
+            return None
         every, day = self.EVERY.search(text), self._day(text)
-        found = every or day
+        far, date = (None, None) if every or day else self._far(text, now or datetime.datetime.now())
+        found = every or day or far
         if not found:
             seconds, label = self.parse_reminder(message)
             return None if seconds is None else (seconds, label, "")
@@ -705,7 +736,7 @@ class AngelReminders:
             seconds = int(every[1] or 1) * (3600 if unit[0] == "h" else 60)
             return (seconds, label(rest), f"every {seconds}") if 60 <= seconds <= 86400 else None
 
-        part = ((every[4] or every[5]) if every else day[2]) or ""
+        part = ((every[4] or every[5]) if every else day[2] if day else "") or ""
         clock = self.CLOCK.search(rest) or re.search(r"()(\b)(\d{1,2})(?:[:.](\d{2}))? ?([ap])\.?m\b\.?()()", rest, re.I)
         if clock:
             hour, minute, half = int(clock[3]), int(clock[4] or 0), (clock[5] or "").lower()
@@ -723,6 +754,9 @@ class AngelReminders:
         else:
             return None                             # which time? She asks
         at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if far:
+            at = at.replace(year=date.year, month=date.month, day=date.day) if date else now
+            return (round((at - now).total_seconds()), label(rest), "") if now < at < now + datetime.timedelta(days=366) else None
         what = ((every[3] or "day") if every else day[1]).lower()
         repeat = ("weekly" if what in self._WEEK else "weekdays" if what == "weekday" else "daily") if every else ""
         if what in self._WEEK:
@@ -760,7 +794,7 @@ class AngelReminders:
         if repeat:
             return f"every {'day' if repeat == 'daily' else 'weekday' if repeat == 'weekdays' else at.strftime('%A')} at {clock}"
         days = (at.date() - (now or datetime.datetime.now()).date()).days
-        return f"at {clock}" if days <= 0 else f"tomorrow at {clock}" if days == 1 else f"on {at.strftime('%A')} at {clock}"
+        return f"at {clock}" if days <= 0 else f"tomorrow at {clock}" if days == 1 else f"on {at.strftime('%A')} at {clock}" if days < 8 else f"on {at.day} {at:%B} at {clock}"
 
     # ── "what reminders do I have?", "cancel the one about water" ──
     _THING = r"(?:reminder|alarm|timer)s?"
@@ -3064,6 +3098,9 @@ class AngelEngine:
 
         if re.match(r"(?:(?:please|(?:can|could|will) you|angel)[ ,]+)*(?:(?:remind me|set (?:an? |my |two |three |some )?(?:alarm|reminder|timer)s?)\b|wake me(?: up)?(?: (?:tomorrow|at|on|early|every)\b.*)?[ .!]*$)", message, re.I):
             # Never let the chat promise a reminder that nobody sets
+            if self._reminders.vague(message):
+                self._reply_local(message, "[gesture:think] Which day is that, Daddy? Say it like \"remind me on 5 March at 9 am to call mom\".")
+                return
             self._reply_local(message, "[gesture:think] At what time, Daddy? Say it like \"remind me tomorrow at 5 pm to call mom\" "
                                        "or \"remind me every day at 8 am\".")
             return
