@@ -826,14 +826,20 @@ class Writer:
         hands.press(hands.parse_keys(hands.for_here("ctrl+v")))
 
         def there():
-            before = textbox.here(False).before
-            return before is not None and dictation._same_end(before, new)
+            now = textbox.here(False)
+            return now.before is not None and (dictation._same_end(now.before, new) or not now.selected and now.before != box.before and self._last_line(now.before, new))
         until, seen, knows = time.time() + 2.5, False, box.before is not None
         while knows and not seen and time.time() < until:
             time.sleep(0.05)
             seen = there()
         clipboard.loan.end_soon(turn, 0.1 if seen else 3)
         return seen or not knows or no("it didn't arrive")
+
+    def _last_line(self, before: str, new: str) -> bool:
+        """Some web pages only tell the line the cursor is in."""
+        import dictation
+        lines = new.rstrip("\n").split("\n")
+        return len(lines) > 1 and "\n" not in before.strip("\n") and bool(lines[-1].strip()) and dictation._same_end(before.rstrip("\n"), lines[-1])
 
     def _still_selected(self, w, box, words: str) -> bool:
         if box.selected == "":
@@ -853,7 +859,8 @@ class Writer:
             return False
         box = self._box()
         again = bool(box.selected) and _even(box.selected) == _even(now)        # some programs select what they bring back
-        if not again and (box.selected or box.before is None or not dictation._same_end(box.before, now)) or not textbox.keys_free():
+        untouched = self.angel._user_idle() > time.time() - work.at
+        if not again and (box.selected or box.before is None or not dictation._same_end(box.before, now) and not (untouched and self._last_line(box.before, now))) or not textbox.keys_free():
             return False
         hands.press(hands.parse_keys(hands.for_here("ctrl+z")))
         until = time.time() + 2
