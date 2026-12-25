@@ -446,7 +446,7 @@ def due(angel, name: str):
 
     def wait():
         until, late = time.time() + LATE, False
-        while (gone := away(angel)) or angel._busy.locked() or angel._speaking.is_set():
+        while (gone := away(angel)) or angel._busy.locked() or angel._speaking.is_set() or angel._writer.dictation.on:       # while she writes, an app that opens would get the words
             late = late or gone
             if time.time() > until:
                 return
