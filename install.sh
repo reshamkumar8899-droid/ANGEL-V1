@@ -7,6 +7,8 @@ install_angel() {
   set -u
   repo=https://github.com/reshamkumar8899-droid/ANGEL-V1
   folder=${ANGEL_HOME:-$HOME/.angel}
+  case "$folder" in /*) ;; *) folder="$PWD/$folder" ;; esac
+  while [ "$folder" != "${folder%/}" ]; do folder=${folder%/}; done
   say() { printf '  \033[36m%s\033[0m\n' "$1"; }
   stop() { printf '\n  \033[33m%s\033[0m\n\n' "$1"; exit 1; }
   ask() {                                   # the script itself comes in through the pipe, so the answer comes from the keyboard
@@ -22,6 +24,29 @@ install_angel() {
       sleep $((turn * 3))
     done
     stop "The download did not work. Check your internet and run this again."
+  }
+  sum() { { sha256sum <"$1" 2>/dev/null || shasum -a 256 <"$1"; } | cut -c1-64; }
+  put_first() {                             # the same as "update.py put", for the time before she has a Python
+    list="$folder/FILES.txt" known=
+    if [ -f "$list" ] || [ ! -f "$folder/angel.py" ]; then known=yes; fi
+    (cd "$temp/new" && find . -type d) | while IFS= read -r n; do [ ! -L "$folder/$n" ] || exit 1; done || return 1
+    (cd "$temp/new" && find . -type f) >"$temp/names" || return 1
+    while IFS= read -r n; do
+      n=${n#./} to="$folder/${n#./}"
+      if [ -f "$to" ]; then
+        now=$(sum "$to") was=
+        [ ! -f "$list" ] || was=$(awk -v n="$n" 'substr($0, 67) == n { print substr($0, 1, 64) }' "$list")
+        if [ "$now" != "$was" ] && [ "$now" != "$(sum "$temp/new/$n")" ]; then
+          if [ "$n" = web/angel.vrm ]; then [ "$now" = 0b50573d2d054d98c0a6fc5a5ce872e1b2c8bff8718476ff72a9a68c48674fd8 ] || continue      # the user's own avatar stays
+          elif [ -n "$known" ]; then
+            spare="$to.yours" i=1
+            while [ -e "$spare" ] && [ "$(sum "$spare")" != "$now" ]; do i=$((i + 1)); spare="$to.yours$i"; done
+            cp -p "$to" "$spare" || return 1
+          fi
+        fi
+      fi
+      mkdir -p "$(dirname "$to")" && cp "$temp/new/$n" "$to.new~" && mv -f "$to.new~" "$to" || return 1
+    done <"$temp/names"
   }
   refused=
   may() {                                   # who doesn't give the password once isn't asked for every little thing again
@@ -46,9 +71,17 @@ install_angel() {
   case "$(uname -m)" in x86_64|amd64|arm64|aarch64) ;; *) stop "Angel needs a 64-bit computer." ;; esac
   [ "$(id -u)" != 0 ] || stop "Run this as yourself, without sudo."
   [ ! -e "$folder/.git" ] || stop "$folder is a developer copy (git). Set ANGEL_HOME to another folder."
-  # Her usual folder is always hers. Another one is too when something of an earlier Angel is still in it.
-  if [ "$folder" != "$HOME/.angel" ] && [ -d "$folder" ] && [ -n "$(ls -A "$folder")" ] &&
-     [ ! -f "$folder/angel.py" ] && [ ! -f "$folder/.env" ] && [ ! -f "$folder/angel_memory.db" ] && [ ! -d "$folder/avatars" ]; then
+  # A folder of her own: not a whole disk, and not one that the system or the user needs for other things
+  real=$(cd "$folder/" 2>/dev/null && pwd -P) || real=$folder
+  case "$real" in
+    ''|/|/home|/Users|/Applications|/bin|/boot|/dev|/etc|/lib|/lib64|/mnt|/media|/opt|/root|/run|/sbin|/srv|/tmp|/usr|/usr/*|/var|/Volumes|/Library|/System|/System/*|"$(cd "$HOME" && pwd -P)") taken=yes ;;
+    *) taken= ;;
+  esac
+  for d in Desktop Documents Downloads Music Pictures Videos Movies Applications Library .config .local .local/share .cache; do [ "$folder" != "$HOME/$d" ] || taken=yes; done
+  [ -z "$taken" ] || stop "Angel needs a folder of her own. Set ANGEL_HOME to a new folder, for example ${folder}/angel"
+  # Whatever isn't from an earlier Angel belongs to the user or to another program
+  if [ "$folder" != "$HOME/.angel" ] && [ -d "$folder" ] && [ ! -f "$folder/angel.py" ] && [ ! -f "$folder/angel_memory.db" ] &&
+     ls -A "$folder" | grep -qvxE '\.env(\.new|\.example)?|avatars|my_languages\.json|angel(\.old)?\.log|\.venv|\.uv|\.update|overlay'; then
     stop "$folder already has other files in it. Set ANGEL_HOME to an empty folder."
   fi
   py="$folder/.venv/bin/python"
@@ -65,7 +98,7 @@ install_angel() {
   if [ -n "${ANGEL_ZIP:-}" ]; then cp "$ANGEL_ZIP" "$file" || stop "$ANGEL_ZIP isn't there."
   elif [ -n "${ANGEL_REF:-}" ]; then get "$repo/archive/$ANGEL_REF.tar.gz" "$file" || stop "There is no such version."
   elif get "$repo/releases/latest/download/angel.tar.gz" "$file"; then
-    have=$({ sha256sum "$file" 2>/dev/null || shasum -a 256 "$file"; } | cut -c1-64)
+    have=$(sum "$file")
     { get "$repo/releases/latest/download/SHA256SUMS.txt" "$temp/sums" && grep -q "^$have [ *]angel.tar.gz" "$temp/sums"; } || stop "The download was damaged. Run this again."
   else get "$repo/archive/refs/heads/master.tar.gz" "$temp/master.tar.gz" || stop "The download did not work. Run this again later."
     file="$temp/master.tar.gz"
@@ -79,7 +112,7 @@ install_angel() {
   fi
   # Settings, chats, her apps and files the user added are left alone.
   mkdir -p "$folder" || stop "I could not write to $folder."
-  if "$py" -c "" 2>/dev/null; then "$py" "$temp/new/update.py" put "$temp/new" "$folder"; else cp -R "$temp/new/." "$folder/"; fi || stop "I could not write to $folder."
+  if "$py" -c "" 2>/dev/null; then "$py" "$temp/new/update.py" put "$temp/new" "$folder"; else put_first; fi || stop "I could not write to $folder."
   chmod +x "$folder/ANGEL.sh"
 
   if [ -z "$mac" ] && ! { PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null | grep -q libportaudio; }; then
@@ -145,7 +178,7 @@ install_angel() {
   else printf '\n  \033[32mDone! Next time, open Angel from your app menu.\033[0m\n'; fi
   printf '  To remove her: sh "%s/uninstall.sh"\n\n' "$folder"
   if [ -z "${ANGEL_NO_START:-}" ]; then
-    if [ -n "$mac" ]; then if [ -d "$app" ]; then open "$app"; else open "$HOME/Desktop/Angel.command"; fi
+    if [ -n "$mac" ]; then if [ -f "$app/Contents/Resources/made.txt" ]; then open "$app"; else open "$HOME/Desktop/Angel.command"; fi
     else (nohup sh "$folder/ANGEL.sh" >/dev/null 2>&1 &); fi
   fi
 }

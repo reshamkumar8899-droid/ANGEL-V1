@@ -273,13 +273,40 @@ def names_in(folder: str) -> list:
     return sorted(n for n in found if not OWN.fullmatch(n) and "__pycache__/" not in n)
 
 
+def _inside(name: str) -> bool:
+    """Is it a name of something in her folder, and never of something outside?"""
+    return ":" not in name and all(part.strip(" .") for part in re.split(r"[/\\]", name))
+
+
+def _linked(folder: str, name: str) -> bool:
+    """Is a folder on the way to this file only a link to another place? What is there isn't hers."""
+    real = lambda path: os.path.normcase(os.path.normpath(path))  # noqa: E731
+    return real(os.path.realpath(os.path.join(folder, os.path.dirname(name)))) != real(os.path.join(os.path.realpath(folder), os.path.dirname(name)))
+
+
+def _save_yours(folder: str, name: str, old: dict, known: bool, new: str):
+    """The user has a file of their own with the name of one of hers, or changed one of hers: it stays, as "name.yours"."""
+    path, fresh = os.path.join(folder, name), os.path.join(new, name)
+    if not known or not os.path.isfile(path):
+        return
+    now = digest(path)
+    if now == old.get(name) or os.path.exists(fresh) and now == digest(fresh):
+        return
+    for n in range(1, 100):
+        to = f"{path}.yours{n if n > 1 else ''}"
+        if not os.path.lexists(to):
+            return _copy(path, to)
+        if os.path.isfile(to) and digest(to) == now:
+            return
+
+
 def hers(folder="") -> dict:
     """{file: checksum} of what the last installer or update put there"""
     folder = folder or HERE
     try:
         with open(os.path.join(folder, FILES), encoding="utf-8") as f:
             pairs = [line.rstrip("\n").split("  ", 1) for line in f]
-        return {p[1]: p[0] for p in pairs if len(p) == 2 and not OWN.fullmatch(p[1]) and ".." not in p[1].split("/") and not os.path.isabs(p[1])}
+        return {p[1]: p[0] for p in pairs if len(p) == 2 and _inside(p[1]) and not OWN.fullmatch(p[1])}
     except (OSError, UnicodeDecodeError):       # installed before FILES.txt existed
         return dict.fromkeys(ONCE, "")
 
@@ -317,7 +344,9 @@ def _copy(a: str, b: str):
 def _drop(folder: str, name: str):
     """Take a file away, and its folder when nothing else is in it"""
     path = os.path.join(folder, name)
-    if os.path.exists(path):
+    if _linked(folder, name):
+        return
+    if os.path.lexists(path):
         os.remove(path)
     at = os.path.dirname(path)
     while os.path.realpath(at) != os.path.realpath(folder) and os.path.isdir(at):
@@ -330,13 +359,17 @@ def _drop(folder: str, name: str):
 
 def put(new: str, folder="", backup=""):
     """Put the files of a new version into her folder. First every old one is copied to `backup`, then nothing can get lost.
-    Files that belong to nobody here (the user's) are never touched."""
+    Everything else in the folder is the user's and is never touched."""
     folder = folder or HERE
     if os.path.exists(os.path.join(folder, ".git")):
         raise PermissionError("a developer copy is never changed")
+    # Without her list: a new place, where every file is the user's, or a version from before the list, which can't tell
+    known = os.path.exists(os.path.join(folder, FILES)) or not os.path.exists(os.path.join(folder, "angel.py"))
     old, names = hers(folder), names_in(new)
+    if any(_linked(folder, n) for n in names):
+        raise PermissionError("a folder of hers is a link to another place")
     names = [n for n in names if not _hands_off(folder, n, old)]
-    gone = [n for n in old if n not in names and not os.path.exists(os.path.join(new, n))]
+    gone = [n for n in old if n not in names and not os.path.exists(os.path.join(new, n)) and not _linked(folder, n)]
     if backup:
         shutil.rmtree(backup, ignore_errors=True)
         os.makedirs(backup)
@@ -346,6 +379,8 @@ def put(new: str, folder="", backup=""):
         with open(os.path.join(backup, "added.txt"), "w", encoding="utf-8") as f:
             f.write("\n".join(n for n in names if not os.path.exists(os.path.join(folder, n))))
         keep(step="changing")
+    for n in [*names, *gone]:
+        _save_yours(folder, n, old if known else {}, known, new)
     for n in names:
         _again(_copy, os.path.join(new, n), os.path.join(folder, n))
         if n.endswith(".sh"):
@@ -387,7 +422,7 @@ def clean_up():
     for n in ("backup", "new"):
         shutil.rmtree(os.path.join(WORK, n), ignore_errors=True)
     for n in os.listdir(WORK) if os.path.isdir(WORK) else ():
-        if ".zip" in n:
+        if n == "angel.zip" or n.startswith("angel.zip."):
             try:
                 os.remove(os.path.join(WORK, n))
             except OSError:

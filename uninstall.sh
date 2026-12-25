@@ -1,12 +1,13 @@
 #!/bin/sh
 # Removes Angel from a Mac or from Linux: sh ~/.angel/uninstall.sh
 # --quiet asks nothing and keeps chats and settings. --everything deletes those too.
+# It deletes the files in FILES.txt that nobody changed, what she made while she ran, and her places in the system. Nothing else, and it never follows a link.
 
 remove_angel() {
   set -u
   folder=$(cd "$(dirname "$0")" && pwd -P) || exit 1
   home=$(cd "${HOME:?}" && pwd -P) || exit 1
-  case "$folder" in ''|/|"$home") echo "This isn't an installed Angel, so I don't touch it."; exit 1 ;; esac
+  case "$folder" in ''|/|"$home"|"$(dirname "$home")") echo "This isn't a folder of her own, so I don't touch it: $folder"; exit 1 ;; esac
   quiet= everything=
   for a in "$@"; do case "$a" in --quiet) quiet=yes ;; --everything) everything=yes ;; esac; done
   ask() { printf '  %s ' "$1"; read -r answer || answer=; }
@@ -26,10 +27,13 @@ remove_angel() {
   mine() { [ -f "$1" ] && grep -qF "$folder/" "$1" 2>/dev/null; }
   if [ "$(uname)" = Darwin ]; then
     app="${home:?}/Applications/Angel.app" id=io.github.angel-desktop
-    rm -f "${home:?}/Library/LaunchAgents/io.github.angel-desktop.plist"
-    [ ! -L "$home/Desktop/Angel.app" ] || rm -f "${home:?}/Desktop/Angel.app"
+    start="$home/Library/LaunchAgents/io.github.angel-desktop.plist"
+    if mine "$start" || grep -qF "/Applications/Angel.app" "$start" 2>/dev/null; then rm -f "${start:?}"; fi
+    if [ -f "$app/Contents/Resources/made.txt" ]; then
+      [ ! -L "$home/Desktop/Angel.app" ] || rm -f "${home:?}/Desktop/Angel.app"
+      rm -rf "${home:?}/Applications/Angel.app"; tccutil reset All $id >/dev/null 2>&1
+    fi
     ! mine "$home/Desktop/Angel.command" || rm -f "${home:?}/Desktop/Angel.command"
-    if [ -f "$app/Contents/Resources/made.txt" ]; then rm -rf "${home:?}/Applications/Angel.app"; tccutil reset All $id >/dev/null 2>&1; fi
     rm -rf "${home:?}/Library/Application Support/angel-overlay"
   else
     desk=$(xdg-user-dir DESKTOP 2>/dev/null) || desk="$home/Desktop"
@@ -40,21 +44,37 @@ remove_angel() {
   fi
   rm -rf "${TMPDIR:-/tmp}/angel_voice"
 
-  # Her files are in FILES.txt. Everything else in the folder was made while she ran, or belongs to the user.
-  sum() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -c1-64; }
-  vrm="$folder/web/angel.vrm"
-  own_avatar=; [ ! -f "$vrm" ] || [ ! -f "$folder/FILES.txt" ] || grep -q "^$(sum "$vrm")  web/angel.vrm$" "$folder/FILES.txt" || own_avatar=yes
+  sum() { { sha256sum <"$1" 2>/dev/null || shasum -a 256 <"$1"; } | cut -c1-64; }
+  linked() {                                # is a folder on the way to it only a link to another place?
+    way=$1
+    while :; do
+      case "$way" in */*) way=${way%/*} ;; *) return 1 ;; esac
+      [ ! -L "$folder/$way" ] || return 0
+    done
+  }
+  outside() { case "/$1/" in *//*|*/../*|*/./*) return 0 ;; esac; linked "$1"; }
   if [ -f "$folder/FILES.txt" ]; then
-    while IFS= read -r line; do
+    while IFS= read -r line; do             # first her files
       name=${line#*  }
-      case "$name" in ''|/*|../*|*/../*|*/..) continue ;; web/angel.vrm) [ -z "$own_avatar" ] || continue ;; esac
-      rm -f "${folder:?}/${name:?}"
+      [ "$name" != "$line" ] && [ -f "$folder/$name" ] && ! outside "$name" || continue
+      [ "$(sum "$folder/$name")" != "${line%%  *}" ] || rm -f "${folder:?}/${name:?}"
+    done <"$folder/FILES.txt"
+    for made in .venv .uv .update overlay/node_modules .pytest_cache; do linked "$made" || rm -rf "${folder:?}/${made:?}"; done
+    while IFS= read -r line; do             # then the folders they were in, when nothing else is there
+      name=${line#*  }
+      [ "$name" != "$line" ] && ! outside "$name" || continue
+      while :; do
+        case "$name" in */*) name=${name%/*} ;; *) break ;; esac
+        [ -d "$folder/$name" ] || continue
+        rm -rf "${folder:?}/${name:?}/__pycache__"
+        rmdir "${folder:?}/${name:?}" 2>/dev/null || break
+      done
     done <"$folder/FILES.txt"
   fi
-  for made in .venv .uv .update overlay/node_modules .pytest_cache angel.log angel.old.log FILES.txt; do rm -rf "${folder:?}/${made:?}"; done
-  find "${folder:?}" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
+  for made in .venv .uv .update overlay/node_modules .pytest_cache __pycache__ angel.log angel.old.log FILES.txt; do linked "$made" || rm -rf "${folder:?}/${made:?}"; done
   [ -z "$everything" ] || rm -f "${folder:?}/.env" "${folder:?}/.env.new" "${folder:?}/my_languages.json" "${folder:?}"/angel_memory.db*
-  find "${folder:?}" -depth -type d -exec rmdir {} \; 2>/dev/null
+  for d in avatars overlay; do [ -L "$folder/$d" ] || rmdir "${folder:?}/$d" 2>/dev/null; done
+  rmdir "${folder:?}" 2>/dev/null
 
   echo; echo "  Angel is gone. Bye bye!"
   if [ -d "$folder" ]; then echo; echo "  These files are yours, so I left them in $folder:"; ls -A "$folder" | sed 's/^/    /'; fi

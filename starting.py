@@ -370,6 +370,18 @@ def link_is_hers(path: str) -> bool:
         return False
 
 
+def _another_angel(path: str) -> bool:
+    """Is there a shortcut of the same name that opens another program? That one stays."""
+    if not os.path.exists(path):
+        return False
+    try:
+        link, file = _shell_link()
+        file.Load(path, 0)
+        return os.path.basename(link.GetPath(4)).lower() not in ("pythonw.exe", "python.exe", "angel.bat", "cmd.exe", "")
+    except OSError:
+        return False
+
+
 UNINSTALL = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Angel"
 
 
@@ -506,7 +518,9 @@ def make_app() -> bool:
             if f.read() == mark:
                 return True
     except OSError:
-        pass
+        if os.path.lexists(app()):              # another program with this name
+            log("Another program is called Angel.app, so I left it alone")
+            return False
     with tempfile.TemporaryDirectory() as place:
         new, script = os.path.join(place, "Angel.app"), os.path.join(place, "angel.applescript")
         with open(script, "w", encoding="utf-8") as f:
@@ -584,6 +598,8 @@ def start_with_computer(on: bool) -> bool:
             os.remove(file)
     elif NT:
         import winreg
+        if _another_angel(file):
+            raise OSError("another program called Angel starts there")
         os.makedirs(os.path.dirname(file), exist_ok=True)
         make_link(file, " auto")
         try:
@@ -595,7 +611,7 @@ def start_with_computer(on: bool) -> bool:
         import plistlib
         os.makedirs(os.path.dirname(file), exist_ok=True)
         with open(file, "wb") as f:
-            plistlib.dump({"Label": APP_ID, "ProgramArguments": ["/usr/bin/open", "-g", app()] if os.path.exists(app()) else ["/bin/sh", os.path.join(HERE, "ANGEL.sh")],
+            plistlib.dump({"Label": APP_ID, "ProgramArguments": ["/usr/bin/open", "-g", app()] if os.path.exists(os.path.join(app(), "Contents", "Resources", "made.txt")) else ["/bin/sh", os.path.join(HERE, "ANGEL.sh")],
                            "RunAtLoad": True, "AssociatedBundleIdentifiers": [APP_ID]}, f)
         subprocess.run(["launchctl", "enable", f"gui/{os.getuid()}/{APP_ID}"], capture_output=True, timeout=10)
     else:
@@ -609,7 +625,9 @@ def settle(again=False):
     if NT:
         for place in [os.environ["ANGEL_SHORTCUTS"]] if os.getenv("ANGEL_SHORTCUTS") else [folder("Desktop"), folder("Programs")]:
             path = os.path.join(place, "Angel.lnk")
-            if not again or link_is_hers(path):
+            if _another_angel(path):
+                log("Another program has a shortcut called Angel, so I left it alone")
+            elif not again or link_is_hers(path):
                 make_link(path)
         if not again or registered():
             register()
@@ -628,14 +646,22 @@ def settle(again=False):
         if not again and not os.path.lexists(desk) and os.path.isdir(os.path.dirname(desk)):
             os.symlink(app(), desk)
         return
-    if not again or os.path.exists(menu_file()):
+    def another(path):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                return "ANGEL.sh" not in f.read()
+        except OSError:
+            return False
+    if another(menu_file()):
+        log("Another program has a menu entry called angel, so I left it alone")
+    elif not again or os.path.exists(menu_file()):
         _write(menu_file(), desktop_entry())
     try:
         desk = subprocess.run(["xdg-user-dir", "DESKTOP"], capture_output=True, text=True, timeout=10).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         desk = ""
     path = os.path.join(desk or os.path.join(HOME, "Desktop"), "angel.desktop")
-    if os.path.isdir(os.path.dirname(path)) and os.path.realpath(os.path.dirname(path)) != os.path.realpath(HOME) and (not again or os.path.exists(path)):
+    if os.path.isdir(os.path.dirname(path)) and os.path.realpath(os.path.dirname(path)) != os.path.realpath(HOME) and not another(path) and (not again or os.path.exists(path)):
         _write(path, desktop_entry())
         if shutil.which("gio"):
             subprocess.run(["gio", "set", path, "metadata::trusted", "true"], capture_output=True, timeout=10)

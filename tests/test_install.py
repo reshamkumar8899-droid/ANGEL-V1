@@ -388,7 +388,8 @@ def test_mac_starts_with_the_computer(monkeypatch, tmp_path):
     monkeypatch.setattr(starting.os, "getuid", lambda: 501, raising=False)
     off = f'"{starting.APP_ID}" => disabled'
     monkeypatch.setattr(starting.subprocess, "run", lambda a, **k: said.append(a) or types.SimpleNamespace(stdout=off if off in said else "", returncode=0))
-    os.makedirs(starting.app())
+    os.makedirs(os.path.join(starting.app(), "Contents", "Resources"))
+    open(os.path.join(starting.app(), "Contents", "Resources", "made.txt"), "w").close()
     assert starting.start_with_computer(True)
     with open(starting.start_file(), "rb") as f:
         assert plistlib.load(f)["ProgramArguments"] == ["/usr/bin/open", "-g", starting.app()]
@@ -618,6 +619,67 @@ def test_an_avatar_in_the_place_of_hers_stays(home, tmp_path):
     update.put(str(new), str(home))
     update.put(str(new), str(home))
     assert (home / "web" / "angel.vrm").read_text() == "made by Sam" and (home / "angel.py").read_text() == "new"
+
+
+def fresh(tmp_path, **files):
+    new = tmp_path / "new"
+    for n, t in {"angel.py": "new", **files}.items():
+        (new / n).parent.mkdir(parents=True, exist_ok=True)
+        (new / n).write_text(t)
+    return str(new)
+
+
+def link(at, to):
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str(to), str(at))        # needs no rights, unlike a symbolic link
+    else:
+        os.symlink(to, at)
+
+
+def test_files_of_the_user_with_the_name_of_hers(home, tmp_path):
+    """Changed ones, and own ones that a new version happens to bring too, are kept beside hers."""
+    new = fresh(tmp_path, **{"soul.py": "new soul", "recipes.txt": "hers"})
+    (home / "soul.py").write_text("changed by Sam")
+    (home / "recipes.txt").write_text("soup")
+    for _ in range(2):
+        update.put(new, str(home))
+    assert (home / "soul.py").read_text() == "new soul" and (home / "soul.py.yours").read_text() == "changed by Sam"
+    assert (home / "recipes.txt.yours").read_text() == "soup" and len(list(home.glob("*.yours*"))) == 2
+    (home / "recipes.txt").write_text("cake")
+    update.put(new, str(home))
+    assert (home / "recipes.txt.yours").read_text() == "soup" and (home / "recipes.txt.yours2").read_text() == "cake"
+
+
+def test_a_folder_with_a_project_of_the_user(tmp_path):
+    place = tmp_path / "Sam's [project] देव & 100%"
+    place.mkdir()
+    (place / "README.md").write_text("my project")
+    update.put(fresh(tmp_path, **{"README.md": "Angel"}), str(place))
+    assert (place / "README.md.yours").read_text() == "my project" and (place / "README.md").read_text() == "Angel"
+
+
+def test_links_to_other_places_are_never_followed(home, tmp_path):
+    """Nothing outside of her folder is written or deleted, whatever her list or a link says."""
+    away = tmp_path / "away"
+    (away / "__pycache__").mkdir(parents=True)
+    for n in ("page.js", "x.py", "__pycache__/x.pyc"):
+        (away / n).write_text("Sam's")
+    link(home / "linked", away)
+    with open(home / "FILES.txt", "a", encoding="utf-8") as f:
+        f.writelines(f"{'0' * 64}  {n}\n" for n in ("linked/x.py", "../away/x.py", "..\\away\\x.py", "sub/../../away/x.py", str(away / "x.py"), ".. /away/x.py"))
+    update.put(fresh(tmp_path), str(home))
+    with pytest.raises(PermissionError):
+        update.put(fresh(tmp_path, **{"linked/page.js": "hers"}), str(home))
+    assert sorted(p.relative_to(away).as_posix() for p in away.rglob("*") if p.is_file() and p.read_text() == "Sam's") == ["__pycache__/x.pyc", "page.js", "x.py"]
+
+
+def test_going_back_leaves_other_zips_alone(home):
+    (home / ".update").mkdir(exist_ok=True)
+    for n in ("angel.zip", "angel.zip.1234.part", "holiday.zip"):
+        (home / ".update" / n).write_text("x")
+    update.clean_up()
+    assert [p.name for p in (home / ".update").glob("*zip*")] == ["holiday.zip"]
 
 
 @pytest.mark.parametrize("wrong, want", [("sums", "couldn't check"), ("size", "damaged"), ("zip", "download didn't work"), ("room", "room on the disk"), ("offline", "download didn't work")])

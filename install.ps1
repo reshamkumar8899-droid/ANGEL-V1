@@ -10,7 +10,7 @@ function Install-Angel {
     # Opened from PowerShell 7, the older one that is part of Windows would find the wrong tools
     if ($PSVersionTable.PSVersion.Major -lt 6) { $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine') }
     $repo = 'https://github.com/reshamkumar8899-droid/ANGEL-V1'
-    $folder = if ($env:ANGEL_HOME) { $env:ANGEL_HOME.TrimEnd('\') } else { Join-Path $env:LOCALAPPDATA 'Programs\Angel' }
+    $folder = if ($env:ANGEL_HOME) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($env:ANGEL_HOME).TrimEnd('\', '/') } else { Join-Path $env:LOCALAPPDATA 'Programs\Angel' }
     # The versions of Python all her parts exist for, 64-bit, and not the one from the Store: that one can't put files in her folder
     $good = "import sys; sys.exit(not ((3, 10) <= sys.version_info[:2] <= (3, 13) and sys.maxsize > 2**32 and 'WindowsApps' not in sys.base_prefix))"
 
@@ -74,7 +74,7 @@ function Install-Angel {
             & $python (Join-Path $folder 'starting.py') close
         }
         for ($i = 0; $i -lt 40; $i++) {
-            $open = @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith("$folder\", 'OrdinalIgnoreCase') })
+            $open = @(Get-Process | Where-Object { $_.Path -and ($_.Path.StartsWith("$folder\.venv\", 'OrdinalIgnoreCase') -or $_.Path.StartsWith("$folder\overlay\", 'OrdinalIgnoreCase')) })
             if (-not $open) { return }
             if ($i -ge 6) { $open | Stop-Process -Force -ErrorAction SilentlyContinue }
             Start-Sleep -Milliseconds 400
@@ -87,12 +87,19 @@ function Install-Angel {
     if (Test-Path -LiteralPath (Join-Path $folder '.git')) {
         throw "$folder is a developer copy (git). Set `$env:ANGEL_HOME to another folder."
     }
+    # A folder of her own: not a whole drive, and not one that Windows or the user needs for other things
+    $taken = @($HOME, (Split-Path $HOME), $env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, $env:LOCALAPPDATA, $env:APPDATA, (Join-Path $env:LOCALAPPDATA 'Programs')) +
+        @('Desktop', 'MyDocuments', 'MyMusic', 'MyPictures', 'MyVideos' | ForEach-Object { [Environment]::GetFolderPath($_) }) + (Join-Path $HOME 'Downloads')
+    if ($folder -match '^\w:$' -or $folder -match '^\\\\[^\\]+\\[^\\]+$' -or @($taken | Where-Object { $_ -and $_.TrimEnd('\') -eq $folder })) {
+        throw "Angel needs a folder of her own. Set `$env:ANGEL_HOME to a new folder, for example $folder\Angel"
+    }
     $there = Test-Path -LiteralPath (Join-Path $folder 'angel.py')
-    # Her usual folder is always hers. Another one is too when something of an earlier Angel is still in it.
-    $before = -not $env:ANGEL_HOME
-    foreach ($n in 'angel.py', '.env', 'angel_memory.db', 'avatars') { if (Test-Path -LiteralPath (Join-Path $folder $n)) { $before = $true } }
-    if (-not $before -and (Test-Path -LiteralPath $folder) -and (Get-ChildItem -LiteralPath $folder -Force | Select-Object -First 1)) {
-        throw "$folder already has other files in it. Set `$env:ANGEL_HOME to an empty folder."
+    # Whatever isn't from an earlier Angel belongs to the user or to another program
+    if (-not $there -and -not (Test-Path -LiteralPath (Join-Path $folder 'angel_memory.db')) -and (Test-Path -LiteralPath $folder)) {
+        $others = @(Get-ChildItem -LiteralPath $folder -Force | Where-Object { $_.Name -notmatch '^(\.env(\.new|\.example)?|avatars|my_languages\.json|angel(\.old)?\.log|\.venv|\.update|overlay)$' })
+        if ($others -and ($env:ANGEL_HOME -or ($others | Where-Object { $_.Extension -eq '.exe' }))) {
+            throw "$folder already has other files in it. Set `$env:ANGEL_HOME to an empty folder."
+        }
     }
     $drive = [IO.Path]::GetPathRoot($folder)
     if (-not $there -and $drive -match '^\w:' -and (New-Object IO.DriveInfo $drive).AvailableFreeSpace -lt 2.5GB) {
