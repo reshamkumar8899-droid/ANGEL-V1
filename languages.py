@@ -175,6 +175,9 @@ DO: add "दूध" and "अंडे" to my shopping list
 LANGUAGE: Japanese
 DO: what's the weather today
 
+LANGUAGE: Urdu
+DO: how much is 20 dollars in rupees
+
 LANGUAGE: German
 SAY: Mir geht's super! Und dir?"""
 

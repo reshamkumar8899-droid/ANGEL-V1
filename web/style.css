@@ -540,6 +540,10 @@ body.overlay-mode .mate-board.corner { max-height:min(300px, 42vh); pointer-even
 .board-item[aria-checked=true]::before { content:'✓'; color:#0c1c2b; background:#8fe3b0; border-color:#8fe3b0; }
 .board-item[aria-checked=true] span { color:#8fa9bc; text-decoration:line-through; }
 .mate-bubble .to-come { visibility:hidden; }
+.board-found { display:block; width:100%; padding:7px 14px 7px 42px; position:relative; border:0; background:none; color:inherit; font:inherit; font-size:14px; line-height:1.35; text-align:left; cursor:pointer; }
+.board-found:hover, .board-found:focus-visible { background:#1a3a56; outline:none; }
+.board-found::before { content:attr(data-number); position:absolute; left:12px; top:9px; width:20px; height:20px; border-radius:50%; background:#1f4563; color:#8fd8f0; font-size:12px; line-height:20px; text-align:center; }
+.board-found b { display:block; font-weight:500; overflow-wrap:anywhere; } .board-found small { display:block; font-size:12.5px; color:#a9c0d1; }
 @keyframes board-blink { to { opacity:0; } }
 @media (prefers-reduced-motion:reduce) { .board-line.now::after { animation:none; } }
 

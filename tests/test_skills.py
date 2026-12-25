@@ -619,8 +619,7 @@ def test_no_remarks_of_her_own_while_the_user_works(her, monkeypatch):
 
 # ── The day, and the little helpers ───────────────────────
 def test_the_day(her, monkeypatch):
-    import types
-    monkeypatch.setattr(angel, "controls", types.SimpleNamespace(answer=lambda *a: None))
+    monkeypatch.setattr(angel.controls, "weather_line", lambda e: "")
     assert "all yours" in her.tell("what's my day like?")
     her.tell("add call the bank, wash the car, pay the rent, water the plants and mop the floor to my to-do list")
     for i, what in enumerate(("call mom", "stretch", "eat", "lock the door")):
@@ -696,7 +695,7 @@ def test_dates(her):
                                   "I have two dogs", "good night", "the coin fell down"])
 def test_no_little_helper(her, said):
     text = her.tell(said)
-    assert text in ("CHAT", "PC", "hands", "make") and not her.board()
+    assert (text in ("CHAT", "PC", "hands", "make") or said in ("what's the date?", "what day is it?") and text.startswith("It's ")) and not her.board()
 
 
 def test_every_example_in_the_help_is_understood(her, monkeypatch):

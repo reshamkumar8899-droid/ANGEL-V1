@@ -120,6 +120,9 @@ ROWS = [
         apply=lambda engine, value: engine.new_lines()),
     Row("CHATTY", "you", "switch", "Talks by herself", lambda: "Now and then she says something when you haven't talked for a while." + (" In the professional manner she doesn't." if soul.manner() == "professional" else ""), "on",
         apply=lambda engine, value: setattr(engine, "_chatty", value == "on")),
+    Row("PLACE", "you", "text", "Your city", "For the weather. Only the name of the city goes to open-meteo.com.",
+        clean=lambda value: re.sub(r"\s+", " ", value).strip()[:80], apply=lambda engine, value: None),
+    Row("DEGREES", "you", "choice", "Temperature", "", "Auto", (("Auto", "Like my computer"), ("C", "Celsius (°C)"), ("F", "Fahrenheit (°F)")), apply=lambda engine, value: None),
 
     Row("SPEAK", "voice", "switch", "Talks out loud", "Off: her words are only in her speech bubble.", "on", apply=lambda engine, value: value == "on" or engine.hush()),
     Row("ANGEL_VOICE", "voice", "choice", "Her voice", "Each of them speaks most languages. They come from Microsoft and need the internet.", WOMEN[0][0], _voices,
