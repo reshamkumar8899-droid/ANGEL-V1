@@ -768,8 +768,34 @@ def quiet_way(hwnd, element) -> tuple:
     return way, act
 
 
+# They show other computers, and take every key for them
+_REMOTE = re.compile(r"virt|vmware|remmina|vnc|rdp|vinagre|boxes|qemu|anydesk|teamviewer|citrix|nomachine|moonlight|parsec", re.I)
+
+
+def _grabbed() -> bool:
+    """Does something take every key for itself? The window that asks for the password of the keyring does, without being the one in front:
+    what is typed for the program in front would end up in there. A menu does that too, and there it is fine."""
+    def ask(d):
+        from Xlib import X
+        root = d.screen().root
+        probe = root.create_window(0, 0, 1, 1, 0, X.CopyFromParent)         # never shown, so asking can't really take the keyboard
+        try:
+            if probe.grab_keyboard(False, X.GrabModeAsync, X.GrabModeAsync, X.CurrentTime) != X.AlreadyGrabbed:
+                return False
+        finally:
+            probe.destroy()
+        n = (_value(d, root, "_NET_ACTIVE_WINDOW") or [0])[0]
+        w = next((w for w in _all(d) if w.number == n), None)
+        return not w or not _REMOTE.search(w.app) and not any(pid == w.pid for _, pid, _ in _popups(d))
+    return _ask_x(ask, False)
+
+
 def _focused():
     """What has the keyboard. A box to type in counts more than what is around it."""
+    if _grabbed():
+        t = _Thing(None, _PASSWORD, "", 0, (0, 0, 1, 1), 0, None, "")
+        t.role = "text box"
+        return t
     found = [t for t in _see(in_front())[0] if t.is_(_FOCUSED) and t.rect]
     return next((t for t in found[::-1] if t.role == "text box"), None) or next((t for t in found[::-1] if t.kind != _PAGE), None)
 

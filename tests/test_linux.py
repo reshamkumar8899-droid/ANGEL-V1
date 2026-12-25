@@ -212,6 +212,16 @@ def test_nothing_breaks_without_a_screen(monkeypatch):
     h.key(13)
 
 
+def test_no_typing_while_something_else_takes_every_key(monkeypatch):
+    """The window that asks for the password of the keyring isn't in front, but every key goes there: dictation ended up in it"""
+    import textbox
+    monkeypatch.setattr(h, "_grabbed", lambda: True)
+    monkeypatch.setattr(h, "_see", lambda hwnd: pytest.fail("nobody needs to look"))
+    assert h.focused()[0] and h.writing_in() == ("", "text box")
+    if textbox.system is h:                                     # on Linux
+        assert textbox.here().password
+
+
 # ── On a real screen ──────────────────────────────────────
 @pytest.fixture
 def entry():
@@ -224,6 +234,24 @@ def entry():
     yield next(w for w in h.windows() if w.title.startswith("Angel test"))
     p.kill()
     p.wait()
+
+
+@real
+def test_somebody_takes_the_keyboard():
+    pytest.importorskip("Xlib")
+    from Xlib import X, display
+    assert not h._grabbed()
+    d = display.Display()
+    w = d.screen().root.create_window(0, 0, 9, 9, 0, X.CopyFromParent, override_redirect=True)
+    w.map()
+    d.sync()
+    time.sleep(0.3)
+    assert w.grab_keyboard(False, X.GrabModeAsync, X.GrabModeAsync, X.CurrentTime) == 0
+    assert h._grabbed() and h.focused()[0]
+    d.ungrab_keyboard(X.CurrentTime)
+    d.sync()
+    assert not h._grabbed()
+    d.close()
 
 
 @real
