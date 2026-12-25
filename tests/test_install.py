@@ -765,7 +765,7 @@ def test_every_library_she_uses_is_installed():
     with open(os.path.join(ROOT, "requirements.txt"), encoding="utf-8") as f:
         named = {re.split(r"[^\w-]", line, maxsplit=1)[0].lower() for line in f if line.strip() and not line.startswith("#")}
     package = {"PIL": "pillow", "Xlib": "python-xlib", "dotenv": "python-dotenv", "google": "google-genai", "edge_tts": "edge-tts", "faster_whisper": "faster-whisper", "Quartz": "pyobjc-framework-quartz",
-               "AppKit": "pyobjc-framework-quartz", "objc": "pyobjc-framework-quartz", "ApplicationServices": "pyobjc-framework-applicationservices"}
+               "AppKit": "pyobjc-framework-quartz", "Foundation": "pyobjc-framework-quartz", "objc": "pyobjc-framework-quartz", "ApplicationServices": "pyobjc-framework-applicationservices"}
     extra = {"TTS", "torch", "pygame"}          # she works without them
     files = glob.glob(os.path.join(ROOT, "*.py")) + [os.path.join(ROOT, "start.pyw")]
     own = {os.path.splitext(os.path.basename(f))[0] for f in files}
