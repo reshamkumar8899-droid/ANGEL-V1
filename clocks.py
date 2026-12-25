@@ -20,6 +20,7 @@ class State:
         self.paused = {}                # {label: seconds left} of timers that stand still
         self.rang = None                # (label, when) of the last one, for "snooze"
         self.asked = 0.0                # when she asked "for how long?"
+        self.last = -9, 0.0             # her last answer about one of these: (the number of the request, when)
         self.which = None               # (some timers, what to do with one, when): she asked which one
 
 
@@ -486,8 +487,24 @@ def _focus(angel, m):
 
 def first(angel, message: str):
     text, s = _plain(message), state(angel)
+    said = _first(angel, message, text, s)
+    if said is not None:
+        s.last = angel._serving, time.time()
+    return said
+
+
+def _first(angel, message: str, text: str, s):
     if s.watch and s.watch["since"] and home(angel).is_stop(message):
         return watch_stop(angel)
+    near = angel._serving - s.last[0] <= 1 and time.time() - s.last[1] < 120
+    timer = " " in text and any(time.time() - t.made < 120 for t in timers(angel))
+    if (near or timer) and re.fullmatch(r"(?:pause|hold)(?: (?:it|that))?", text, re.I):         # right after "start a stopwatch" that is not the music
+        if s.watch and s.watch["since"]:
+            return watch_stop(angel)
+        if s.focus or timer:
+            return pause(angel, next(p for p, do in ORDERS if do is pause).fullmatch("pause the focus" if s.focus else "pause the timer"))
+    if near and s.watch and not s.watch["since"] and not (s.focus or s.paused) and re.fullmatch(r"(?:continue|resume|go on)(?: (?:it|that))?", text, re.I):
+        return watch_start(angel, re.match(r".*", "resume"))
     if (s.focus or timers(angel)) and home(angel).is_stop(message) and re.search(r"\b(?:stop|cancel|abort)\b", text, re.I):       # what still runs, and how to stop it
         what, rest = ("focus", s.focus.left or s.focus.until - time.time()) if s.focus else ("timer", timers(angel)[0].fire_at - time.time())
         return f"[gesture:nod] Okay! Your {what} still runs, Daddy, {spell(rest)} left. Say \"stop the {what}\" if you don't need it."

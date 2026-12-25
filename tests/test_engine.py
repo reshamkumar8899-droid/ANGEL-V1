@@ -564,3 +564,17 @@ def test_the_weather_and_an_alarm(her):
 @pytest.mark.parametrize("said", ["when do you shut down the computer", "what time do you shut down my pc", "when will the computer shut down"])
 def test_when_the_shutdown_is(her, said):
     assert "Nothing is planned" in her(said)
+
+
+@pytest.mark.parametrize("start, words, want", [("start a stopwatch", "pause", "Stop!"), ("start a stopwatch", "pause it", "Stop!"), ("focus for 25 minutes", "pause", "25 minutes left"), ("set a timer for 9 minutes", "pause it", "9 minutes left")])
+def test_pause_right_after_a_clock_is_about_the_clock(her, start, words, want):
+    assert want in her(start, words) and not her.did
+
+
+def test_pause_is_for_the_music_when_no_clock_was_meant(her, monkeypatch):
+    keys = []
+    monkeypatch.setattr(her.engine, "_press", keys.append)
+    her("start a stopwatch", "pause")
+    assert "running again" in her("resume")
+    her.engine._serving += 5
+    assert "Stop!" not in her("pause") and keys == ["playpause"]
