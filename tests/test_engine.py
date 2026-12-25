@@ -451,3 +451,19 @@ def test_talk_about_talking_is_no_order(her, monkeypatch, said):
 
 def test_the_largest_file_is_not_called_largest(her):
     assert "in the name" not in her("show the largest files in Downloads") and "in the name" not in her("find the biggest file")
+
+
+@pytest.mark.parametrize("word", ["no", "nope", "No!", "nahi"])
+def test_no_in_the_middle_of_a_routine_stops_it(her, word):
+    engine = her.engine
+    her("when I say study time, open youtube, wait 5 seconds, then open notepad")
+    her.did.clear()
+    engine.send_message("study time")
+    end = time.time() + 5
+    while ("open", "youtube") not in her.did and time.time() < end:
+        time.sleep(0.01)
+    time.sleep(0.2)
+    engine.send_message(word)
+    while engine._busy.locked() and time.time() < end + 5:
+        time.sleep(0.01)
+    assert ("open", "youtube") in her.did and ("open", "notepad") not in her.did

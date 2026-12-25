@@ -2212,7 +2212,8 @@ class AngelEngine:
             if self._answer == "waiting":
                 self.stop_hands()
             return
-        if is_stop(message) and (self._working or self._busy.locked() or self._speaking.is_set()) and (self._working or not self._takes_back(message)):
+        no = (self._working or skills.busy(self)) and yes_or_no(message) is False         # nobody asked: that is for what she is doing
+        if no or is_stop(message) and (self._working or self._busy.locked() or self._speaking.is_set()) and (self._working or not self._takes_back(message)):
             self._cancelled, self._stopped = True, self._newest
             if self._working or self._answer == "waiting":
                 self.stop_hands()
