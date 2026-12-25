@@ -119,7 +119,7 @@ export function boardFrame(dt, at) {
     if (text !== lines.join('\n')) { write(text); if (state === 'Writing') say(state); }
   } else if (final || kind === 'found') {
     if (final && box().dataset.state === 'busy') { say(final); body().querySelector('.now')?.classList.remove('now'); }
-    hideIn -= box().matches(':hover') ? 0 : dt;                    // reading it? then it stays
+    hideIn -= box().matches(':hover') && !(final && kind === 'found') ? 0 : dt;                    // reading it? then it stays
     if (hideIn < 0) return close();
   }
   if (step && stepShown < step.text.length) {
