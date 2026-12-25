@@ -313,6 +313,17 @@ def test_a_terminal_is_asked_about_once(writes):
     assert "one more" in writes.page.text.lower()
 
 
+def test_the_clipboard_is_given_back_when_she_only_looks(her):
+    clipboard.put("mine")
+    her.page.selected = "Hello Sam"
+    for order in ("explain this", "how many words is this"):
+        her.tell(order)
+        until = time.time() + 3
+        while clipboard.text() != "mine" and time.time() < until:
+            time.sleep(0.02)
+        assert "ctrl+c" in her.page.keys and clipboard.text() == "mine", order
+
+
 def test_this_is_the_new_text_even_when_the_program_does_not_tell(her):
     her.page.selected = "Hello there"
     her.tell("explain this")
