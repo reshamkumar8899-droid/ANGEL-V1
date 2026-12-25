@@ -236,6 +236,16 @@ def test_a_closed_console_does_not_stop_her():
     assert out.console is None
 
 
+def test_a_window_that_closes_while_loading_is_no_error(capsys):
+    for error, said in ((BrokenPipeError(32, "Broken pipe"), False), (ConnectionResetError(), False), (ValueError("odd"), True)):
+        try:
+            raise error
+        except Exception:
+            angel.WebServer.handle_error(object.__new__(angel.WebServer), None, ("127.0.0.1", 1))
+        out = capsys.readouterr()
+        assert ("Traceback" in out.out + out.err) == said
+
+
 def test_errors_in_the_log_say_nothing_the_user_said(monkeypatch, capsys):
     try:
         raise ValueError("my secret question")

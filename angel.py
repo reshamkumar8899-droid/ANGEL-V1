@@ -3531,6 +3531,11 @@ class WebServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = os.name != "nt"       # on Windows this would let two programs share the port
 
+    def handle_error(self, request, address):
+        """A window that closes while it is still loading is no error."""
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, address)
+
 
 # ── WebSocket server ──────────────────────────────────────
 engine = None   # created in main()

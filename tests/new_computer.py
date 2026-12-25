@@ -162,7 +162,7 @@ def main():
     time.sleep(1.5)
     count = len([p for p in processes() if "angel.py" in p])
     open_her()
-    expect("a second start brings the first one to the front", wait(lambda: seen and seen[0], 15) and len([p for p in processes() if "angel.py" in p]) == count)
+    expect("a second start brings the first one to the front", wait(lambda: seen and seen[0] and len([p for p in processes() if "angel.py" in p]) == count, 20))      # the second one needs a moment to end
 
     expect("a reminder", says("remind me tomorrow at 5 pm to call mom", "tomorrow at 5 pm"))
     talk("restart", lambda m: False, 3)
