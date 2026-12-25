@@ -246,6 +246,16 @@ def _state(e, role) -> str:
     return ""
 
 
+_asked = set()              # browser windows that know already that somebody reads them
+
+
+def _page_program(hwnd) -> bool:
+    """A browser, or a program made of web pages"""
+    cls = ctypes.create_unicode_buffer(128)
+    user32.GetClassNameW(hwnd, cls, 128)
+    return cls.value.startswith("Chrome_WidgetWin") or cls.value == "MozillaWindowClass"
+
+
 def things(hwnd, limit=400, want=None) -> list:
     """Things that can be clicked or typed into in a window, top to bottom. want: only the real thing behind this one, or None."""
     auto = _automation()
@@ -260,6 +270,13 @@ def things(hwnd, limit=400, want=None) -> list:
         kinds = c if kinds is None else auto.CreateOrCondition(kinds, c)
     shown = auto.CreateAndCondition(auto.CreatePropertyCondition(30022, False), kinds)
     found = root.FindAllBuildCache(_uia.TreeScope_Descendants, shown, cache)
+    if hwnd not in _asked and _page_program(hwnd):
+        _asked.add(hwnd)
+        for _ in range(8):                  # the first question only wakes it up: what is in the page comes a moment later
+            time.sleep(0.1)
+            before, found = found.Length, root.FindAllBuildCache(_uia.TreeScope_Descendants, shown, cache)
+            if found.Length == before and any(found.GetElement(i).CachedControlType == 50030 for i in range(before)):
+                break
     out = []
     for i in range(min(found.Length, 2000)):
         e = found.GetElement(i)

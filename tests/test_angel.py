@@ -3321,3 +3321,31 @@ def test_a_missing_part_for_the_microphone_is_said(monkeypatch):
     monkeypatch.setitem(sys.modules, "sounddevice", None)          # importing it fails, as on Linux without PortAudio
     ears.Ears._listening(types.SimpleNamespace(trouble=said.append))
     assert len(said) == 1 and "installer" in said[0]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows only")
+def test_the_first_look_into_a_browser_sees_the_page(monkeypatch):
+    """Chrome and Edge only begin to tell what is in a page when they are asked for the first time: "click name" said "I can't see that in this window"."""
+    import hands_windows as w
+    parts = {"bar": 50004, "page": 50030, "Name": 50004, "Send": 50000}
+    now, asked = [["bar"], ["bar"], ["bar", "page"], ["bar", "page", "Name", "Send"]], []
+
+    class Found(list):
+        Length = property(len)
+
+        def GetElement(self, i):
+            box = types.SimpleNamespace(left=0, top=10 * i, right=50, bottom=10 * i + 9)
+            return types.SimpleNamespace(CachedName=self[i], CachedControlType=parts[self[i]], CachedBoundingRectangle=box, CachedIsEnabled=True, CachedIsPassword=False, GetCachedPropertyValue=lambda n: "")
+    root = types.SimpleNamespace(FindAllBuildCache=lambda *a: asked.append(1) or Found(now[min(len(asked), len(now)) - 1]))
+    any_ = lambda *a: types.SimpleNamespace(AddProperty=lambda p: None)  # noqa: E731
+    auto = types.SimpleNamespace(ElementFromHandle=lambda h: root, CreateCacheRequest=any_, CreatePropertyCondition=any_, CreateOrCondition=any_, CreateAndCondition=any_)
+    monkeypatch.setattr(w, "_automation", lambda: auto)
+    monkeypatch.setattr(w, "_uia", types.SimpleNamespace(TreeScope_Descendants=4))
+    monkeypatch.setattr(w, "_page_program", lambda hwnd: hwnd == 1)
+    monkeypatch.setattr(w, "_asked", set())
+    monkeypatch.setattr(w.time, "sleep", lambda s: None)
+    assert [e.name for e in w.things(1)] == ["bar", "page", "Name", "Send"]
+    asked.clear()
+    assert w.things(2) and len(asked) == 1           # other programs are not asked twice
+    asked.clear()
+    assert w.things(1) and len(asked) == 1           # and this one is awake now
