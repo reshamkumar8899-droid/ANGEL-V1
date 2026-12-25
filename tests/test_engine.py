@@ -192,7 +192,7 @@ def test_a_planned_shutdown_can_be_taken_back_at_once(her, monkeypatch):
 
 def test_undo_later_is_the_undo_of_the_program_in_front(her):
     her("remind me in 1 hour to drink water", "how are you?", "undo")
-    assert her.reminders() == ["drink water"] and her.did == [("hands", [{"do": "press", "keys": "ctrl+z"}])]
+    assert her.reminders() == ["drink water"] and her.did == [("hands", [{"do": "press", "keys": "cmd+z" if sys.platform == "darwin" else "ctrl+z"}])]
 
 
 def test_cancel_that_counts_while_she_still_says_what_she_did(her, monkeypatch):

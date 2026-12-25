@@ -1965,8 +1965,10 @@ def test_slow_model_list_does_not_block_stop(engine, monkeypatch):
     start = angel.time.time()
     asyncio.run(angel.ws_handler(Page()))
     assert dict(engine.sent)["stopped"] - start < 0.5
-    angel.time.sleep(1.1)
-    assert ("models", {"models": [], "current": engine._current_model}) in engine.sent
+    models = ("models", {"models": [], "current": engine._current_model})
+    while models not in engine.sent and angel.time.time() - start < 10:         # a busy computer needs longer than the second it sleeps
+        angel.time.sleep(0.02)
+    assert models in engine.sent
 
 
 # ── More ways to say it ───────────────────────────────────
