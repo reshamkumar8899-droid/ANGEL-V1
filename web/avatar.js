@@ -530,6 +530,7 @@ export async function wear(name) {
     if (NEEDS.some(n => !model.humanoid.getNormalizedBoneNode(n))) throw new Error('its body has parts missing that I need to move');
     await slim(model, gltf);
     if (mine !== asked) { VRMUtils.deepDispose(gltf.scene); return false; }          // something else was chosen meanwhile
+    if (name === 'Angel') for (const m of model.materials) m.matcapFactor?.multiplyScalar(0.1);      // the shine at her edges: at full strength the back of her skirt turns white when she sits
     dress(model);
   } catch (e) {
     console.warn('[Angel3D]', e);
