@@ -47,6 +47,10 @@ jobs:
         for f in "$a/.venv/installed.txt" "$a/.env" "$a/overlay/node_modules/electron/dist/version"; do [ -e "$f" ] && echo "ok       $f" || { echo "MISSING  $f"; exit 1; }; done
         ls -lad "$HOME/Applications/Angel.app" 2>/dev/null || ls -la "$HOME/.local/share/applications/angel.desktop"
 
+    - name: Without the welcome window, which would lie over what the next steps click on
+      run: |
+        sed -i.old '/^WELCOMED=/d' "$HOME/.angel/.env"; rm -f "$HOME/.angel/.env.old"; printf '\nWELCOMED=on\n' >> "$HOME/.angel/.env"
+
     - name: Open her and talk to her
       timeout-minutes: 6
       run: |
