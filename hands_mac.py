@@ -660,6 +660,9 @@ def cursor():
 def move_mouse(x, y):
     kind = Quartz.kCGEventLeftMouseDragged if "left" in _pushed else Quartz.kCGEventRightMouseDragged if "right" in _pushed else Quartz.kCGEventMouseMoved
     Quartz.CGEventPost(Quartz.kCGSessionEventTap, Quartz.CGEventCreateMouseEvent(_source, kind, (x, y), Quartz.kCGMouseButtonLeft))
+    late = time.time() + 0.05                               # the mouse gets there a moment later: until then it looks as if somebody else moved it
+    while cursor() != (round(x), round(y)) and time.time() < late:
+        time.sleep(0.0005)
 
 
 def mouse_button(down: bool, button="left", count=1):

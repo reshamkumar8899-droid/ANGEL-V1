@@ -77,3 +77,24 @@ def test_the_mac_lists_her_under_the_name_she_says(monkeypatch):
     assert "switch on Terminal." in hands_mac.trouble()
     monkeypatch.setenv("__CFBundleIdentifier", "io.github.angel-desktop.nowhere")       # her own app, or one the Mac doesn't know
     assert "switch on Angel." in hands_mac.trouble()
+
+
+def test_the_mouse_of_a_mac_is_there_when_she_goes_on():
+    """A Mac moves it a moment after it was told to. She took that for the user's own hand, and stopped nearly every click."""
+    import ast, pathlib, time, types
+    source = (pathlib.Path(__file__).parent.parent / "hands_mac.py").read_text(encoding="utf-8")
+    only = [n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name in ("cursor", "move_mouse")]
+    mouse = {"at": (0, 0), "to": (0, 0), "looks": 0}
+
+    def where(event):
+        mouse["looks"] += 1
+        if mouse["looks"] % 3 == 0:                         # it arrives late, and nobody touches it
+            mouse["at"] = mouse["to"]
+        return types.SimpleNamespace(x=mouse["at"][0], y=mouse["at"][1])
+    pretend = types.SimpleNamespace(kCGEventLeftMouseDragged=1, kCGEventRightMouseDragged=2, kCGEventMouseMoved=3, kCGMouseButtonLeft=0, kCGSessionEventTap=0, CGEventCreate=lambda s: None,
+                                    CGEventGetLocation=where, CGEventCreateMouseEvent=lambda s, kind, to, b: to, CGEventPost=lambda tap, to: mouse.update(to=to))
+    here = {"Quartz": pretend, "_pushed": set(), "_source": None, "time": time}
+    exec(compile(ast.Module(only, []), "hands_mac.py", "exec"), here)
+    for to in ((30, 40), (90, 80), (400, 300)):
+        here["move_mouse"](*to)
+        assert here["cursor"]() == to
