@@ -88,7 +88,9 @@ function Install-Angel {
         throw "$folder is a developer copy (git). Set `$env:ANGEL_HOME to another folder."
     }
     $there = Test-Path -LiteralPath (Join-Path $folder 'angel.py')
-    $before = $there -or (Test-Path -LiteralPath (Join-Path $folder '.env')) -or (Test-Path -LiteralPath (Join-Path $folder 'angel_memory.db'))
+    # Her usual folder is always hers. Another one is too when something of an earlier Angel is still in it.
+    $before = -not $env:ANGEL_HOME
+    foreach ($n in 'angel.py', '.env', 'angel_memory.db', 'avatars') { if (Test-Path -LiteralPath (Join-Path $folder $n)) { $before = $true } }
     if (-not $before -and (Test-Path -LiteralPath $folder) -and (Get-ChildItem -LiteralPath $folder -Force | Select-Object -First 1)) {
         throw "$folder already has other files in it. Set `$env:ANGEL_HOME to an empty folder."
     }

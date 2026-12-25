@@ -41,7 +41,9 @@ install_angel() {
   case "$(uname -m)" in x86_64|amd64|arm64|aarch64) ;; *) stop "Angel needs a 64-bit computer." ;; esac
   [ "$(id -u)" != 0 ] || stop "Run this as yourself, without sudo."
   [ ! -e "$folder/.git" ] || stop "$folder is a developer copy (git). Set ANGEL_HOME to another folder."
-  if [ -d "$folder" ] && [ -n "$(ls -A "$folder")" ] && [ ! -f "$folder/angel.py" ] && [ ! -f "$folder/.env" ] && [ ! -f "$folder/angel_memory.db" ]; then
+  # Her usual folder is always hers. Another one is too when something of an earlier Angel is still in it.
+  if [ "$folder" != "$HOME/.angel" ] && [ -d "$folder" ] && [ -n "$(ls -A "$folder")" ] &&
+     [ ! -f "$folder/angel.py" ] && [ ! -f "$folder/.env" ] && [ ! -f "$folder/angel_memory.db" ] && [ ! -d "$folder/avatars" ]; then
     stop "$folder already has other files in it. Set ANGEL_HOME to an empty folder."
   fi
   py="$folder/.venv/bin/python"
