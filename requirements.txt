@@ -39,6 +39,7 @@ Pillow>=10.0
 pyobjc-framework-Quartz>=10.0; sys_platform == "darwin"
 pyobjc-framework-ApplicationServices>=10.0; sys_platform == "darwin"
 python-xlib>=0.33; sys_platform == "linux"
+jeepney>=0.8; sys_platform == "linux"
 
 # Battery & system monitoring
 psutil>=5.9

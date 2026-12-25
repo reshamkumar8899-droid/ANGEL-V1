@@ -1092,6 +1092,8 @@ class AngelEngine:
             threading.Thread(target=self._wake_luna, daemon=True).start()
         self._init_tts()
         threading.Thread(target=self._init_ears, daemon=True).start()
+        if sys.platform.startswith("linux"):    # browsers only tell what is in them when they start after somebody has asked
+            threading.Thread(target=self._no_hands, daemon=True).start()
         threading.Thread(target=installed_apps, daemon=True).start()        # takes a second or two, so not at the first "open ..."
         self._reminders.restore(self._memory, self._emit, self._speak_surely)
         self._emit("status", {"state": "LISTENING"})
@@ -2321,7 +2323,7 @@ class AngelEngine:
         """Freefall's loop: look, let the AI write a few command lines, carry them out while they are written, look again.
         Like Skydive, the user can say something new in between, or take the mouse for a moment."""
         from itertools import islice
-        from hands import Changed, Moved, parse_line
+        from hands import Changed, Moved, on_a_page, parse_line
         hands, done, before, stuck, repeats = self.hands(), [], None, 0, 0
         view = None
         tried, in_box = set(), False        # lines carried out so far; is the keyboard in a text box she chose?
@@ -2382,7 +2384,7 @@ class AngelEngine:
                     if step["do"] == "wait":
                         time.sleep(1)
                         continue
-                    if step["do"] == "type" and not element and not in_box and not led and any(e.role == "text box" for e in items):
+                    if step["do"] == "type" and not element and not in_box and not led and any(e.role == "text box" for e in items) and not on_a_page():
                         boxes = ", ".join(f"#{i} {e.name}" for i, e in enumerate(items, 1) if e.role == "text box")
                         done.append(f'{line.strip()} -> not typed: say which text box, like type #N "text". Text boxes: {boxes[:300]}')
                         break

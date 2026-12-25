@@ -5,6 +5,8 @@ import types
 
 import pytest
 
+for name, usual in (("CALL_ME", "Daddy"), ("CHATTY", "on"), ("SPEAK", "on"), ("LISTEN", "on"), ("SIZE", "Medium"), ("PLACE", ""), ("DEGREES", "Auto")):      # not what somebody chose on this computer
+    os.environ[name] = usual
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import machine  # noqa: E402
 
