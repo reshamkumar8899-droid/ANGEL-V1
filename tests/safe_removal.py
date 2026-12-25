@@ -93,7 +93,7 @@ def world(name):
     os.makedirs(os.path.join(away, "empty", "deeper"))
     write(os.path.join(top, name + "2", "angel.py"))               # a neighbour whose name begins in the same way
     write(os.path.join(top, "angel.log"))
-    for n in (".venv/lib/x.py", ".venv/lib/__pycache__/x.pyc", ".update/state.json", "overlay/node_modules/electron/x.js", "__pycache__/angel.pyc", "tests/__pycache__/x.pyc", "angel.log"):
+    for n in (".venv/lib/x.py", ".venv/lib/__pycache__/x.pyc", ".update/state.json", "overlay/node_modules/electron/x.js", "__pycache__/angel.pyc", "web/__pycache__/x.pyc", "angel.log"):
         write(os.path.join(folder, *n.split("/")), "made by her")
     for n in (".env", "angel_memory.db", "my_languages.json"):
         write(os.path.join(folder, n), "chats")
@@ -165,10 +165,16 @@ def main():
         finally:
             subprocess.run(["subst", "X:", "/d"])
     else:
-        refused("the root of the disk, install", "/", lambda f: install(f), "/opt")
+        # The whole disk is too much to compare: the names at the top, and the folder her tries are in
+        top, folder, _ = world("root")
+        write(os.path.join(top, "names.txt"), " ".join(sorted(os.listdir("/"))))
+        refused("the root of the disk, install", "/", install, top)
+        expect("the root of the disk: nothing new", open(os.path.join(top, "names.txt")).read() == " ".join(sorted(os.listdir("/"))))
         done = subprocess.run(["sudo", "-n", "sh", "-c", f"cp '{NEW}/uninstall.sh' '{NEW}/angel.py' /"], capture_output=True)
         if not done.returncode:                                     # a Mac doesn't allow it at all
-            refused("the root of the disk, uninstall", "/", uninstall, "/opt")
+            names = sorted(os.listdir("/"))
+            refused("the root of the disk, uninstall", "/", uninstall, top)
+            expect("the root of the disk: all is there", names == sorted(os.listdir("/")))
             subprocess.run(["sudo", "-n", "rm", "/uninstall.sh", "/angel.py"])
         else:
             print("skip  the root of the disk, uninstall:", done.stderr[:100])

@@ -76,6 +76,11 @@ jobs:
         fi
         echo "TRY=$t" >> "$GITHUB_ENV"
         "$t" -m pytest -q tests -o faulthandler_timeout=60
+    - name: Removing, installing and updating leave everything of the user alone
+      timeout-minutes: 8
+      run: |
+        [ "$RUNNER_OS" = Windows ] && f=angel.zip || f=angel.tar.gz
+        "$TRY" -u tests/safe_removal.py "files/$f"
     - name: Open, restart, update, remove
       timeout-minutes: 10
       run: |
