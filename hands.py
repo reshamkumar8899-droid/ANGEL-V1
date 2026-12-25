@@ -601,6 +601,14 @@ if MAC:         # move to the Trash, empty it, send a mail, force a program to q
 _FILES = re.compile(r"file explorer|recycle bin|outlook|gmail" + ("" if os.name == "nt" else r"|\btrash\b|\b(?:finder|files|file manager|thunar|dolphin|nemo|caja|pcmanfm)$"), re.I)
 
 
+def presses_a_button(step: dict) -> bool:
+    """Space presses the button the keyboard is on, also with ctrl or shift, or in the middle of a text. So does shift+enter."""
+    if step["do"] == "type":
+        return " " in step["text"]
+    codes = parse_keys(step["keys"]) or [0]
+    return codes[-1] == 32 or set(codes) == {16, 13}
+
+
 def risk(step: dict, target=None, window_title="", asked="") -> str:
     """Why a step needs the user's yes first, or ''. `asked` is what the user said, or '' when the AI chose
     the step: text on a web page could trick the AI, so there the user always decides."""
@@ -625,11 +633,11 @@ def risk(step: dict, target=None, window_title="", asked="") -> str:
         codes = tuple(parse_keys(step["keys"]) or ())
         if _TERMINAL.search(window_title) and set(codes) in ({17, 67}, {17, 86}, {17, 68}, {17, 90}, {162, 67}, {162, 68}, {162, 90}):
             return f"press {step['keys']} in \"{window_title[:50]}\""       # ctrl+c stops what runs there, ctrl+v can run commands
-        if codes in _RISKY_KEYS and not asked:
+        if not asked and (any(set(codes) == set(k) for k in _RISKY_KEYS) or 13 in codes and set(codes) not in ({13}, {18, 13}, {16, 13})):       # ctrl+shift+enter starts a program as administrator
             return f"press {step['keys']}"
         if codes == (17, 68) and not asked and re.search(r"file explorer|recycle bin", window_title, re.I):
             return f"press {step['keys']} in \"{window_title[:50]}\""        # deletes the file
-        if codes in ((13,), (18, 13)) and not asked:
+        if (codes in ((13,), (18, 13)) or set(codes) == {16, 13} and _TERMINAL.search(window_title)) and not asked:
             return f"press Enter in \"{window_title[:50]}\""
     if step["do"] == "type" and _TERMINAL.search(window_title):
         return f"type a command into \"{window_title[:50]}\""
@@ -1015,10 +1023,14 @@ class Hands:
             return ""
         if kind in ("type", "press"):
             why = risk(step, None, w.label, asked)
-            if kind == "press" and parse_keys(step["keys"]) == [32] and not asked:       # Space presses the button the keyboard is on
-                now = focused()
-                there = now and name_at((now[1][0] + now[1][2]) // 2, (now[1][1] + now[1][3]) // 2)
-                why = risk({"do": "click"}, Element(there[0], there[1], now[1]), w.label) if there else ""
+            if not why and not asked and presses_a_button(step):
+                name, role = writing_in()
+                if kind == "press" and role in ("", "item", "document"):    # it does not say more than that
+                    now = focused()
+                    there = now and name_at((now[1][0] + now[1][2]) // 2, (now[1][1] + now[1][3]) // 2)
+                    name, role = there[:2] if there else (name, role)
+                if role and (kind == "press" or role in ("button", "link", "menu item", "checkbox")):
+                    why = risk({"do": "click"}, Element(name, role, (0, 0, 0, 0)), w.label)
             if why and why.startswith("press Enter") and enter_is_harmless(w, self.box):
                 why = ""
             if why and not self.confirm(why):

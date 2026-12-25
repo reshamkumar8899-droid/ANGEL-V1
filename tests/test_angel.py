@@ -703,6 +703,7 @@ def desk(monkeypatch):
     monkeypatch.setattr(hands.time, "sleep", lambda s: None)
     monkeypatch.setattr(hands, "name_at", lambda x, y: None)
     monkeypatch.setattr(hands, "focused", lambda: None)
+    monkeypatch.setattr(hands, "writing_in", lambda: ("", ""))
     monkeypatch.setattr(hands, "covered", lambda *a: False, raising=False)
     monkeypatch.setattr(hands, "minimized", lambda skip=(): [], raising=False)
 

@@ -9,7 +9,7 @@ import angel
 import apps
 import hands
 import settings
-from test_angel import engine, pytestmark_hands  # noqa: F401
+from test_angel import desk, engine, pytestmark_hands  # noqa: F401
 
 
 @pytestmark_hands
@@ -116,3 +116,23 @@ def test_the_rule_against_the_internet_stands_before_everything_in_an_app(page):
     """A browser only obeys it when it stands in the head, and only for what comes after it."""
     made = apps.clean(page)
     assert re.fullmatch(r"<!doctype html[^>]*>", made[:made.index(apps.POLICY)], re.I) and apps.clean(made) == made
+
+
+@pytestmark_hands
+def test_no_key_presses_a_button_like_send_without_a_question(desk, monkeypatch):  # noqa: F811
+    """What the brain chose itself. A web page can have the keyboard on its button already."""
+    monkeypatch.setattr(hands, "writing_in", lambda: ("Delete all", "button"))
+    steps = [{"do": "press", "keys": k} for k in ("space", "shift+space", "ctrl+space", "shift+enter")] + [{"do": "type", "text": "a b"}]
+    for step in steps:
+        assert desk.h.do(step).startswith("Okay, I"), step
+    assert desk.asked == ['press "Delete all"'] * 5 and len(desk.open) == 3
+    monkeypatch.setattr(hands, "writing_in", lambda: ("Message", "text box"))
+    assert desk.h.do({"do": "press", "keys": "shift+enter"}) == "" and len(desk.asked) == 5         # a new line in a chat
+
+
+@pytestmark_hands
+def test_every_kind_of_enter_needs_a_yes():
+    for keys in ("ctrl+shift+enter", "shift+ctrl+enter", "ctrl+alt+enter", "alt+shift+enter", "win+enter"):
+        assert hands.risk({"do": "press", "keys": keys}, None, "Shop"), keys
+        assert not hands.risk({"do": "press", "keys": keys}, None, "Shop", asked="press " + keys), keys
+    assert hands.risk({"do": "press", "keys": "shift+enter"}, None, "Windows PowerShell") and not hands.risk({"do": "press", "keys": "shift+enter"}, None, "Chat")
