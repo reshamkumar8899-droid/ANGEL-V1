@@ -1,0 +1,349 @@
+"""Facts, lists, notes, routines, timers, the look at the day and the little helpers."""
+import os
+import sys
+import time
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import angel  # noqa: E402
+import keeping  # noqa: E402
+import skills  # noqa: E402
+
+
+@pytest.fixture
+def her(tmp_path, monkeypatch):
+    """Her engine without voice, windows and AI. her.tell(words) gives what she answers, "" for nothing, and "CHAT" when it goes to the AI."""
+    e = angel.AngelEngine(db_path=str(tmp_path / "m.db"), autostart=False)
+    e.sent, e.asked, e.yes, e.went, e.spoken = [], [], True, [], []
+    monkeypatch.setattr(e, "_emit", lambda kind, data: e.sent.append((kind, data)))
+    monkeypatch.setattr(e, "_speak", e.spoken.append)
+    monkeypatch.setattr(e, "_confirm", lambda action: (e.asked.append(action), e.yes)[1])
+    monkeypatch.setattr(e, "_use_hands", lambda *a, **k: e.went.append("hands"))
+    monkeypatch.setattr(e, "_make", lambda *a, **k: e.went.append("make"))
+    monkeypatch.setattr(e, "_make_code", lambda *a, **k: e.went.append("make"))
+    monkeypatch.setattr(e, "_handle_pc_command", lambda m: "PC" if angel.parse_pc_command(m) else "")
+    monkeypatch.setattr(e, "_sort", lambda m: "TALK")
+    monkeypatch.setattr(e, "_launch", lambda target: None)
+    monkeypatch.setattr(e, "_needs_search", lambda m: False)
+    e._client, e._mate = None, object()
+
+    def tell(words):
+        e.sent.clear(), e.asked.clear(), e.went.clear(), e.spoken.clear()
+        e._process(words)
+        if e.went:
+            return e.went[0]
+        said = " ".join(d["content"] for kind, d in e.sent if kind == "message")
+        return "CHAT" if said == angel.NO_AI_REPLY else said
+    e.tell = tell
+    e.board = lambda: next((d for kind, d in reversed(e.sent) if kind == "board"), None)
+    e.on = lambda name: [r[2] for r in keeping.lists(e).get(name, []) if not r[3]]
+    e.facts = lambda: [f[2] for f in keeping.facts(e)]
+    yield e
+    e._reminders.cancel_all()
+    e._memory._conn.close()
+
+
+# ── Facts ─────────────────────────────────────────────────
+@pytest.mark.parametrize("said, kept", [
+    ("remember that my sister's birthday is on 4 May", "My sister's birthday is on 4 May"), ("I'm allergic to nuts, remember that", "I'm allergic to nuts"),
+    ("don't forget my locker is number 12", "My locker is number 12"), ("Angel, please remember I like green tea.", "I like green tea"),
+    ("Keep in mind that Sam works at night", "Sam works at night"), ("my bus leaves at 7:15, don't forget that", "My bus leaves at 7:15"),
+    ('remember that "मेरी बहन का जन्मदिन 4 मई को है"', "मेरी बहन का जन्मदिन 4 मई को है"), ("fyi, I am a vegetarian", "I am a vegetarian")])
+def test_keeps_a_fact(her, said, kept):
+    assert "remember that" in her.tell(said) and her.facts() == [kept]
+    assert kept in her._prompt()
+
+
+@pytest.mark.parametrize("said", [
+    "do you remember my birthday?", "remember when we met?", "remember me", "don't forget about me", "I can't remember that", "I'll never forget that", "do you remember that song?", "remember the time we danced", "I remember my school",
+    "I forgot my keys", "my locker is number 12", "I like pasta", "I don't remember", "what is a fact", "will you remember that?", "please don't forget me", "that's what I want to remember", "remember this page", "how do I remember names better?"])
+def test_keeps_no_fact(her, said):
+    assert her.tell(said) == "CHAT" and not her.facts()
+
+
+def test_a_correction_replaces_the_old_fact(her):
+    her.tell("remember that my locker is number 12")
+    for said, now in (("my locker is number 14 now", "14"), ("no, my locker is number 15", "15"), ("remember that my locker is number 16", "16"), ("actually my locker is number 17", "17")):
+        assert "changed that" in her.tell(said) and her.facts() == [f"My locker is number {now}"], said
+    assert "remembered that already" in her.tell("remember my locker is number 17") and len(her.facts()) == 1
+
+
+def test_two_things_about_one_person_stay(her):
+    for said in ("remember that my sister is called Sara", "remember that my sister is a doctor", "remember that I like tea", "remember that I like coffee", "remember I am allergic to nuts", "remember I am 30 years old"):
+        her.tell(said)
+    assert len(her.facts()) == 6
+
+
+def test_tells_what_she_knows(her):
+    assert "Nothing yet" in her.tell("what do you know about me?")
+    her.tell("remember that my sister's birthday is on 4 May")
+    her.tell("remember that I'm allergic to nuts")
+    said = her.tell("What do you know about me?")
+    assert "your sister's birthday is on 4 May" in said and "you're allergic to nuts" in said
+    assert [i["text"] for i in her.board()["items"]] == ["You're allergic to nuts", "Your sister's birthday is on 4 May"]
+
+
+def test_forgets(her):
+    for said in ("remember that my sister's birthday is on 4 May", "remember that my sister likes tulips", "remember that my locker is number 12"):
+        her.tell(said)
+    assert "forgot it" in her.tell("forget that") and len(her.facts()) == 2         # the last one
+    her.yes = False
+    her.tell("forget what I said about my sister")
+    assert "2 things" in her.asked[0] and len(her.facts()) == 2
+    her.yes = True
+    her.tell("forget what I said about my sister")
+    assert not her.facts() and "sister" not in str(her._memory.load_recent(50))      # not in the old chats either
+    assert "nothing to forget" in her.tell("forget what I said about my brother")
+
+
+def test_forgets_everything_only_after_a_yes(her):
+    her.tell("remember that I like tea")
+    her.tell("add milk to my shopping list")
+    her.yes = False
+    her.tell("forget everything about me")
+    assert her.asked and her.facts()
+    her.yes = True
+    her.tell("forget everything you know about me")
+    assert not her.facts() and not her._memory.load_recent(50) and her.on("shopping") == ["milk"]
+
+
+@pytest.mark.parametrize("said", [
+    "remember that my password is hunter2", "remember my pin is 4821", "my card number is 4111 1111 1111 1111, remember that", "take a note: the wifi password is sunshine9", "remember 4111-1111-1111-1111 is my card",
+    "add password: abc123 to my shopping list", 'remember that "मेरा पासवर्ड गुलाब है"', "don't forget my bank PIN is 9921"])
+def test_never_keeps_secrets(her, said):
+    assert "password" in her.tell(said) and "manager" in her.tell(said)
+    assert not her.facts() and not keeping.lists(her) and not her._memory.load_recent(50)
+
+
+@pytest.mark.parametrize("said", ["my phone number is 0300 1234567", "my flight is at 4:15 from gate 22", "my order number is 1234 5678 9012", "I need a new password manager", "I changed all my passwords", "the pin board is in the kitchen", "my passport is in the drawer"])
+def test_these_are_no_secrets(said):
+    assert not keeping.secret(said)
+
+
+def test_things_to_do_are_no_facts(her):
+    assert "Tell me a time" in her.tell("don't forget to buy milk") and her.on("to-do") == ["buy milk"] and not her.facts()
+    assert "I'll tell you" in her.tell("don't forget to call mom at 5 pm") and her._reminders.pending()[0].label == "call mom" and her.on("to-do") == ["buy milk"]
+
+
+def test_many_facts_only_the_fitting_ones_in_her_mind(her):
+    her._memory.keep("fact", "My sister's birthday is on 4 May")
+    for i in range(280):
+        her._memory.keep("fact", f"Thing {i} is colour {i}")
+    her._said = "when is my sister's birthday?"
+    prompt = her._prompt()
+    assert "sister's birthday is on 4 May" in prompt and "Thing 279" in prompt and "Thing 100 " not in prompt
+    for i in range(19):
+        her._memory.keep("fact", f"Other {i}")
+    assert "full" in her.tell("remember that I like tea") and len(her.facts()) == 300
+
+
+def test_her_name_for_the_user_is_asked_once(her):
+    her.yes = False
+    her.tell("remember my name is Sam")
+    assert her.facts() == ["The user's name is Sam."] and "your name is Sam" in her.tell("what do you know about me?")
+
+
+# ── Lists ─────────────────────────────────────────────────
+@pytest.mark.parametrize("said, name, things", [
+    ("add milk and eggs to my shopping list", "shopping", ["milk", "eggs"]), ("put call the bank on my to-do list", "to-do", ["call the bank"]),
+    ("Angel, add milk, two eggs, and some bread to the shopping list please", "shopping", ["milk", "two eggs", "bread"]), ("add milk to my groceries", "shopping", ["milk"]),
+    ("at milk to my shopping list", "shopping", ["milk"]), ("had milk to my shopping list.", "shopping", ["milk"]), ("milk to my shopping list", "shopping", ["milk"]),
+    ("add mac and cheese to my shopping list", "shopping", ["mac and cheese"]), ('add "peas and carrots" and salt to my shopping list', "shopping", ["peas and carrots", "salt"]),
+    ("add call mom and dad to my to do list", "to-do", ["call mom and dad"]), ("add buy milk and eggs, pay the rent and wash the car to my todo list", "to-do", ["buy milk and eggs", "pay the rent", "wash the car"]),
+    ("add tent to my camping list", "camping", ["tent"]), ("put Heat on my movies to watch list", "movies to watch", ["Heat"]), ("add to my shopping list: milk, 1,5 kg rice", "shopping", ["milk", "1,5 kg rice"]),
+    ('add "दूध" and "अंडे" to my shopping list', "shopping", ["दूध", "अंडे"]), ('add "2 kilo aata" to my shopping list', "shopping", ["2 kilo aata"]), ("shopping list: tea and sugar", "shopping", ["tea", "sugar"]),
+    ("add reply to Sara's email to my to-do list", "to-do", ["reply to Sara's email"]), ("write a card for Sam on my to-do list", "to-do", ["a card for Sam"]), ("can you add milk to my shopping list?", "shopping", ["milk"])])
+def test_adds(her, said, name, things):
+    assert name in her.tell(said) and her.on(name) == things
+
+
+@pytest.mark.parametrize("said", [
+    "add this song to my playlist", "add him to my friends list", "add me to the group", "add it to the cart", "add a row to the table", "I forgot my list at home", "what's on my mind?", "what's on tv", "the shopping list app is nice",
+    "write a shopping list in Notepad", "make me a to-do list app", "I made a list", "this list is long", "what's the longest list in python?", "make a list of countries", "show me the list of planets", "delete the file list", "add dark mode",
+    "sort the list by name", "open the price list", "click the list", "put on some music", "check my email", "tick tock", "remove the background", "delete it", "delete the file", "take a break", "clear my browsing history", "I bought a car",
+    "I called my mom", "I finished the game", "note taking apps", "write a note in Notepad", "open my notes app", "take notes in Word", "notes on photosynthesis", "leave a comment", "what is a note?", "make notes on c language", "add milk to it",
+    "read this page", "how much is on my card?", "what is on the news?", "is there milk in tea?", "my favourite list is short", "add an alarm", "clean my room", "who is on the guest list?"])
+def test_not_hers(her, said):
+    before = dict(her._memory._conn.execute("SELECT id, text FROM kept"))
+    said = her.tell(said)
+    assert dict(her._memory._conn.execute("SELECT id, text FROM kept")) == before == {} and "list" not in said and "note" not in said.lower()
+
+
+def test_reads_a_list_and_shows_it(her):
+    assert "empty" in her.tell("what's on my shopping list?")
+    her.tell("add milk and eggs to my shopping list")
+    for said in ("what's on my shopping list?", "read my shopping list", "show me the shopping list", "Read me my grocery list.", "what do I have on my shopping list", "what is still on my shopping list?", "what do I need to buy?"):
+        assert "2 things on your shopping list: milk and eggs." in her.tell(said), said
+    assert her.board()["kind"] == "list" and [(i["text"], i["done"]) for i in her.board()["items"]] == [("milk", False), ("eggs", False)]
+
+
+def test_a_long_list_is_shown_and_only_its_start_is_read(her):
+    things = [f"thing {i}" for i in range(12)]
+    her.tell(f"add {', '.join(things)} to my packing list")
+    said = her.tell("read my packing list")
+    assert "12 things" in said and "thing 4" in said and "thing 5" not in said and "board" in said and len(her.board()["items"]) == 12
+    her._mate = None
+    said = her.tell("read my packing list")
+    assert "thing 11" in said and "board" not in said
+
+
+def test_ticks(her):
+    her.tell("add milk, eggs and bread to my shopping list")
+    her.tell("add call the bank and mop the floor to my to-do list")
+    for said, left in (("I bought the milk", ["eggs", "bread"]), ("cross off eggs", ["bread"])):
+        assert "ticked" in her.tell(said) and her.on("shopping") == left
+    assert "last one" in her.tell("tick the bread off my shopping list") and her.on("shopping") == []
+    her.tell("I called the bank")
+    assert her.on("to-do") == ["mop the floor"]
+    her.tell("I mopped the floor")
+    assert her.on("to-do") == []
+    assert "open again" in her.tell("uncheck milk") and her.on("shopping") == ["milk"]
+    assert "Everything" in her.tell("cross off milk") or not her.on("shopping")
+
+
+def test_removes_and_clears(her):
+    her.tell("add milk, eggs, bread and butter to my shopping list")
+    her.tell("remove milk")
+    her.tell("take the eggs off my shopping list")
+    assert her.on("shopping") == ["bread", "butter"] and not her.asked
+    assert "isn't on" in her.tell("remove honey from my shopping list")
+    her.yes = False
+    her.tell("clear my shopping list")
+    assert "clear your shopping list with 2 things" in her.asked[0] and her.on("shopping")
+    her.yes = True
+    her.tell("clear my shopping list")
+    assert not her.on("shopping") and "shopping, with nothing open" in her.tell("which lists do I have?")
+    her.tell("delete the shopping list")
+    assert "don't have any lists" in her.tell("which lists do I have?")
+
+
+def test_asks_which_one(her):
+    her.tell("add red socks and blue socks to my packing list")
+    assert "Which one" in her.tell("remove socks from my packing list") and len(her.on("packing")) == 2
+    assert "Blue socks" in her.tell("the blue one") and her.on("packing") == ["red socks"]
+
+
+def test_makes_a_list_and_asks_what_goes_on_it(her):
+    assert "What goes on it" in her.tell("create a packing list")
+    her.tell("socks, a towel and sunscreen")
+    assert her.on("packing") == ["socks", "towel", "sunscreen"]
+    her.tell("create a list called Sam's gifts")
+    assert her.tell("what is the capital of France?") == "CHAT" and not her.on("sam's gifts")
+    her.tell("make a new list")
+    assert "books list" in her.tell("books")
+    assert her.tell("never mind") == "Okay!"
+
+
+def test_offers_to_add_what_is_missing(her):
+    her.tell("add milk to my shopping list")
+    assert "Yes" in her.tell("is milk on my shopping list?")
+    assert "Should I add it" in her.tell("is honey on my shopping list?")
+    her.tell("yes")
+    assert her.on("shopping") == ["milk", "honey"]
+    her.tell("is jam on my shopping list?")
+    assert her.tell("no") == "Okay!" and len(her.on("shopping")) == 2
+
+
+def test_goes_on_with_the_same_list(her):
+    her.tell("add tent to my camping list")
+    for said in ("and a torch", "add matches", "also add rope"):
+        her.tell(said)
+    assert her.on("camping") == ["tent", "torch", "matches", "rope"]
+    assert her.tell("and what is the capital of France") == "CHAT" and her.tell("and then I went home") == "CHAT" and len(her.on("camping")) == 4
+
+
+def test_twice_is_once(her):
+    her.tell("add milk to my shopping list")
+    assert "already" in her.tell("add Milk to my shopping list") and her.on("shopping") == ["milk"]
+    her.tell("cross off milk")
+    her.tell("add milk to my shopping list")
+    assert her.on("shopping") == ["milk"] and len(her._memory.kept("item")) == 1
+
+
+def test_undoes_the_last_thing(her):
+    her.tell("add milk and eggs to my shopping list")
+    her.tell("remove that")
+    assert not her.on("shopping")
+
+
+def test_the_brain_finds_a_thing_in_another_language(her, monkeypatch):
+    her.tell('add "दूध" and "अंडे" to my shopping list')
+    her._client = object()
+    monkeypatch.setattr(her, "_ask", lambda system, text, tokens=0, quick=False: "1" if "दूध" in text else "0")
+    assert "ticked" in her.tell("cross off milk") and her.on("shopping") == ["अंडे"]
+
+
+def test_an_answer_in_another_language(her, monkeypatch):
+    her.tell("create a packing list")
+    her._client = object()
+    monkeypatch.setattr(her, "_ask", lambda *a, **k: "ANSWER")
+    her.tell("जूते और टोपी")
+    assert her.on("packing") == ["जूते", "टोपी"]
+
+
+def test_a_click_on_the_board(her):
+    her.tell("add milk and eggs to my shopping list")
+    kid = her._memory.kept("item")[0][0]
+    her.sent.clear()
+    skills.MESSAGES["tick_item"](her, {"id": kid, "done": True})
+    assert her.on("shopping") == ["eggs"] and her.board()["quiet"] and her.board()["items"][1]["done"]
+    for bad in ({}, {"id": "1"}, {"id": True, "done": True}, {"id": 999, "done": True}, {"id": [1]}, {"id": 999, "list": "shopping"}):
+        skills.MESSAGES["tick_item"](her, bad)
+    assert her.on("shopping") == ["eggs"]
+
+
+# ── Notes ─────────────────────────────────────────────────
+def test_notes(her):
+    assert "no notes yet" in her.tell("read my notes")
+    assert "Noted" in her.tell("take a note: the code for the gate is green")
+    her.tell("note down Sara likes tulips")
+    assert "write down" in her.tell("take a note")
+    her.tell("the bus stop moved, it is now in front of the bakery")
+    assert [n[2] for n in keeping.notes(her)] == ["The code for the gate is green", "Sara likes tulips", "The bus stop moved, it is now in front of the bakery"]
+    assert "3 notes" in her.tell("read my notes") and her.board()["title"] == "Notes"
+    assert "gate is green" in her.tell("find my note about the gate")
+    her.tell("delete that note")
+    assert "gate" in her.asked[0] and len(keeping.notes(her)) == 2
+    assert "no note about" in her.tell("find my note about the dentist")
+    her.yes = False
+    her.tell("delete all my notes")
+    assert len(keeping.notes(her)) == 2
+    her.yes = True
+    her.tell("delete all my notes")
+    assert not keeping.notes(her)
+
+
+def test_days_in_words():
+    import datetime
+    now = datetime.datetime(2026, 5, 20, 12)
+    assert [keeping.day_of((now - datetime.timedelta(days=d)).timestamp(), now) for d in (0, 1, 3, 30, 400)] == ["today", "yesterday", "on Sunday", "on 20 April", "on 15 April 2025"]
+
+
+# ── With a broken memory, and on the way through the engine ──
+def test_a_broken_memory_says_so_and_the_rest_goes_on(her):
+    her._memory._conn.close()
+    assert "memory file" in her.tell("add milk to my shopping list") and her.tell("tell me a joke") == "CHAT"
+    her._memory._conn = __import__("sqlite3").connect(":memory:")
+
+
+def test_clear_orders_need_no_translation(her, monkeypatch):
+    her._client = object()
+    monkeypatch.setattr(her, "_think", lambda *a, **k: 1 / 0)
+    monkeypatch.setattr(her, "_ask", lambda *a, **k: 1 / 0)
+    for said in ("add chutney and biryani masala to my shopping list", "remember that Zoya loves karaoke", "take a note: Bhaji Karahi Nihari"):
+        assert "list" in her.tell(said) or "remember" in her.tell(said) or "Noted" in her.tell(said)
+
+
+def test_the_settings_page_shows_what_she_keeps(her):
+    import settings
+    got = []
+    ask = lambda **msg: settings.message(her, msg, got.append)  # noqa: E731
+    her.tell("remember that I'm allergic to nuts")
+    her.tell("add milk to my groceries")
+    ask(type="remember", kind="item", name="Groceries", text="bread")
+    ask(type="memory")
+    assert got[-1]["facts"][0]["text"] == "I'm allergic to nuts" and [(li["name"], [i["text"] for i in li["items"]]) for li in got[-1]["lists"]] == [("shopping", ["milk", "bread"])]
+    ask(type="forget", kind="fact", id=got[-1]["facts"][0]["id"])
+    ask(type="forget", kind="item", all=True, name="shopping")
+    assert "nuts" not in her._prompt() and "Nothing yet" in her.tell("what do you know about me?") and "empty" in her.tell("what's on my shopping list?")

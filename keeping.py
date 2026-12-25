@@ -7,6 +7,7 @@ import sys
 import time
 
 import languages
+import settings
 
 ASKED = 90              # seconds in which "the shopping list" is an answer to what she asked
 RECENT = 600            # seconds in which "add milk" still means the list from before
@@ -26,6 +27,11 @@ class State:
 
 def state(angel) -> State:
     return angel.__dict__.setdefault("_keeping", State())
+
+
+def seen(angel) -> bool:
+    """Is there a board the user can look at?"""
+    return bool(angel._mate and not angel._hidden)
 
 
 def home(angel):
@@ -244,6 +250,12 @@ def learn(angel, text: str, corrected=False, only_change=False):
 def remember(angel, m):
     """'remember that ...', 'don't forget ...'"""
     text, that = m["what"].strip(" ,:"), m["that"]
+    if re.match(r"(?:my name is|call me|i'm called|i am called)\b", text, re.I):
+        said = settings.answer(angel, text)     # the name has a place of its own
+        if said:
+            return said
+    if secret(text):
+        return refuse(angel)
     if _WHOLE.match(text):
         return None
     if re.match(r"to (?=\w+)", text, re.I):
@@ -302,7 +314,7 @@ def tell_facts(angel, m=None):
 
 
 def _where(angel) -> str:
-    return " All of them are on the board." if angel._mate else ""
+    return " All of them are on the board." if seen(angel) else ""
 
 
 def forget_that(angel, m):
@@ -319,10 +331,12 @@ def forget_all(angel, m=None):
     known = facts(angel)
     if not known and not angel._history:
         return "[gesture:nod] I don't know anything about you, Daddy. Clean slate!"
-    if not sure(angel, (f"forget {'the one thing' if len(known) == 1 else f'all {len(known)} things'} I know about you, and our old chats too" if known else "forget our old chats")):
+    if not sure(angel, (f"forget {'the one thing' if len(known) == 1 else f'all {len(known)} things'} I know about you, and all our chats too" if known else "forget all our chats")):
         return "[gesture:heart] Okay, I keep it all."
     angel._memory.drop(*(f[0] for f in known))
     angel.clear_memory()
+    if getattr(angel, "_journal", None):
+        angel._journal.drop()
     angel._private = True                       # or the next chat history starts with "forget everything"
     return "[gesture:nod] Done. I forgot everything I knew about you. Your lists and routines are still here."
 
@@ -344,7 +358,7 @@ def forget(angel, m):
     if len(found) > 1 or asked:
         if not sure(angel, "forget " + (f"these {len(found)} things: " if len(found) > 1 else "this: ") + "; ".join(to_you(f[2]) for f in found[:5]) + (f" and {len(found) - 5} more" if len(found) > 5 else "")):
             return "[gesture:nod] Okay, I keep it in mind."
-    _drop_facts(angel, found)
+    _drop_facts(angel, found, about)
     return "[gesture:nod] Okay, I forgot it: " + to_you(found[0][2]) + "." if len(found) == 1 else f"[gesture:nod] Okay, I forgot all {len(found)} of them."
 
 
@@ -355,11 +369,12 @@ def _facts_about(about: str, known: list) -> list:
     return [f for f in known if want <= set(key(f[2]))]
 
 
-def _drop_facts(angel, some: list):
+def _drop_facts(angel, some: list, topic=""):
     """Forget them really: also the old messages with them in it, or she would still answer from those."""
     angel._memory.drop(*(f[0] for f in some))
     gone = [{w for w in key(f[2]) if w not in _FILL and w not in ("i", "i'm", "m")} for f in some]
-    about = lambda text: any(len(g) > 1 and len(g & set(key(text))) >= max(2, 0.75 * len(g)) for g in gone)  # noqa: E731
+    topic = set(key(topic)) - _FILL - {"i", "me"}
+    about = lambda text: bool(topic) and topic <= set(key(text)) or any(len(g) > 1 and len(g & set(key(text))) >= max(2, 0.75 * len(g)) for g in gone)  # noqa: E731
     try:
         with angel._memory._lock:
             rows = angel._memory._conn.execute("SELECT id, content FROM messages").fetchall()
@@ -431,6 +446,11 @@ def near(name: str, names):
 
 def aim(text: str, words: str, names=()):
     """'go to the bank to my to-do list' -> ('go to the bank', 'to-do', 'my'). words: what stands before the list, "to|on". None without a list."""
+    got = _aim(text, words, names, r"\b(?:to|on|onto|in|into|from|of|that|this|the|my)\b")
+    return got if got and (got[2] or got[1] in names or got[1] in ("shopping", "to-do")) else _aim(text, words, names, r"\b(?:that|this|the|my)\b") or got        # "my movies to watch list"
+
+
+def _aim(text: str, words: str, names, never: str):
     best = None
     for m in re.finditer(rf"\s(?:{words})(?=\s)", text, re.I):
         rest = text[m.end():].strip()
@@ -442,7 +462,7 @@ def aim(text: str, words: str, names=()):
             continue
         name = canon(tail if bare else k[1] or "")
         known = name in names or name in ("shopping", "to-do")
-        if name and not known and (len(name.split()) > 4 or re.search(r"\b(?:to|on|onto|in|into|from|of|that|this|the|my)\b", name)):
+        if name and not known and (len(name.split()) > 4 or re.search(never, name) or never.count("|") < 5 and (whose or [""])[0].strip().lower() not in ("my", "our")):
             continue
         rank = 3 if known else 2 if whose and whose[1].lower() in ("my", "our") else 1
         if best is None or rank >= best[0]:
@@ -669,8 +689,8 @@ def read(angel, m):
     if not left:
         return f"[gesture:excited] Nothing left! Everything on your {called(name)} is ticked." if rows else f"Your {called(name)} is empty, Daddy."
     if len(left) > READ:
-        shown = left[:5 if angel._mate else 25]
-        return f"You have {len(left)} things on your {called(name)}. " + (f"The first ones are {and_(shown)}." if len(shown) < len(left) else and_(shown) + ".") + (" The rest is on the board." if angel._mate else "")
+        shown = left[:5 if seen(angel) else 25]
+        return f"You have {len(left)} things on your {called(name)}. " + (f"The first ones are {and_(shown)}." if len(shown) < len(left) else and_(shown) + ".") + (" The rest is on the board." if seen(angel) else "")
     return f"{'There is one thing' if len(left) == 1 else f'You have {len(left)} things'} on your {called(name)}: {and_(left)}."
 
 
@@ -1033,9 +1053,10 @@ def refresh(angel, name: str):
 def ticked(engine, msg: dict):
     """A click on a line of the board"""
     kid, done = msg.get("id"), msg.get("done") is True
-    rows = {r[0]: r for r in engine._memory.kept("item")} if type(kid) is int else {}
-    if kid not in rows or bool(rows[kid][3]) == done:
-        return
+    rows = {r[0]: r for r in engine._memory.kept("item")}
+    if type(kid) is not int or kid not in rows or bool(rows[kid][3]) == done:       # gone or changed in her settings meanwhile
+        shown = msg.get("list")
+        return refresh(engine, shown) if isinstance(shown, str) and shown and shown != "notes" else None
     engine._memory.tick(kid, done)
     name = canon(rows[kid][1])
     _touch(engine, name)
@@ -1061,7 +1082,7 @@ ORDERS = [(re.compile(pattern, re.I), do) for pattern, do in (
     (r"forget that (?P<what>.+)", forget),
     (r"forget (?:about )?(?P<what>(?P<maybe>my|the|our|where|when|\") ?.+)", forget),
     # notes
-    (r"(?:take|make|add|write|save|create|leave|start|jot down|put down|new) ?(?:me )?(?:a |an |another |this |the following |new |quick )*note(?: down| for me| to self| to myself)?(?: that\b| of\b| saying\b| about\b(?=.*:)| for myself\b|[:,.]| -)? ?(?P<what>[^:,].*)?", take_note),
+    (r"(?:take|make|add|write|save|create|leave|start|jot down|put down|new) ?(?:me )?(?:a |an |another |this |the following |new |quick )*note\b(?: down| for me| to self| to myself)?(?: that\b| of\b| saying\b| about\b(?=.*:)| for myself\b|[:,.]| -)? ?(?P<what>[^:,].*)?", take_note),
     (r"(?:note (?:to (?:self|myself)|this|that|it)(?: down)?[:,]?|note[:,]|note (?:that|down(?: that)?)|(?:jot|write|put) (?:this |that |it )?down(?: that|[:,]| this[:,])|jot down)[:,]? (?P<what>.+)", take_note),
     (rf"(?:{_READ}) (?:all )?(?:(?:of )?(?:my|the) )?{_NOTE}(?: (?:out loud|aloud|to me))?|(?:what|which|do i have(?: any)?|have i(?: got)?(?: any)?) ?{_NOTE}(?: (?:do i have|have i got|did i (?:take|make|write)|are there))?|what (?:did|have) i (?:note|noted|write|written)(?: down)?", read_notes),
     (rf"(?:{_READ}) (?:my|the) (?:last|latest|newest|most recent) note|what(?:'s| is| was) my (?:last|latest|newest) note", last_note),
@@ -1110,7 +1131,7 @@ def loose(angel, message: str):
         recent = _recent(angel, RECENT if explicit else 60)
         if recent and recent != "notes" and len(m["what"].split()) < 13 and not _NOT_LISTED.search(m["what"]) and (_recent(angel, 120) or food) and (explicit or not _other_order(angel, m["what"])) and not _QUESTION.match(m["what"]):
             return add(angel, m["what"], recent)
-        if food and len(food) == len(split(m["what"])) and explicit and not last_app:
+        if food and len(food) == len(split(m["what"])) and explicit and not last_app and m.end("what") == m.end():
             return add(angel, m["what"], "shopping")
     if not _all_open(angel):
         return correct(angel, text)
@@ -1196,7 +1217,7 @@ def follow_up(angel, message: str):
         do, ids = more
         rows = [r for r in _all_open(angel) if r[0] in ids]
         number = {"first": 0, "1": 0, "one": 0, "second": 1, "2": 1, "two": 1, "third": 2, "3": 2, "last": -1}.get(re.sub(r"^the |\s*(?:one|item)$", "", text.lower()) or "one")
-        found = rows if re.fullmatch(r"(?:both|all)(?: of them)?", text, re.I) else rows[number:][:1] if number is not None and rows else find(angel, text, rows, ask=True)
+        found = rows if re.fullmatch(r"(?:both|all)(?: of them)?", text, re.I) else rows[number:][:1] if number is not None and rows else find(angel, re.sub(r"^the | ones?$", "", text, flags=re.I), rows, ask=True)
         if len(found) == 1 or found is rows:
             return _removed(angel, found) if do == "remove" else _ticked(angel, found, do == "tick")
     return None

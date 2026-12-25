@@ -684,7 +684,7 @@ class Hands:
         if frozen(w.hwnd):
             return f"\"{w.title[:50]}\" isn't answering right now, Daddy, so I left it alone."
         if as_admin(w.pid):
-            return f"\"{w.title[:50]}\" runs as administrator, Daddy, and Windows doesn't let me use it."
+            return f"\"{w.title[:50]}\" runs as administrator, Daddy, and {SYSTEM.replace('Your', 'your')} doesn't let me use it."
         return ""
 
     def _still_there(self, w, x, y, name) -> str:

@@ -1,0 +1,113 @@
+{
+  "about this file": "What the pages Help and Privacy show. A thing she can do: say (sentences; with a click they are sent to her), does (one short sentence), needs (luna or eyes), on (only on these systems), here (false: it only makes sense in another window, so a click copies nothing and sends nothing). Words in braces are filled in for the system: see words.",
+  "words": {
+    "windows": { "editor": "Notepad", "save": "ctrl+s", "computer": "Windows" },
+    "mac": { "editor": "TextEdit", "save": "cmd+s", "computer": "your Mac" },
+    "linux": { "editor": "the text editor", "save": "ctrl+s", "computer": "Linux" }
+  },
+  "groups": [
+    {
+      "title": "Talking with her",
+      "things": [
+        { "say": ["hello", "how are you?", "tell me a joke"], "does": "She answers, in words and with her voice. In a conversation you don't have to say her name again for a few seconds." },
+        { "say": ["who wrote Don Quixote?", "why is the sky blue?", "what's the latest news about space?"], "does": "Answers questions, and looks on the web when it needs something new." },
+        { "say": ["17 times 23", "what is 15% of 80"], "does": "Does sums, exactly and at once." },
+        { "say": ["एंजल, यूट्यूब खोलो", "abre YouTube", "یوٹیوب کھولو"], "does": "Talk or type in your own language. She does it and answers in that language.", "needs": "luna" },
+        { "say": ["listen in Hindi", "listen in every language"], "does": "When she often mistakes your language for another one." },
+        { "say": ["which brain are you using?"], "does": "Tells whether Luna or the free brain is answering." },
+        { "say": ["stop"], "does": "Stops whatever she is doing or saying. Esc does the same." }
+      ]
+    },
+    {
+      "title": "Opening things",
+      "things": [
+        { "say": ["open Spotify", "open {editor}", "open WhatsApp"], "does": "Opens a program you have, or its website when you don't." },
+        { "say": ["open WhatsApp in the browser"], "does": "Takes the website although you have the program." },
+        { "say": ["open youtube.com", "open YouTube and play lofi"], "does": "Opens a website, or searches YouTube." },
+        { "say": ["close {editor}"], "does": "Closes one window for each time you ask. For terminals and code editors she asks first." }
+      ]
+    },
+    {
+      "title": "Using the computer for you",
+      "note": "She looks at the window in front, flies to the right button and presses it. Move the mouse or press Esc to take over.",
+      "things": [
+        { "say": ["open {editor} and type hello"], "does": "Does several steps, one after another." },
+        { "say": ["click sign in", "double click report", "scroll down", "right click the picture"], "does": "Uses the mouse in the window in front.", "here": false },
+        { "say": ["new tab", "go back", "press {save}", "maximize"], "does": "Uses the keyboard and the window.", "here": false },
+        { "say": ["fill in this form with my name", "turn on dark mode", "make a folder on my desktop called homework"], "does": "Works out the steps by herself.", "here": false },
+        { "say": ["no, make it 8 instead", "after that, open YouTube"], "does": "While she works: changes the job, or adds the next one.", "here": false },
+        { "say": ["draw a house in Paint"], "does": "Uses the mouse on what she sees.", "needs": "eyes", "on": ["windows"] },
+        { "say": ["set the slider to the middle"], "does": "Moves what has no button.", "needs": "eyes", "here": false }
+      ]
+    },
+    {
+      "title": "Seeing and explaining",
+      "things": [
+        { "say": ["what's on my screen?", "summarise this page", "explain this error"], "does": "Reads the window in front and tells you about it.", "here": false },
+        { "say": ["where's the save button?", "how do I change the font here?"], "does": "Flies there and points. The click is yours.", "here": false }
+      ]
+    },
+    {
+      "title": "Making things",
+      "things": [
+        { "say": ["make me a calculator", "make me a memory game"], "does": "Writes a small app, tests it and opens it. It stays in your folder “Angel apps”.", "needs": "luna" },
+        { "say": ["make it pink", "add a dark mode"], "does": "Right after it: changes the app she made last.", "needs": "luna" },
+        { "say": ["make a calculator in C in VS Code", "run it"], "does": "Writes a real program in C, C++, Python, Java, JavaScript, C# and more.", "needs": "luna" }
+      ]
+    },
+    {
+      "title": "Music and sound",
+      "things": [
+        { "say": ["volume up", "volume down", "mute"], "does": "The sound of the whole computer." },
+        { "say": ["pause", "next song", "previous song"], "does": "The music or video that is playing." },
+        { "say": ["play lofi on YouTube", "play Coldplay on Spotify"], "does": "Looks for a song." }
+      ]
+    },
+    {
+      "title": "Reminders",
+      "things": [
+        { "say": ["remind me to drink water in 10 minutes", "remind me tomorrow at 5 pm to call mom"], "does": "Reminds you out loud, also when you restarted the computer in between." },
+        { "say": ["wake me every day at 7 am"], "does": "Again and again: every day, every weekday, every Monday." },
+        { "say": ["what reminders do I have?", "cancel the reminder about water"], "does": "Lists them, or takes them back." },
+        { "say": ["take a screenshot"], "does": "Saves a picture of the screen for you." }
+      ]
+    },
+    {
+      "title": "Changing her",
+      "things": [
+        { "say": ["call me Sam", "what's my name?"], "does": "Chooses what she calls you." },
+        { "say": ["talk slower", "talk louder", "talk normally"], "does": "Changes her voice, not the sound of the computer." },
+        { "say": ["use a man's voice", "use the voice of Emma"], "does": "Gives her another voice." },
+        { "say": ["be quiet", "you can talk again"], "does": "Switches her voice off and on. She still writes." },
+        { "say": ["be more professional", "be calm", "be yourself again"], "does": "Changes her manner." },
+        { "say": ["only talk when I ask"], "does": "No more remarks of her own." },
+        { "say": ["use Luna", "use Gemma"], "does": "Chooses her brain." },
+        { "say": ["stop listening", "listen again"], "does": "Closes and opens her ears." }
+      ]
+    },
+    {
+      "title": "Playing with her",
+      "things": [
+        { "say": ["dance", "wave", "salute", "I love you"], "does": "She moves for you." }
+      ],
+      "tips": [
+        "Rub her head with the mouse: head pats.",
+        "Drag her and let go: she skydives down and lands on the window below.",
+        "Click her to write to her. Right-click her for her menu."
+      ]
+    }
+  ],
+  "questions": [
+    { "ask": "She doesn't hear me", "answer": "Look at the bar on the page Hearing while you talk. If it doesn't move, choose another microphone there, and check that your computer lets programs use the microphone.", "page": "hearing" },
+    { "ask": "I don't hear her", "answer": "Press Listen next to a voice. If you hear nothing, look at the speakers and at Volume. Maybe Talks out loud is off.", "page": "voice" },
+    { "ask": "She understands the wrong words", "answer": "Choose your languages on the page Hearing. Bigger ears help too, if your computer is fast.", "page": "hearing" },
+    { "ask": "She says her brain isn't running", "answer": "The page Brain shows what is missing, with one button for the next step.", "page": "brain" },
+    { "ask": "She does the wrong thing on the screen", "answer": "Say stop, press Esc or move the mouse. Smaller steps work better. Luna is much better at this than the free brain.", "page": "brain" },
+    { "ask": "She doesn't use the mouse on my Mac", "answer": "Your Mac has to allow it first. The page Computer shows what is missing.", "page": "computer", "on": ["mac"] },
+    { "ask": "Hold to talk doesn't work in my game", "answer": "While a game is in front, these keys belong to the game. Say her name instead.", "page": "hearing", "on": ["windows"] }
+  ],
+  "privacy": [
+    { "what": "Web searches and websites", "where": "DuckDuckGo or the website, as if you opened it yourself. Only when you ask for it, or when a question needs something new.", "leaves": true },
+    { "what": "Getting her ears and new versions", "where": "Hugging Face and GitHub. Nothing about you is sent along.", "leaves": true }
+  ]
+}

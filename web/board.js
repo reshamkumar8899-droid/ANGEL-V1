@@ -156,3 +156,4 @@ export function boardFrame(dt, at) {
 }
 export const boardSide = x => box().offsetLeft + box().offsetWidth / 2 < x ? 'right' : 'left';     // she faces us
 export const boardClose = close;
+export const boardList = () => which;

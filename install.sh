@@ -49,6 +49,15 @@ install_angel() {
     fi || say "That did not work. She can still talk, and you can type to her."
   fi
 
+  if [ -z "$mac" ] && [ ! -e /usr/libexec/at-spi-bus-launcher ] && [ ! -e /usr/lib/at-spi-bus-launcher ] && [ ! -e /usr/lib/at-spi2-core/at-spi-bus-launcher ] && [ ! -e /usr/libexec/at-spi2/at-spi-bus-launcher ]; then
+    say "To see buttons and text boxes she needs one more small Linux package (at-spi2-core)."
+    if command -v apt-get >/dev/null; then sudo apt-get install -y -q at-spi2-core >/dev/null
+    elif command -v dnf >/dev/null; then sudo dnf install -y -q at-spi2-core
+    elif command -v pacman >/dev/null; then sudo pacman -S --noconfirm --needed at-spi2-core
+    elif command -v zypper >/dev/null; then sudo zypper -n install at-spi2-core
+    fi || say "That did not work. Everything except using the mouse for you still works."
+  fi
+
   say "Setting her up. The first time takes a few minutes..."
   sh "$folder/ANGEL.sh" setup </dev/null || stop "Setup did not finish. Check your internet and run this again."
 

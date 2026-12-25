@@ -1,3 +1,5 @@
 *.bat text eol=crlf
 *.sh text eol=lf
 *.vrm binary
+web/vendor/** -text
+*.ico binary

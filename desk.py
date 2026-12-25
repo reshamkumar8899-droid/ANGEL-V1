@@ -246,24 +246,26 @@ def _until(args, stop, text=None) -> bool:
     return p.returncode == 0
 
 
-def _voice() -> list:
+def _voice(speed=1.0, loud=1.0) -> list:
     if MAC:
-        return ["say", "-f", "-"]
+        return ["say", "-r", str(round(180 * speed)), "-f", "-"]
     exe = shutil.which("espeak-ng") or shutil.which("espeak")
-    return [exe, "-v", "en+f3", "-s", "165", "--stdin"] if exe else []
+    return [exe, "-v", "en+f3", "-s", str(round(165 * speed)), "-a", str(round(100 * loud)), "--stdin"] if exe else []
 
 
 def has_voice() -> bool:
     return bool(_voice())
 
 
-def say(text: str, stop) -> bool:
+def say(text: str, stop, speed=1.0, loud=1.0) -> bool:
     """The voice of the computer itself: works without internet."""
-    return _until(_voice(), stop, text)
+    return _until(_voice(speed, loud), stop, (f"[[volm {loud:.2f}]] " if MAC and loud < 1 else "") + text)
 
 
-def play(path: str, stop):
-    for way in (["afplay"], ["mpg123", "-q"], ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet"], ["mpv", "--no-video", "--really-quiet"], ["gst-play-1.0", "-q"]):
+def play(path: str, stop, loud=1.0):
+    percent = str(round(100 * loud))
+    for way in (["afplay", "-v", f"{loud:.2f}"], ["mpg123", "-q", "-f", str(round(32768 * loud))], ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", "-volume", percent],
+                ["mpv", "--no-video", "--really-quiet", f"--volume={percent}"], ["gst-play-1.0", "-q", f"--volume={loud:.2f}"]):
         if shutil.which(way[0]):
             if _until([*way, path], stop):
                 return
@@ -355,6 +357,33 @@ def _all_windows() -> list:
 def windows(skip=()) -> list:
     """The windows that can be seen, the front one first."""
     return [w for w, pid, *_ in _all_windows() if pid not in skip and w.rect[2] - w.rect[0] > 120 and w.rect[3] - w.rect[1] > 80]
+
+
+def keyboard_back(skip=()):
+    """Mac and Linux: a window that lets go of the keyboard gives it to nobody. So it goes to the front one of the others."""
+    def give(d):
+        from Xlib import X
+        from Xlib.protocol import event
+        def is_she(w, pid):                         # her settings are a normal window
+            return pid in skip and bytes(_value(d, d.create_resource_object("window", w.hwnd), "_NET_WM_NAME")) == b"Angel"
+        window = next((w.hwnd for w, pid, *_ in _x_windows(d) if not is_she(w, pid)), None)
+        if window:
+            root = d.screen().root
+            wish = event.ClientMessage(window=d.create_resource_object("window", window), client_type=d.intern_atom("_NET_ACTIVE_WINDOW"), data=(32, [2, X.CurrentTime, 0, 0, 0]))
+            root.send_event(wish, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+            d.flush()
+    if not MAC:
+        return _ask_x(give, None)
+    try:
+        from AppKit import NSRunningApplication
+        front = next((pid for _, pid, *_ in _all_windows()), 0)
+        if front in skip:                           # her settings
+            return
+        program = NSRunningApplication.runningApplicationWithProcessIdentifier_(front) if front else next(iter(NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.finder")), None)
+        if program:
+            program.activateWithOptions_(2)
+    except Exception as e:
+        print(f"[Angel] Keyboard: {type(e).__name__}")
 
 
 def in_game(skip=()) -> bool:

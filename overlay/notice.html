@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'unsafe-inline'; img-src file:; font-src file:"/>
+<title>Angel</title>
+<style>
+@font-face { font-family:'Exo 2'; font-weight:100 900; src:url(../web/vendor/fonts/exo-2-latin-wght-normal.woff2) format('woff2'); }
+* { box-sizing:border-box; margin:0; }
+html, body { background:transparent; overflow:hidden; user-select:none; -webkit-user-select:none; }
+#card { display:flex; gap:12px; margin:8px; padding:12px 34px 12px 12px; position:relative; border-radius:16px; cursor:pointer;
+  background:#0b1726; color:#e6f1f8; border:1px solid #2b4a63; box-shadow:0 3px 8px rgba(0,0,0,.35); font:14px/1.45 'Exo 2',system-ui,'Segoe UI','Nirmala UI','Noto Sans',sans-serif; animation:come .25s ease-out; }
+#card:hover { border-color:#4a7391; }
+img { width:36px; height:36px; flex:none; }
+#words { flex:1; min-width:0; max-height:210px; overflow-y:auto; white-space:pre-line; overflow-wrap:anywhere; scrollbar-width:thin; scrollbar-color:#2b4a63 transparent; align-self:center; }
+.reminder { border-color:#5fe0a8; }
+button { position:absolute; top:6px; right:6px; width:24px; height:24px; display:grid; place-items:center; border:0; border-radius:50%; background:none; color:inherit; opacity:.7; cursor:pointer; }
+button:hover { opacity:1; background:rgba(127,127,160,.28); }
+@keyframes come { from { opacity:0; transform:translateY(10px); } }
+@media (prefers-reduced-motion:reduce) { #card { animation:none; } }
+</style>
+</head>
+<body>
+<div id="card" title="Click to bring Angel back"><img src="../art/angel.svg" alt=""/><p id="words" role="status" dir="auto"></p>
+  <button id="x" aria-label="Close"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<script src="notice.js"></script>
+</body>
+</html>

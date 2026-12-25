@@ -2019,7 +2019,7 @@ def made(engine, monkeypatch, tmp_path):
     ("open it", "run"), ("now open it", "run"), ("open the calculator", "run"), ("run", "run"), ("run the c++ program", "run"),
     ("show me the code", "code"), ("open it in vs code", "code"), ("no, in c", "code"),
     ("add square root", ("C", True)), ("also add a square root button", ("C", True)), ("fix the bug", ("C", True)), ("no, in c++", ("C++", True)), ("convert it to python", ("Python", True)),
-    ("make it a website", ("page", True)), ("add milk to my shopping list", "talk"), ("add me to the group", "talk"), ("add this to cart", "talk"), ("add bread to the basket", "talk"), ("add a button in the corner to clear it", ("C", True)), ("add square root to it", ("C", True)), ("open calculator", "calc.exe")])
+    ("make it a website", ("page", True)), ("add me to the group", "talk"), ("add this to cart", "talk"), ("add bread to the basket", "talk"), ("add a button in the corner to clear it", ("C", True)), ("add square root to it", ("C", True)), ("open calculator", "calc.exe")])
 def test_words_after_making_a_program(made, said, want):
     if want in ("calc.exe", "talk") and os.name != "nt":
         pytest.skip("Windows only")
@@ -2475,7 +2475,7 @@ def test_makes_only_what_was_asked(did, said, want):
 
 @pytestmark_hands
 @pytest.mark.parametrize("said, want", [
-    ("make it stop", "chat"), ("make it louder", "volumeup"), ("change the game mode", "work on the screen"), ("add milk to my to do list", "work on the screen"),
+    ("make it stop", "chat"), ("make it louder", "volumeup"), ("change the game mode", "work on the screen"), ("add milk to my to do list", "says something"),
     ("launch the discord app", "open discord:"), ("start the minecraft game", "chat"),
     ("now make it better", "change to C"), ("change it to python", "change to Python"), ("in python", "change to Python"), ("convert it to python", "change to Python"),
     ("yes run it", "run"), ("Run the program, please.", "run"), ("run the code you wrote", "run"), ("in hindi", "chat"), ("in minecraft", "chat"),
@@ -2568,16 +2568,18 @@ Date.now = () => now;
 global.setTimeout = fn => { timers.push(fn); return fn; };
 global.clearTimeout = fn => { if (timers.includes(fn)) timers.splice(timers.indexOf(fn), 1); };
 global.setInterval = () => 0;
+global.WebSocket = class {};
 require('fs').appendFileSync = () => {};
-Object.assign(page, { send: what => out.push(what), setWindowOpenHandler() {}, getURL: () => 'http://127.0.0.1:7771/?overlay=true' });
+Object.assign(page, { send: what => out.push(what), setWindowOpenHandler() {}, isDestroyed: () => false, getURL: () => 'http://127.0.0.1:7771/?overlay=true' });
 class BrowserWindow extends EventEmitter {
   constructor() { super(); win = this; this.webContents = page; this.focused = true; }
-  setIgnoreMouseEvents() {} setMenu() {} loadURL() {} isFocused() { return this.focused; } blur() { out.push('blur'); this.focused = false; }
+  setIgnoreMouseEvents() {} setMenu() {} setContentProtection() {} loadURL() {} isFocused() { return this.focused; } blur() { out.push('blur'); this.focused = false; }
 }
 const screen = Object.assign(new EventEmitter(), { getPrimaryDisplay: () => ({ workArea: {}, scaleFactor: 1 }) });
-Object.assign(app, { whenReady: () => ({ then: fn => fn() }), quit: () => out.push('quit'), exit: () => out.push('exit') });
+class Tray extends EventEmitter { isDestroyed() { return false; } setContextMenu() {} setToolTip() {} }
+Object.assign(app, { whenReady: () => ({ then: fn => fn() }), setPath() {}, getPath: () => '', setName() {}, setAppUserModelId() {}, quit: () => out.push('quit'), exit: () => out.push('exit') });
 const permissions = {};
-const electron = { app, BrowserWindow, screen, shell: {}, ipcMain: Object.assign(ipc, { handle() {} }),
+const electron = { app, BrowserWindow, screen, shell: {}, Tray, Menu: { buildFromTemplate: rows => rows, setApplicationMenu() {} }, nativeImage: { createFromPath: () => ({}) }, nativeTheme: {}, powerMonitor: new EventEmitter(), ipcMain: Object.assign(ipc, { handle() {} }),
   session: { defaultSession: { setPermissionRequestHandler: fn => { permissions.ask = fn; }, setPermissionCheckHandler: fn => { permissions.check = fn; } } },
   globalShortcut: { register: k => out.push('takes ' + k), unregister: k => out.push('leaves ' + k) } };
 const load = Module._load;
@@ -2628,7 +2630,7 @@ def test_her_window(tmp_path):
 
 PAGE = r"""
 const out = [], parts = {};
-const part = id => parts[id] ||= { id, style: {}, value: '', children: [], classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, focus() {}, append() {}, appendChild() {} };
+const part = id => parts[id] ||= { id, style: {}, value: '', children: [], classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, focus() {}, append() {}, appendChild() {}, addEventListener() {} };
 global.document = { getElementById: part, createElement: () => part('new'), addEventListener() {}, body: part('body'), querySelectorAll: () => [] };
 global.window = { location: { search: '' }, addEventListener: (_n, fn) => fn() };
 global.setTimeout = () => 0;
@@ -2652,7 +2654,7 @@ def test_typed_words_are_sent_or_kept(tmp_path):
 
 def test_the_page_loads_one_version_of_every_file():
     import re
-    pages = [open(os.path.join(angel.WEB_DIR, f), encoding="utf-8").read() for f in ("index.html", "mate.js")]
+    pages = [open(os.path.join(angel.WEB_DIR, f), encoding="utf-8").read() for f in ("index.html", "app.js", "mate.js")]
     assert len(set(re.findall(r"\?v=(\d+)", " ".join(pages)))) == 1
 
 
@@ -3274,3 +3276,11 @@ def test_settings_are_checked_kept_and_told(engine, tmp_path, monkeypatch):
     settings.change(engine, "NO_SUCH_THING", "x")
     assert (tmp_path / ".env").read_text() == "CALL_ME=Sam Lee\n"
     assert any(r["name"] == "CALL_ME" and r["value"] == "Sam Lee" for r in settings.view(engine)["rows"])
+
+
+def test_a_missing_part_for_the_microphone_is_said(monkeypatch):
+    import ears
+    said = []
+    monkeypatch.setitem(sys.modules, "sounddevice", None)          # importing it fails, as on Linux without PortAudio
+    ears.Ears._listening(types.SimpleNamespace(trouble=said.append))
+    assert len(said) == 1 and "installer" in said[0]

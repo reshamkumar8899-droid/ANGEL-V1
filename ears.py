@@ -11,7 +11,9 @@ import difflib
 import os
 import queue
 import re
+import shutil
 import subprocess
+import sys
 import threading
 import time
 import unicodedata
@@ -19,6 +21,7 @@ import unicodedata
 import numpy as np
 
 import languages
+import settings
 
 RATE = 16000
 CHUNK = 512                 # 32 ms, the size Silero expects
@@ -94,23 +97,73 @@ _AT_HOME = {"PK": "ur hi", "IN": "hi", "BD": "bn", "NP": "ne hi", "LK": "si ta",
 _SOUTH_ASIA = {"hi", "ur", "bn", "ta", "te", "mr", "gu", "pa", "ml", "kn", "ne", "si", "sd"}     # easily mixed up with each other
 
 
-def home_languages() -> list:
-    """English, the languages of this country and the one Windows is set to."""
-    home = ["en"]
-    if os.name == "nt":
-        import ctypes
-        place, words = ctypes.create_unicode_buffer(16), ctypes.create_unicode_buffer(85)
-        try:
-            ctypes.windll.kernel32.GetUserDefaultGeoName(place, 16)
-            ctypes.windll.kernel32.GetUserDefaultLocaleName(words, 85)
-        except (AttributeError, OSError):
-            pass
-        home += _AT_HOME.get(place.value.upper(), "").split() + [w for w in [words.value.split("-")[0].lower()] if len(w) == 2]
-    else:
+def _computer() -> tuple:
+    """(country, language) this computer is set to"""
+    if os.name != "nt":
         import desk
-        country, tongue = desk.home()
-        home += _AT_HOME.get(country, "").split() + [w for w in [tongue] if len(w) == 2]
-    return list(dict.fromkeys(home))
+        return desk.home()
+    import ctypes
+    place, words = ctypes.create_unicode_buffer(16), ctypes.create_unicode_buffer(85)
+    try:
+        ctypes.windll.kernel32.GetUserDefaultGeoName(place, 16)
+        ctypes.windll.kernel32.GetUserDefaultLocaleName(words, 85)
+    except (AttributeError, OSError):
+        pass
+    return place.value.upper(), words.value.split("-")[0].lower()
+
+
+def system_language() -> str:
+    return _computer()[1]
+
+
+def home_languages() -> list:
+    """English, the languages of this country and the one the computer is set to."""
+    country, tongue = _computer()
+    return list(dict.fromkeys(["en", *_AT_HOME.get(country, "").split(), *([tongue] if len(tongue) == 2 else [])]))
+
+
+def _sources() -> list:
+    """[(its name for the sound server, its name for people)] on Linux. The bare devices there can't change the speed of the sound."""
+    if not sys.platform.startswith("linux") or not shutil.which("pactl"):
+        return []
+    try:
+        said = subprocess.run(["pactl", "list", "sources"], capture_output=True, text=True, timeout=4, env={**os.environ, "LC_ALL": "C.UTF-8"}).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    found = [(m[1], " ".join(m[2].split())) for m in re.finditer(r"^\s*Name: (.+)\n\s*Description: (.+)$", said, re.M)]
+    return [(name, title) for name, title in found if not name.endswith(".monitor")]
+
+
+def _inputs() -> list:
+    """[(number, name)] of the microphones. Windows lists each one several times; DirectSound knows their whole names and fits every one of them."""
+    try:
+        import sounddevice as sd
+        sources = _sources()
+        if sources:
+            return sources
+        systems, devices = sd.query_hostapis(), sd.query_devices()
+        direct = [i for i, h in enumerate(systems) if "DirectSound" in h["name"]]
+        usual = systems[direct[0]]["default_input_device"] if direct else -1        # its first one only stands for "the default"
+        found, seen = [], set()
+        for number, d in enumerate(devices):
+            name = " ".join(str(d["name"]).split())
+            if d["max_input_channels"] < 1 or direct and d["hostapi"] != direct[0] or number == usual or name in seen or _NO_MICROPHONE.search(name):
+                continue
+            seen.add(name)
+            found.append((number, name))
+        return found
+    except Exception as e:                  # no sound system at all
+        print(f"[Angel] Microphones: {type(e).__name__}")
+        return []
+
+
+# What the system calls "the default one" in many ways, loops back what is playing, or is only a way through
+_NO_MICROPHONE = re.compile(r"^(?:default|sysdefault|pulse|pipewire|jack|lavrate|samplerate|speexrate|speex|upmix|vdownmix|dmix|dsnoop|null|oss)(?::.*)?$|\bMonitor of\b|\.monitor$|\bStereo Mix\b", re.I)
+
+
+def microphones() -> list:
+    """The names of the microphones that are plugged in"""
+    return [name for _, name in _inputs()]
 
 
 class Voice:
@@ -182,8 +235,8 @@ class Writer:
     def __init__(self):
         self.home = home_languages()
         self.clear, self.score = True, 0.0  # was the last sentence easy to understand?
-        self.listen_in(os.getenv("SPEECH_LANGUAGE", "auto"))
-        wish, model = os.getenv("WHISPER_DEVICE", "auto"), os.getenv("WHISPER_MODEL")
+        self.listen_in(settings.value("SPEECH_LANGUAGE"))
+        wish, model = os.getenv("WHISPER_DEVICE", "auto"), settings.value("WHISPER_MODEL")
         self.lock = threading.Lock()
         tries = []
         if wish in ("auto", "cuda") and self._graphics_files():
@@ -192,11 +245,14 @@ class Writer:
             if not model:
                 tries.append(("small", "cuda", "int8_float16"))                 # 0.2 s
         tries.append((model or "base", "cpu", "int8"))                      # 0.8 s a sentence
+        if model and model != "base":
+            tries.append(("base", "cpu", "int8"))                           # the chosen one can't be had: better small ears than none
+        self.name = ""
         for name, device, kind in tries:
             try:
                 self.model = None           # give back the memory of the last try
                 self.model = self._listen_once(self._load(name, device, kind))
-                self.device = device
+                self.device, self.name = device, name
                 self(np.random.default_rng(0).normal(0, 0.01, RATE).astype(np.float32))     # the first run is slow
                 print(f"[Angel] Ears ready ({name}, {'graphics card' if device == 'cuda' else 'processor'}).")
                 return
@@ -349,6 +405,9 @@ class Ears:
         self.spoke = lambda: 0.0            # when she herself last stopped talking
         self.holding = False                # the talk key is down: take everything until it is released
         self.ready = threading.Event()
+        self.meter = None                   # meter(level): how loud it is right now, 0 to 1, about ten times a second
+        self.microphone = settings.value("MICROPHONE")
+        self._other = threading.Event()     # another microphone was chosen
         self._sound = queue.Queue(maxsize=400)
         self._jobs = queue.Queue()
 
@@ -356,6 +415,28 @@ class Ears:
         self.write = Writer()
         threading.Thread(target=self._writing, daemon=True).start()
         threading.Thread(target=self._listening, daemon=True).start()
+
+    def use(self, microphone: str):
+        """Listen with another microphone, "" for the one the system uses. Also finds what was plugged in just now."""
+        self.microphone = microphone
+        self._other.set()
+
+    def _open(self, sd, usual: bool):
+        """The microphone the user chose, or the usual one when it isn't there"""
+        found = next((number for number, name in _inputs() if name == self.microphone), None) if self.microphone and not usual else None
+        by_name = {"PULSE_SOURCE": found, "PIPEWIRE_NODE": found} if isinstance(found, str) else {}
+        os.environ.update(by_name)          # the sound server of Linux wants its name; only for this one stream
+        try:
+            return sd.InputStream(samplerate=RATE, channels=1, dtype="float32", blocksize=CHUNK, callback=self._callback, device=None if by_name else found)
+        finally:
+            for name in by_name:
+                os.environ.pop(name, None)
+
+    def another_writer(self):
+        """The user chose bigger or smaller ears: get them, and go on with the old ones until they are here."""
+        new = Writer()
+        self.write = new
+        return new.name
 
     def sign(self, on: bool):
         self.hearing = on
@@ -369,16 +450,28 @@ class Ears:
             pass
 
     def _listening(self):
-        import sounddevice as sd
-        told, failed = False, 0
+        try:
+            import sounddevice as sd
+        except (ImportError, OSError) as e:         # Linux without PortAudio: she can still talk, and read what is typed
+            print(f"[Angel] Microphone: {str(e)[:120]}")
+            self.trouble("I can't hear you yet, Daddy: a small part for the microphone is missing. Run my installer once more, or just type to me.")
+            return
+        told, failed, usual, last = False, 0, False, ""
         while True:
             try:
-                with sd.InputStream(samplerate=RATE, channels=1, dtype="float32", blocksize=CHUNK, callback=self._callback):
+                self._other.clear()
+                with self._open(sd, usual):
                     self._follow(Sentences())
-            except Exception as e:
-                print(f"[Angel] Microphone: {str(e)[:120]}")
                 if self.hearing:
                     self.sign(False)
+                usual = False
+            except Exception as e:
+                if str(e) != last:              # once, not every two seconds
+                    last = str(e)
+                    print(f"[Angel] Microphone: {last[:120]}")
+                if self.hearing:
+                    self.sign(False)
+                usual = bool(self.microphone) and not usual and not self.ready.is_set()     # the chosen one can't be opened
                 failed = 1 if self.ready.is_set() else failed + 1       # it worked until now
                 if self.ready.is_set():
                     told = False
@@ -386,7 +479,7 @@ class Ears:
                 if failed >= 3 and not told:                            # a short sleep or a new headset is no problem
                     told = True
                     self.trouble(f"I can't find a microphone, Daddy. Is one plugged in and allowed in {'Windows' if os.name == 'nt' else 'your'} settings?")
-            time.sleep(2)
+            self._other.wait(2)
             try:                            # notice a headset that was plugged in or out
                 sd._terminate()
                 sd._initialize()
@@ -395,12 +488,18 @@ class Ears:
 
     def _follow(self, sentences):
         held, silent, early, began = None, 0, None, 0.0
-        while True:
+        loud, pieces = 0.0, 0
+        while not self._other.is_set():
             try:
                 chunk = self._sound.get(timeout=3)
             except queue.Empty:
                 raise RuntimeError("no sound is arriving")
             self.ready.set()                            # sound really arrives
+            if self.meter:
+                loud, pieces = max(loud, float(np.abs(chunk).max())), pieces + 1
+                if pieces >= 3:
+                    self.meter(loud)
+                    loud, pieces = 0.0, 0
             silent = silent + 1 if not chunk.any() else 0
             if silent == int(20 * RATE / CHUNK):
                 print("[Angel] The microphone sends only silence. Is it muted?")
