@@ -2,7 +2,7 @@
    mouse, and flies to buttons to press them with her own hand.
    Everything here is in screen (CSS) pixels; moves.js has the poses, avatar.js turns them into bones. */
 import { doing, drive, look, rest, wake, wear } from './avatar.js?v=27';
-import { DANCES, GESTURES, between, clamp, drift, hill, kneeling, leg, pose, sitting, smooth, typing } from './moves.js?v=27';
+import { DANCES, GESTURES, HIP, between, clamp, drift, hill, kneeling, leg, pose, sitting, smooth, typing } from './moves.js?v=27';
 import { board, boardClose, boardList, boardEvent, boardFrame, boardSide } from './board.js?v=27';
 import { give, isAvatar } from './give.js?v=27';
 import { hideMenu, showMenu } from './menu.js?v=27';
@@ -343,9 +343,7 @@ function update(dt) {
     wantRoll = roll = clamp(swing, -0.7, 0.7);
     const shock = hill(since, -0.05, 0.05, 0.35, 0.6), cross = 1 - smooth((since - crossFor) / 0.9), fun = 1 - cross;      // startled, then cross, then she likes it
     const beat = 7 + cross * 5, kick = sin(clock * beat) * (0.08 + cross * 0.1);
-    out.arms.left = out.arms.right = shock > 0.5 ? pose([0.6, 0.3, 0.25], [1, -0.6, 0], [0, 0, 1], [0.3, 1, 0], 0.05) : cross > 0.5
-      ? pose([0.42, -0.36 + sin(clock * beat) * 0.08, 0.36], [1, -0.4, -0.4], [-0.5, -0.8, 0.2], [0, 0.4, 1], 1.35)
-      : pose([0.72, 0.4 + sin(clock * 4) * 0.05, 0.14], [0.6, -1, -0.2], [0, 0, 1], [0.5, 1, 0], 0.15);
+    out.arms.left = out.arms.right = shock > 0.5 ? pose([0.6, 0.3, 0.25], [1, -0.6, 0], [0, 0, 1], [0.3, 1, 0], 0.05) : cross > 0.5 ? HIP : pose([0.72, 0.4 + sin(clock * 4) * 0.05, 0.14], [0.6, -1, -0.2], [0, 0, 1], [0.5, 1, 0], 0.15);
     out.legs = { left: leg(0.2 + kick, 0.02, 0.6 - kick * 1.6), right: leg(0.16 - kick, 0.02, 0.55 + kick * 1.6) };
     out.head = [0.05 * cross, sin(clock * 8) * 0.09 * cross * (1 - shock), 0];
     out.face = { surprised: 0.8 * shock, angry: 0.65 * cross * (1 - shock), ou: 0.3 * cross * (1 - shock), happy: 0.7 * fun };
@@ -391,6 +389,7 @@ function update(dt) {
   airX += (clamp(-vX * wind, -1, 1) - airX) * (1 - exp(-dt * 7)); airY += (clamp(vY * wind, -0.7, 1) - airY) * (1 - exp(-dt * 7));
   out.wind = [airX, airY];
   moving = hypot(vX, vY);
+  out.mode = [mode, dance, mode === 'sit' && sits.hands + sits.cross, !!asleep, hearing, patted > 0, board.writing].join();
   return out;
 }
 let airX = 0, airY = 0, moving = 0, nearAt = 0;
@@ -996,11 +995,11 @@ const driver = {
   gap() {
     if (locked && !job) return 0;
     if (!rig || job || grab) return 16;
-    const fast = max(moving, rig.body.moving * P), least = rig.weak ? 33 : battery ? 25 : 16;
+    const fast = max(moving, rig.body.moving * P), weak = rig.weak ? 2 : 1, least = weak > 1 ? 33 : battery ? 25 : 16;
     if (gaming && !speaking && !hearing && quiet.includes(mode) && mode !== 'walk' && wordsAt >= words.length) return performance.now() - nearAt > 4000 ? 0 : 125;       // a game or a film has the whole screen: she holds still until somebody needs her
     if (!quiet.includes(mode) || mode === 'walk') return least;
-    if (speaking || patted > 0 || board.writing || wordsAt < words.length) return clamp(1100 / fast, least, 33);
-    return clamp(1100 / fast, least, asleep > 12 ? 100 : battery ? 80 : 50);
+    if (speaking || patted > 0 || board.writing || wordsAt < words.length) return clamp(weak * 1100 / fast, least, weak > 1 ? 45 : 33);
+    return clamp(weak * 1100 / fast, least, (asleep > 12 ? 100 : battery ? 80 : 50) * weak);
   },
   start(r) {
     const first = !rig;

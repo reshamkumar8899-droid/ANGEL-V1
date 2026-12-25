@@ -139,27 +139,39 @@ function clothes(y) {
 function keepOut(p, limb) {
   const [wide, front, back] = clothes(p.y), air = limb.reach * 0.055, x = p.dot(LEFT), z = p.dot(FWD) - body.middle;
   if (!wide) return;
-  const rx = wide + air, rz = (z > 0 ? front : back) + air, k = hypot(x / rx, z / rz);
-  if (k >= 1 || k < 1e-3) return;
-  p.addScaledVector(LEFT, x / k - x).addScaledVector(FWD, z / k - z);
+  const rx = wide + air, rz = (z > 0 ? front : back) + air, u = x / rx, v = z / rz;
+  if (hypot(u, v) >= 1) return;
+  // Away from her back, not from her middle: a hand that crosses goes round the front and never jumps from side to side. Hands behind her: the other way round
+  const push = far => {
+    const w = v + far, a = max(1e-6, u * u + w * w), k = (far * w + Math.sqrt((far * w) ** 2 + a * (1 - far * far))) / a, out = w * k - far;
+    return [u * k * rx, out * ((out > 0 ? front : back) + air)];
+  };
+  const [ax, az] = push(0.85), [bx, bz] = push(-0.85), behind = smooth((0.7 - v) / 1.5);
+  p.addScaledVector(LEFT, ax + (bx - ax) * behind - x).addScaledVector(FWD, az + (bz - az) * behind - z);
 }
 
-function solveArm(arm, now, pose) {
-  const inBody = pose.space === 'body', shoulder = pose.shoulder || 0;
+function solveArm(arm, now, pose, dt) {
+  // A hand goes over from following her chest to following her hips, and from staying outside to touching, little by little
+  const ease = (was, is) => was === undefined ? is : was + (is - was) * (1 - exp(-dt * 9)), shoulder = pose.shoulder || 0;
+  const inBody = arm.inBody = ease(arm.inBody, +(pose.space === 'body')), free = arm.free = ease(arm.free, +!!pose.touch);
   // The shoulder helps when the hand goes up
   const raise = (0.3 * smooth((now[1] + 0.25) / 1.2) + shoulder) * (arm.side === 'left' ? 1 : -1);
   turnBone(arm.shoulder, 0, 0, raise);
   const parent = arm.upper.parent, pAt = V(), pTurn = Q();
   (arm.shoulder || parent).updateWorldMatrix(false, true);
   place(parent, pAt, pTurn);
-  const base = inBody ? hipsTurn : chestTurn, baseAt = inBody ? hipsAt : chestAt, baseRest = inBody ? body.hipsRest : chestRest;
+  const base = chestTurn.clone().slerp(hipsTurn, inBody);
   const want = toBody(arm, [now[0], now[1], now[2]]).multiplyScalar(arm.reach);
   want.y += arm.joint.y; want.addScaledVector(FWD, arm.joint.dot(FWD));
-  if (!pose.touch) {                       // the palm and the wrist both stay outside
-    const palm = want.clone().addScaledVector(toBody(arm, [now[9], now[10], now[11]]).normalize(), arm.reach * 0.12), was = palm.clone();
-    keepOut(palm, arm); want.add(palm).sub(was); keepOut(want, arm);
+  // Long arms bend more: in front of her or behind her the fingers never hang lower than her hips
+  const tip = want.y + min(0, now[10]) * arm.reach * 0.25, low = body.hipsRest.y - body.height * 0.02;
+  want.y += max(0, low - tip) * smooth((0.36 - abs(now[0])) / 0.16) * (1 - free);
+  if (free < 0.99) {                       // the palm and the wrist both stay outside
+    const inside = want.clone(), palm = want.clone().addScaledVector(toBody(arm, [now[9], now[10], now[11]]).normalize(), arm.reach * 0.12), was = palm.clone();
+    keepOut(palm, arm); want.add(palm).sub(was); keepOut(want, arm); want.lerp(inside, free);
   }
-  want.sub(baseRest).applyQuaternion(base).add(baseAt);
+  const hips = want.clone().sub(body.hipsRest).applyQuaternion(hipsTurn).add(hipsAt);
+  want.sub(chestRest).applyQuaternion(chestTurn).add(chestAt).lerp(hips, inBody);
   const back = pTurn.clone().invert(), joint = arm.upper.position.clone().applyQuaternion(pTurn).add(pAt);
   const pole = toBody(arm, [now[3], now[4], now[5]]).applyQuaternion(base).applyQuaternion(back);
   const [qU, qF] = bend(arm, want.sub(joint).applyQuaternion(back), pole);
@@ -195,7 +207,7 @@ function solveLeg(leg, now) {
 }
 
 // ── Gestures and hands ────────────────────────────────────
-let gesture = null, gestureT = 0, gestureName = '';
+let gesture = null, gestureT = 0, gestureName = '', lastKey = '';
 const queue = [];
 const armNumbers = p => [...p.at, ...p.elbow, ...p.palm, ...p.fingers, p.curl];
 const add = (a, b, k = 1) => a.map((v, i) => v + (b?.[i] || 0) * k);
@@ -206,7 +218,7 @@ export function rest(dt) {
   if ((sideFor -= dt) < 0) { side = side > 0 ? -0.45 - Math.random() * 0.55 : 0.45 + Math.random() * 0.55; if (Math.random() < 0.25) side = 0; sideFor = 4 + Math.random() * 7; }
   if ((holdFor -= dt) < 0) { const all = Object.keys(HOLDS); hold = Math.random() < 0.4 ? 'sides' : all[Math.floor(Math.random() * all.length)]; holdFor = 9 + Math.random() * 16; }
   const s = standing(time, side), h = HOLDS[hold](time);
-  return { ...s, rest: { left: h.left || h, right: h.right || h }, stands: true };
+  return { ...s, rest: { left: h.left || h, right: h.right || h }, stands: true, key: hold + side };
 }
 
 // ── Face ──────────────────────────────────────────────────
@@ -273,7 +285,8 @@ function step(dt) {
   const breath = sin(time * (m.breath || 1.5));
 
   // Root, hips and back
-  const L = limbs.leftLeg?.reach || body.hips, speed = m.speed || 8, cut = !!m.cut;
+  const L = limbs.leftLeg?.reach || body.hips, speed = m.speed || 8, key = [m.mode, m.key, g && gestureName, g ? '' : talking() && speakTime > 0.25 && talk].join(), cut = !!m.cut || key !== lastKey;      // another movement begins: glide
+  lastKey = key;
   const yaw = ((soft.yaw ||= new Soft(9)).step([facingTo += Math.atan2(sin((m.yaw || 0) - facingTo), cos((m.yaw || 0) - facingTo))], dt, m.turns || 6))[0];        // never back through a whole turn
   if (!dragging) turn *= exp(-dt * 1.8);
   vrm.scene.rotation.y = (flip < 0 ? PI : 0) + turn + yaw;
@@ -310,7 +323,7 @@ function step(dt) {
     const arm = limbs[s + 'Arm'];
     if (arm) {
       const p = m.arms?.[s] || (g && (g[s] || g.both)?.(t)) || chat[s] || m.rest?.[s] || REST(time);
-      solveArm(arm, (soft[s + 'Arm'] ||= new Soft(5.5)).step(armNumbers(p), dt, p.fast || speed, cut || arm.space !== p.space), { ...p, shoulder: shrug });
+      solveArm(arm, (soft[s + 'Arm'] ||= new Soft(5.5)).step(armNumbers(p), dt, p.fast || speed, cut || arm.space !== p.space), { ...p, shoulder: shrug }, dt);
       arm.space = p.space;
     }
     const leg = limbs[s + 'Leg'];

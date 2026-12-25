@@ -329,3 +329,52 @@ def test_high_up_she_only_sits():
     share = float(re.search(r"const tight = \(\) => .*? H \* ([\d.]+);", code).group(1))
     lowest = float(re.search(r"if \(w\.y < H \* ([\d.]+)", code).group(1))
     assert share >= 1.03 and 0.6 < lowest < share and code.count("tight()") >= 3
+
+
+def test_a_website_cannot_send_an_avatar(her, monkeypatch):
+    """Only her own page may talk to her: a page from the internet, or a program without a page, is turned away before its message is read."""
+    import asyncio
+    import socket
+    import angel
+    import websockets
+    from websockets.asyncio.client import connect
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    heard = []
+
+    async def handler(ws):
+        async for message in ws:
+            heard.append(message)
+            await ws.send("ok")
+
+    async def go():
+        server, results = asyncio.create_task(angel.run_ws()), []
+        for origin in ("https://example.com", None, "null", f"http://127.0.0.1:{angel.HTTP_PORT}.example.com", angel.ALLOWED_ORIGINS[0]):
+            for _ in range(50):
+                try:
+                    async with connect(f"ws://127.0.0.1:{port}", origin=origin) as ws:
+                        await ws.send(json.dumps({"type": "avatar_piece"}))
+                        results.append(await ws.recv())
+                    break
+                except websockets.exceptions.InvalidStatus as e:
+                    results.append(e.response.status_code)
+                    break
+                except OSError:                     # the server is still opening
+                    await asyncio.sleep(0.05)
+        server.cancel()
+        return results
+    monkeypatch.setattr(angel, "WS_PORT", port)
+    monkeypatch.setattr(angel, "ws_handler", handler)
+    assert asyncio.run(go()) == [403, 403, 403, 403, "ok"] and len(heard) == 1
+
+
+@pytest.mark.skipif(not NODE, reason="node is needed")
+def test_another_movement_begins_softly(tmp_path):
+    """A small jump of the pose is made round: the speed never changes at once, and she still arrives."""
+    speed, end = node(tmp_path, """
+      import { Soft } from './moves.mjs';
+      const s = new Soft(5.5), dt = 1 / 60; let last = 0, v = 0, most = 0;
+      for (let i = 0; i < 90; i++) { const now = s.step([i < 5 ? 0 : 0.09], dt, 8)[0], speed = now - last; if (i) most = Math.max(most, Math.abs(speed - v)); v = speed; last = now; }
+      console.log(JSON.stringify([most, last]));""")
+    assert speed < 0.003 and abs(end - 0.09) < 0.001

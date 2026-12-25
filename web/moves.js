@@ -14,12 +14,12 @@ export const pose = (at, elbow, palm, fingers, curl = 0.2, more) => ({ at, elbow
 
 /** Follows the numbers it is given. When they jump, because another movement begins, she glides there: from the speed she has, without a jerk. */
 export class Soft {
-  constructor(top) { this.top = top; this.now = null; }          // top: what changes faster than this in a second is a jump
+  constructor(top) { this.top = top; this.now = null; }          // top: what changes faster than this in a second is a jump, and so is what gets fast at once
   step(want, dt, speed = 9, cut = false) {
     const n = want.length;
     if (!this.now) Object.assign(this, { now: [...want], last: [...want], rate: Array(n).fill(0), off: Array(n).fill(0), vel: Array(n).fill(0), fresh: false });
     const e = exp(-speed * dt);
-    for (let i = 0; !cut && i < n; i++) cut = abs(want[i] - this.last[i] - this.rate[i] * dt) > this.top * dt + 0.01;
+    for (let i = 0; !cut && i < n; i++) cut = abs(want[i] - this.last[i] - this.rate[i] * dt) > min(this.top * dt + 0.01, 60 * dt * dt + 0.012);
     for (let i = 0; i < n; i++) {
       const moved = want[i] - this.last[i];
       if (cut) { this.off[i] -= moved - this.rate[i] * dt; this.vel[i] += this.rate[i]; this.rate[i] = 0; }
@@ -62,10 +62,10 @@ export const REST = t => {
 /** What her hands do while she stands and nobody needs them */
 export const HOLDS = {
   sides: REST,
-  front: t => ({ left: pose([0.02, -0.7 + sin(t * 1.2) * 0.004, 0.3], [1, -0.1, -0.5], [-0.35, -0.1, -1], [-0.6, -0.8, 0.12], 0.25),
-    right: pose([0.05, -0.68 + sin(t * 1.2) * 0.004, 0.33], [1, -0.1, -0.5], [-0.35, -0.1, -1], [-0.6, -0.8, 0.12], 0.25) }),
-  back: () => ({ left: pose([0.05, -0.66, -0.3], [1, 0.1, -0.5], [-0.2, 0, 1], [-0.7, -0.7, 0], 0.3), right: pose([0.09, -0.68, -0.27], [1, 0.1, -0.5], [-0.2, 0, 1], [-0.7, -0.7, 0], 0.3) }),
-  arm: t => ({ left: REST(t), right: pose([-0.3, -0.62, 0.22], [0.8, -0.6, -0.2], [-0.4, 0.1, -1], [-1, 0.05, 0.25], 0.45) }),
+  front: t => ({ left: pose([0.14, -0.64 + sin(t * 1.2) * 0.004, 0.34], [1, -0.1, -0.5], [-0.35, -0.1, -1], [-0.72, -0.68, 0.12], 0.3),
+    right: pose([0.16, -0.62 + sin(t * 1.2) * 0.004, 0.4], [1, -0.1, -0.5], [-0.35, -0.1, -1], [-0.72, -0.68, 0.12], 0.3) }),
+  back: () => ({ left: pose([0.05, -0.66, -0.3], [1, -0.1, -1], [-0.2, 0, 1], [-0.7, -0.7, 0], 0.3), right: pose([0.09, -0.68, -0.27], [1, -0.1, -1], [-0.2, 0, 1], [-0.7, -0.7, 0], 0.3) }),
+  arm: t => ({ left: pose([0.2, -0.84 + sin(t * 1.2) * 0.004, 0.36], [0.6, -0.3, -1], [-0.8, 0, -0.5], [-0.35, -1, 0.15], 0.3), right: pose([-0.02, -0.6 + sin(t * 1.2) * 0.004, 0.46], [1, -0.6, -0.3], [-0.2, -0.2, -1], [-1, -0.12, 0.05], 0.5) }),
 };
 /** Weight on one leg (-1 right, 1 left), breathing, small sways */
 export function standing(t, side) {
@@ -106,7 +106,7 @@ export const GESTURES = {
   clap: { time: 2.4, face: { happy: 0.65 }, sits: true,
     both: t => pose([0.05 + abs(sin(t * 9)) * 0.12, -0.2, 0.44], [1, -1, -0.1], [-1, 0, 0], [0, 0.75, 0.7], 0.05) },
   sad: { time: 3, face: { sad: 0.6 }, sits: true,
-    both: () => pose([0.05, -0.58, 0.36], [1, -0.2, -0.4], [-0.2, -0.2, -1], [-0.7, -0.8, 0.1], 0.3),
+    left: t => HOLDS.front(t).left, right: t => HOLDS.front(t).right,
     head: () => [0.26, 0, 0.05], spine: () => [0.08, 0, 0] },
   // The next ones are her own ideas, the AI doesn't know them
   smile: { time: 3.2, face: { happy: 0.7 }, sits: true, head: () => [-0.02, 0, 0.11] },
@@ -116,7 +116,7 @@ export const GESTURES = {
   peace: { time: 2.4, face: { happy: 0.7 }, sits: true,
     right: () => pose([0.34, 0.16, 0.34], [0.7, -1, 0], [-0.1, 0, 1], [0.12, 1, 0], 0.1, { shape: 'peace' }),
     head: () => [0, 0, 0.12], hips: () => [0.03, 0, 0, 0, 0, 0.05] },
-  bow: { time: 2.4, face: { relaxed: 0.4 }, both: () => HOLDS.front(0).left, spine: t => [0.42 * hill(t, 0.1, 0.8, 1.4, 2.2), 0, 0], head: t => [0.2 * hill(t, 0.1, 0.8, 1.4, 2.2), 0, 0] },
+  bow: { time: 2.4, face: { relaxed: 0.4 }, left: t => HOLDS.front(t).left, right: t => HOLDS.front(t).right, spine: t => [0.42 * hill(t, 0.1, 0.8, 1.4, 2.2), 0, 0], head: t => [0.2 * hill(t, 0.1, 0.8, 1.4, 2.2), 0, 0] },
   shrug: { time: 1.8, face: { sad: 0.12 }, sits: true, shoulders: t => 0.2 * hill(t, 0, 0.35, 1.1, 1.7),
     both: () => pose([0.55, -0.42, 0.34], [0.3, -1, -0.3], [0.1, 1, 0.2], [0.9, 0.15, 0.5], 0.12), head: () => [0, 0, 0.13] },
   yawn: { time: 3.4, sits: true, face: t => ({ blink: hill(t, 0.3, 0.9, 2.3, 2.9), aa: 0.8 * hill(t, 0.3, 1, 1.9, 2.5), sad: 0.2 * hill(t, 0.3, 1, 1.9, 2.5) }),
@@ -156,7 +156,7 @@ export const TALK = [
 ];
 
 // ── Dances ────────────────────────────────────────────────
-const HIP = pose([0.35, -0.6, 0.08], [1, 0, -0.35], [-0.9, -0.3, 0.1], [-0.35, -0.4, 0.85], 0.3);
+export const HIP = pose([0.35, -0.6, 0.08], [1, 0, -0.35], [-0.9, -0.3, 0.1], [-0.35, -0.4, 0.85], 0.3);
 const beat = 2;                                          // beats in a second
 const nods = b => [0.03 + cos(b * 2 * PI) * 0.045, 0, 0];
 /** Side to side; the leg without weight taps the floor */
