@@ -290,3 +290,10 @@ def test_words_can_be_read_in_both_themes():
         for name in ("ink", "soft", "c-busy", "c-good", "c-bad", "c-word", "c-number"):
             assert _contrast(t[name], t["card"]) >= 4.5 and _contrast(t[name], t["raised"]) >= 4.5, (name, t[name])
         assert _contrast(t["heard"], t["on-heard"]) >= 4.5
+
+
+def test_no_colour_is_overwritten():
+    """Two variables with one name once turned the chat history black."""
+    css = open(os.path.join(ROOT, "web", "style.css"), encoding="utf-8").read()
+    first, *more = [set(re.findall(r"--([\w-]+):", block)) for block in re.findall(r"^:root\s*\{(.*?)\}", css, re.M | re.S)]
+    assert more and not any(first & names for names in more) and "'--big'" in open(os.path.join(ROOT, "web", "mate.js"), encoding="utf-8").read()

@@ -109,7 +109,7 @@ function moveFeet(dx) { if (foot && dx) for (const f of Object.values(foot)) { f
 /** One moment of walking. Returns the pose, or null when she has arrived and stands. */
 function walking(dt, attention) {
   const L = rig.leg * P, full = H * 0.44, dir = sign(walkTo - x) || 1, left = abs(walkTo - x), arrived = left < 1.5;
-  if (attention && left > pace * 0.5) walkTo = x + dir * pace * 0.5;
+  if (attention && !posing.wait && left > pace * 0.5) walkTo = x + dir * pace * 0.5;
   pace += (min(full, left * 2.6 + (arrived ? 0 : 10)) - pace) * (1 - exp(-dt * (arrived ? 14 : 4.5)));
   if (abs(yaw - dir * 1.3) < 0.75 || pace > full * 0.2) x += dir * min(left, pace * dt);      // she turns first
   const wantYaw = arrived ? 0 : dir * 1.3, long = 0.44, f = foot[stepping];
@@ -828,7 +828,7 @@ function useSetting(name, value) {
   if (name === 'SIZE' && value in SIZES && value !== size) setSize(value);
   if (name === 'AVATAR') wear(value);
   if (name === 'THEME') { theme = value; paintTheme(); }
-  if (name === 'TEXT_SIZE') { document.documentElement.style.setProperty('--text', { large: 1.2, larger: 1.45 }[value] || 1); showWords(0); }
+  if (name === 'TEXT_SIZE') { document.documentElement.style.setProperty('--big', { large: 1.2, larger: 1.45 }[value] || 1); showWords(0); }
   if (name === 'SPEAK') aloud = value === 'on';
   if (name === 'TALK_KEY') { talkKey = value === 'on'; api.setGame(gaming || !talkKey); }
 }

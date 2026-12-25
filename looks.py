@@ -347,7 +347,7 @@ def piece(engine, msg: dict, tell):
             if not str(msg.get("name", "")).lower().endswith(".vrm"):
                 raise ValueError("That isn't a .vrm file. Avatars for me end in .vrm.")
             if not 1000 < size <= LARGEST:
-                raise ValueError("That avatar is bigger than 80 MB. Look for a lighter one." if size > LARGEST else "That file is empty.")
+                raise ValueError("That avatar is bigger than 80 MB. Look for a lighter one." if size > LARGEST else "That isn't a .vrm avatar.")
             try:
                 os.makedirs(FOLDER, exist_ok=True)
                 for old in os.listdir(FOLDER):      # left behind when she was closed in the middle
