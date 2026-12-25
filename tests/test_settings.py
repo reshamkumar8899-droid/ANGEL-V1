@@ -503,3 +503,13 @@ def test_the_test_button_says_what_is_wrong(her, service):
     service.shutdown()
     service.server_close()
     assert "Nobody answers" in ask(her, type="try_service")["text"]
+
+
+def test_the_page_in_a_browser():
+    """Among others: rows that depend on another setting come and go. Set BROWSER_CHANNEL=chrome when Playwright has no browser of its own."""
+    import subprocess
+    env = {k: v for k, v in os.environ.items() if k not in NAMES}
+    r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "see_settings.py"), "check"], capture_output=True, text=True, encoding="utf-8", errors="replace", env={**env, "PYTHONIOENCODING": "utf-8"}, timeout=90)
+    if r.returncode == 77:
+        pytest.skip("no browser for Playwright here")
+    assert r.returncode == 0, r.stderr[-1500:]

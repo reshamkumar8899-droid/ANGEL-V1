@@ -1,6 +1,7 @@
 """Look at the settings window without starting Angel: the real page and the real settings.py and panel.py, with an engine that has no voice, no microphone and no hands,
 a .env and a memory of its own. Pictures go to the folder you name.
   python tests/see_settings.py pictures            all pages, light and dark, wide and narrow
+  python tests/see_settings.py check               uses the page like a user would and says what is wrong
   python tests/see_settings.py serve 8123          only the page, to look at it yourself: http://127.0.0.1:8123/settings.html"""
 import asyncio
 import http.server
@@ -161,7 +162,64 @@ def pictures(folder):
     print(json.dumps(wrong[:20], indent=1) if wrong else "No mistakes")
 
 
+def check():
+    """Exit code 0: all good, 1: something is wrong, 77: there is no browser here."""
+    try:
+        from playwright.sync_api import Error, expect, sync_playwright
+    except ImportError:
+        sys.exit(77)
+    expect.set_options(timeout=4000)
+    her = Pretend()
+    her.fill()
+    with sync_playwright() as p:
+        try:
+            b = browser(p)
+        except Error:
+            sys.exit(77)
+        g, wrong = b.new_page(), []
+        g.on("pageerror", lambda e: wrong.append(str(e)))
+        row = lambda name: g.locator(f"[data-row={name}]")  # noqa: E731
+        # A choice brings the rows that belong to it, and takes them away again
+        g.goto(f"{her.url}?page=brain")
+        expect(row("LOCAL_MODEL")).to_be_visible()
+        expect(row("OPENAI_BASE_URL")).to_have_count(0)
+        g.locator("#set-LLM_BACKEND").select_option("openai")
+        expect(row("OPENAI_BASE_URL")).to_be_visible()
+        expect(row("LOCAL_MODEL")).to_have_count(0)
+        expect(row("LLM_BACKEND").locator(".saved")).to_have_text("Saved")
+        g.locator("#set-OPENAI_BASE_URL").fill("localhost:1")
+        g.keyboard.press("Tab")
+        expect(row("OPENAI_BASE_URL")).to_contain_text("Start with http")
+        expect(g.locator("#set-OPENAI_BASE_URL")).to_have_value("localhost:1")          # stays there to be corrected
+        g.locator("#set-LLM_BACKEND").select_option("local")
+        expect(row("LOCAL_MODEL")).to_be_visible()
+        # Changed by voice while the page is open
+        expect(row("LUNA_EYES")).to_have_count(0)
+        her.settings.change(her.engine, "LUNA", "on")
+        expect(row("LUNA_EYES")).to_be_visible()
+        # What the user wrote is only text, and comes at once when she learns it
+        g.goto(f"{her.url}?page=memory")
+        expect(g.locator("#panel")).to_contain_text("<img src=x onerror=alert(1)>")
+        expect(g.locator("#panel img")).to_have_count(0)
+        her.engine._memory.keep("fact", "Likes tea")
+        expect(g.locator("#panel")).to_contain_text("Likes tea")
+        # The welcome is remembered
+        os.environ["WELCOMED"] = ""
+        g.goto(f"{her.url}?page=welcome")
+        g.locator("#welcome-name").fill("Sara")
+        g.keyboard.press("Enter")
+        expect(g.locator(".step h1")).to_have_text("Can you hear me?")
+        g.get_by_role("button", name="Skip the tour").click()
+        expect(g.locator("#title")).to_have_text("What can I say?")
+        b.close()
+    her.close()
+    if wrong or (os.environ["CALL_ME"], os.environ["WELCOMED"]) != ("Sara", "on"):
+        sys.exit(f"WRONG {wrong} {os.environ['CALL_ME']!r} {os.environ['WELCOMED']!r}")
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["check"]:
+        sys.exit(check())
     if sys.argv[1:2] == ["serve"]:
         her = Pretend(int(sys.argv[2]))
         her.fill()

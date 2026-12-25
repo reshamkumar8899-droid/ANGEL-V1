@@ -153,7 +153,7 @@ ROWS = [
     Row("OPENAI_BASE_URL", "brain", "text", "Address", "Of any service that speaks the language of OpenAI, such as LM Studio on this computer. Your questions go to this address.", "", ("http://127.0.0.1:1234/v1",),
         clean=_address, apply=lambda engine, value: engine.use_backend(), group="Backup brain", when=("LLM_BACKEND", "openai")),
     Row("OPENAI_API_KEY", "brain", "secret", "Key", "Leave it empty for a service on your own computer.", clean=_key, apply=lambda engine, value: engine.use_backend(), group="Backup brain", when=("LLM_BACKEND", "openai")),
-    Row("OPENAI_MODEL", "brain", "text", "Model", "The name of the model, as the service writes it.", "gpt-4o-mini", clean=lambda value: _name(value * (len(value) <= 30)) or value.strip()[:120], apply=lambda engine, value: engine.use_backend(),
+    Row("OPENAI_MODEL", "brain", "text", "Model", "The name of the model, as the service writes it.", "gpt-4o-mini", clean=lambda value: value.strip()[:120], apply=lambda engine, value: engine.use_backend(),
         group="Backup brain", when=("LLM_BACKEND", "openai")),
 
     Row("SIZE", "looks", "choice", "Her size", "", "Medium", (("Small", "Small"), ("Medium", "Medium"), ("Large", "Large")), apply=_no_apply),
