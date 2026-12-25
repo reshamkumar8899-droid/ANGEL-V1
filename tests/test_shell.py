@@ -380,6 +380,10 @@ def test_her_settings_window(program):
     assert program["secret"] == [True, True]
 
 
+def test_the_end_of_an_update_does_not_look_busy():
+    assert "state(m.busy ? 'busy' : '', m.state)" in read("web", "settings.js")         # "You have the newest version." stood there with a turning wheel
+
+
 # ── Her menu ──────────────────────────────────────────────
 def test_her_menu_only_shows_text_as_text():
     menu = read("web", "menu.js")

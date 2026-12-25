@@ -137,6 +137,12 @@ def test_what_is_in_a_window(monkeypatch):
     assert h.quiet_way(5, h.things(5)[1]) == ("", None)                                  # there is text in it: a click decides where the typing goes
 
 
+def test_a_switch_says_whether_it_is_on(monkeypatch):
+    Tree(monkeypatch, {"/w": (23, "Settings", (100, 100, 400, 300), 2, ["/a", "/b", "/ok"], {}, "top"), "/a": (62, "Dark mode", (120, 120, 60, 20), 1 << 20, []),
+                       "/b": (62, "Wi-Fi", (120, 160, 60, 20), 0, []), "/ok": (43, "OK", (120, 200, 60, 20), 0, [])}, window())
+    assert [(e.name, e.role, e.state) for e in h.things(5)] == [("Dark mode", "button", "on"), ("Wi-Fi", "button", "off"), ("OK", "button", "")]
+
+
 def test_gtk4_counts_from_the_window(monkeypatch):
     Tree(monkeypatch, {
         "/w": (23, "Letter", (0, 0, 400, 300), 2, ["/b"], {}, "top"), "/b": (43, "Main menu", (300, 5, 30, 30), 0, ["/in", "/menu"]),
