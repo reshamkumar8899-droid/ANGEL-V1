@@ -52,6 +52,14 @@ def no_game_in_front(monkeypatch):
         monkeypatch.setattr(sys.modules["angel"].AngelEngine, "_in_game", lambda self: False)
 
 
+@pytest.fixture(autouse=True)
+def nobody_presses_escape(monkeypatch):
+    """Somebody uses the computer while the tests run, and Esc stops her hands."""
+    here = sys.modules.get("hands")
+    if here and hasattr(here, "__file__"):
+        monkeypatch.setattr(here, "escape_pressed", lambda: False)
+
+
 try:
     import hands  # noqa: F401
 except ImportError:
