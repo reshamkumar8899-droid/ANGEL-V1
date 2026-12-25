@@ -68,7 +68,7 @@ function handleEvent(msg) {
       resetMic();
       addMessage('user', formatText(msg.text));
       setTranscript(msg.text);
-      window.mateEvent?.(msg);
+      toHer(msg);
       break;
     case 'transcript':
       setTranscript(msg.content || '');
@@ -80,8 +80,9 @@ function handleEvent(msg) {
     case 'config':
       currentBackend = msg.backend || 'local';
       setName(msg.settings.CALL_ME);
-      if (!isOverlayMode) window.wearAvatar?.(msg.settings.AVATAR);
-      window.mateEvent?.(msg);
+      body = msg.settings.AVATAR;
+      if (!isOverlayMode) window.wearAvatar?.(body);
+      toHer(msg);
       showWake(msg.wake_on !== false);
       // Show model picker for OpenAI-compatible backends
       if (currentBackend === 'openai') {
@@ -99,7 +100,7 @@ function handleEvent(msg) {
       if (msg.name === 'CALL_ME') setName(msg.value);
       if (msg.name === 'AVATAR' && !isOverlayMode) window.wearAvatar?.(msg.value);
       if (msg.name === 'LISTEN') showWake(msg.value === 'on');
-      window.mateEvent?.(msg);
+      toHer(msg);
       break;
     case 'model_changed':
       setCurrentModelDisplay(msg.model);
@@ -114,12 +115,12 @@ function handleEvent(msg) {
       if (document.querySelectorAll('#chatLog .message').length < 2) msg.messages.forEach(([role, text]) => addMessage(role === 'user' ? 'user' : 'assistant', formatText(text)));
       break;
     case 'lips':
-      window.mateEvent ? window.mateEvent(msg) : window.angelLips?.(msg);
+      isOverlayMode ? toHer(msg) : window.angelLips?.(msg);
       break;
     case 'pong':
       break;
     default:
-      window.mateEvent?.(msg);     // hand, windows, confirm, ear: handled on the desktop
+      toHer(msg);     // hand, windows, confirm, ear: handled on the desktop
     case 'gestures':
       if (msg.actions && window.playGestures) {
         window.playGestures(msg.actions);
@@ -355,6 +356,13 @@ document.addEventListener('keydown', (e) => {
 
 // ── Init ──────────────────────────────────────────────────
 const isOverlayMode = new URLSearchParams(window.location.search).has('overlay');
+// The engine is often faster than her body: what arrives before she is there (her size, colors and looks) waits here
+let early = [], body = '';
+function toHer(msg) {
+  if (window.mateEvent) return window.mateEvent(msg);
+  if (msg.type === 'config') early = [];
+  if (isOverlayMode && early.length < 99) early.push(msg);
+}
 
 window.addEventListener('load', () => {
   setState('CONNECTING');
@@ -368,7 +376,8 @@ for (const [id, fn] of Object.entries({ modelPickerBtn: toggleModelPicker, model
   chatToggleBtn: toggleChat, micBtn: toggleMic, sendBtn: sendMessage })) document.getElementById(id).addEventListener('click', () => fn());
 
 // Her body comes last. When a file didn't arrive, try again
-import(isOverlayMode ? './mate.js?v=26' : './avatar.js?v=26').catch(e => { console.error(e); if (e instanceof TypeError) setTimeout(() => location.reload(), 10000); });
+import(isOverlayMode ? './mate.js?v=26' : './avatar.js?v=26').then(() => { for (const msg of early.splice(0)) toHer(msg); if (!isOverlayMode && body) window.wearAvatar?.(body); })
+  .catch(e => { console.error(e); if (e instanceof TypeError) setTimeout(() => location.reload(), 10000); });
 
 // ── Used by mate.js ───────────────────────────────────────
 window.sendMessage      = sendMessage;

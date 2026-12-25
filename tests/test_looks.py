@@ -297,3 +297,16 @@ def test_no_colour_is_overwritten():
     css = open(os.path.join(ROOT, "web", "style.css"), encoding="utf-8").read()
     first, *more = [set(re.findall(r"--([\w-]+):", block)) for block in re.findall(r"^:root\s*\{(.*?)\}", css, re.M | re.S)]
     assert more and not any(first & names for names in more) and "'--big'" in open(os.path.join(ROOT, "web", "mate.js"), encoding="utf-8").read()
+
+
+@pytest.mark.skipif(not NODE, reason="needs Node.js")
+def test_settings_wait_until_her_body_is_there(tmp_path):
+    """The engine answers before her body is loaded. Then her size, theme and avatar were lost."""
+    app = open(os.path.join(ROOT, "web", "app.js"), encoding="utf-8").read()
+    assert "mateEvent?.(" not in app
+    waits = re.search(r"let early = .*?\n}\n", app, re.S).group(0)
+    ready = re.search(r"\.then\(\(\) => \{ (for .*?toHer\(msg\);)", app).group(1)
+    (tmp_path / "early.js").write_text(f"""const window = {{}}, isOverlayMode = true, got = [];\n{waits}
+for (const type of ['config', 'windows', 'config', 'lips']) toHer({{ type }});
+window.mateEvent = m => got.push(m.type); {ready}\ntoHer({{ type: 'act' }}); console.log(got.join());""", encoding="utf-8")
+    assert subprocess.run([NODE, str(tmp_path / "early.js")], capture_output=True, text=True, timeout=30).stdout.strip() == "config,lips,act"
