@@ -228,3 +228,14 @@ def test_an_order_typed_in_a_hurry_is_the_same_order(her):
 def test_misspelled_minutes_are_minutes(her):
     her("remind me to drink water in ten minuets", "set a timer for 5 minuts")
     assert her.reminders() == [angel.NO_LABEL, "drink water"]
+
+
+@pytest.mark.parametrize("sentence", ["computer band ho gaya", "कंप्यूटर बंद हो गया", "کمپیوٹر بند ہو گیا", "computer band hai", "awaaz kam hai", "आवाज़ कम है", "आवाज़ बहुत ज़्यादा है", "رشنی کم ہے", "brightness kam hai", "screen band ho gayi", "pc restart ho raha hai"])
+def test_how_it_is_in_hindi_is_no_order(sentence):
+    assert angel.hindi.order(sentence) == ("", "")
+
+
+@pytest.mark.parametrize("sentence, order", [("computer band karna hai", "shut down the computer"), ("awaaz kam karo", "volume down"), ("आवाज़ कम कर दो", "volume down"), ("computer slow kyun hai", "why is my computer so slow"),
+                                             ("awaaz kam", "volume down"), ("battery kitni hai", "how much battery is left"), ("کمپیوٹر بند کر دو", "shut down the computer")])
+def test_orders_in_hindi_stay_orders(sentence, order):
+    assert angel.hindi.order(sentence)[0] == order

@@ -81,6 +81,10 @@ _ORDERS = tuple((re.compile(pattern), order) for pattern, order in (
     (r"(?:TODAY |NOW )?WEATHER (?:TODAY |NOW )?LIKE", "what's the weather"), (r"(?:KAL )?WEATHER (?:KAL )?LIKE WILL|KAL WEATHER LIKE", "weather tomorrow"),
     (r"(?:WHAT )?TODAY (?:WHAT )?RAIN WILL", "will it rain today"), (r"(?:WHAT )?KAL (?:WHAT )?RAIN WILL", "will it rain tomorrow"), (r"(?:WHAT )?RAIN WILL", "will it rain today"),
 ))
+# "computer band ho gaya", "awaaz kam hai": that is how it is, not what she should do
+_IS_SO = frozenset("hai hain gaya gayi raha rahi hua hui huye है हैं गया गयी गई रहा रही हुआ हुई हुए ہے ہیں گیا گئی رہا رہی ہوا ہوئی ہوئے".split())
+_DO = frozenset("karo kar karein karen kijiye kijie karna do de dijiye dijie करो कर करें कीजिए कीजिये करना दो दे दीजिए दीजिये کرو کر کریں کیجیے کیجئے کرنا دو دے دیجیے دیجئے".split())
+_ASKS = re.compile(r"(?:what|how|why|is|will|weather)\b")
 _CITY = re.compile(r"(.{2,30}?) (?:ka|ke|mein|me|का|के|में|کا|کے|میں) (?:(aaj|आज|آج|kal|कल|کل) )?(?:ka |का |کا )?(?:mausam|mosam|weather|मौसम|موسم) (?:(?:kaisa|kesa|कैसा|کیسا)|(?:kya|क्या|کیا))(?: (?:hai|है|ہے|rahega|hoga|रहेगा|होगा|رہے گا|ہوگا|ہو گا))?")
 _LIVE = re.compile(r"(?:^|(?<=\s))(?:main|mein|me|hum|ham|rehta|rehti|rahta|rahti|rehte|hoon|hun|hu|hain|hai|se|mera|meri|shehar|sheher|shahar|city|मैं|में|हम|रहता|रहती|रहते|हूँ|हूं|हैं|है|से|मेरा|शहर|میں|ہم|رہتا|رہتی|رہتے|ہوں|ہیں|ہے|سے|میرا|شہر)(?=\s|$)", re.I)
 
@@ -122,6 +126,8 @@ def order(message: str) -> tuple:
     for pattern, english in _ORDERS:
         m = pattern.fullmatch(said)
         if m:
+            if not _ASKS.match(english) and not _DO & set(text.split()) and _IS_SO & set(text.split()):
+                return "", ""
             return english.format(next((g for g in m.groups() if g), "")), tongue
     return "", ""
 
