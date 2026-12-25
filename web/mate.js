@@ -196,7 +196,7 @@ function update(dt) {
   clock += dt; since += dt; tick = dt;
   const out = { arms: {}, legs: straight, head: [0, 0, 0], face: {}, spine: 0 };
   let wantYaw = 0, wantRoll = 0, wantDip = 0;
-  const attention = speaking || hearing || gaming || board.writing || clocks.some(c => c.calm) || clock < calmUntil || composer.classList.contains('open');
+  const attention = speaking || hearing || gaming || board.writing || board.reading || clocks.some(c => c.calm) || clock < calmUntil || composer.classList.contains('open');
 
   if (['stand', 'walk', 'sit', 'land'].includes(mode) && !ride()) startFall();
 

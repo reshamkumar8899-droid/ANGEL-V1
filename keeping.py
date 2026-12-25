@@ -107,13 +107,13 @@ def find(angel, said: str, rows: list, ask=False) -> list:
     return _pick(angel, said, rows) if ask else []
 
 
-def _pick(angel, said: str, rows: list) -> list:
+def _pick(angel, said: str, rows: list, ask="") -> list:
     """The same thing in other words or another language: "milk" for "दूध"."""
     if not angel._client or len(rows) > 150:
         return []
     listed = "\n".join(f"{i}. {r[2][:120]}" for i, r in enumerate(rows, 1))
     try:
-        answer = angel._ask("The user talks about one line of a list, maybe in another language or in other words. Answer only with the number of that line, or 0 when none of them is meant.",
+        answer = angel._ask(ask or "The user talks about one line of a list, maybe in another language or in other words. Answer only with the number of that line, or 0 when none of them is meant.",
                             f"{listed}\n\nThe user means: {said[:200]}", 6)
     except Exception as e:
         print(f"[Angel] Looking it up: {type(e).__name__}")
@@ -235,6 +235,8 @@ def learn(angel, text: str, corrected=False, only_change=False):
     if same:
         return None if only_change else "[gesture:nod] I know, I know! I remembered that already."
     old = [f for f in known if replaces(text, f[2], corrected)]
+    if known and not old and not only_change and not languages.english(text):       # "mera locker number ab 14 hai"
+        old = _pick(angel, text, known, "The user tells a new fact. Which old line is about exactly the same thing and is wrong now? Answer only with the number of that line, or 0 when the new fact replaces none of them.")
     if only_change and not old:
         return None
     if len(known) - len(old) >= MOST_FACTS:
@@ -258,8 +260,8 @@ def remember(angel, m):
         return refuse(angel)
     if _WHOLE.match(text):
         return None
-    if re.match(r"to (?=\w+)", text, re.I):
-        return _to_do(angel, text[3:])
+    if re.match(r"to (?=\"?\w+)", text, re.I):
+        return _to_do(angel, text[3:].strip('"'))
     if that or languages.foreign(text) or text.startswith('"') or _SAYS.fullmatch(text):
         return learn(angel, text)
     if re.match(r"(?:my|our|his|her|their) ", text, re.I) and not re.match(r"dont|don't|do not", m[0], re.I):
@@ -347,11 +349,12 @@ def forget(angel, m):
     loose = m.groupdict().get("maybe")
     if re.fullmatch(r"(?:it|that|him|her|them|this|you|us|me|everyone|work|life|love|the past|school|my ex.*)", about, re.I) and loose:
         return None
-    if re.fullmatch(r"me|myself", about, re.I):
+    if re.fullmatch(r"me|myself|(?:absolutely )?everything(?: about me)?|all(?: of it)?|you know about me", about, re.I):
         return forget_all(angel)
     found = _facts_about(about, known)
     asked = False
     if not found and not loose:
+        about = about.strip('"')
         found, asked = _pick(angel, about, known), True
     if not found:
         return None if loose else f"[gesture:think] I don't know anything about {to_you(about)}, Daddy." if known else "[gesture:think] There's nothing to forget yet, Daddy."
@@ -827,6 +830,7 @@ def remove(angel, m):
     what, name = _from(angel, m["rest"], "from|off|off of|on|out of|in")
     if what is None:
         return None
+    what = what if what.count('"') != 2 else what.strip('"')
     if re.fullmatch(r"(?:everything|all|all (?:of )?(?:it|the things|(?:the )?items|things)|every ?thing)", what, re.I) and name:
         return clear(angel, name)
     if name and _TICKED.fullmatch(what):

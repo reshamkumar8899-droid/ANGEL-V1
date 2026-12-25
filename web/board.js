@@ -8,7 +8,8 @@ const KINDS = ['note', 'text', 'number', 'word'];
 
 let kind = '', goal = '', shown = 0, lines = [], final = '', hideIn = 0, step = null, stepShown = 0, which = '', side = 0;
 const box = () => $('mateBoard'), body = () => $('boardBody');
-export const board = { get open() { return box().classList.contains('open'); }, get writing() { return kind === 'code' && !final && this.open; }, get kind() { return kind; } };
+export const board = { get open() { return box().classList.contains('open'); }, get writing() { return kind === 'code' && !final && this.open; }, get kind() { return kind; },
+  get reading() { return kind === 'list' && this.open && !box().classList.contains('corner'); } };        // a list to click on: she stays with it
 
 /** Up to where the text is shown: whole words only. */
 function wordEnd(text, n) {

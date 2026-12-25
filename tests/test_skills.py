@@ -698,3 +698,15 @@ def test_every_example_in_the_help_is_understood(her, monkeypatch):
         for thing in groups[title]:
             for said in thing["say"]:
                 assert her.tell(said) not in ("CHAT", "PC", "hands", "make", ""), said
+
+
+def test_a_correction_in_another_language(her, monkeypatch):
+    her.tell("remember that my sister is a doctor")
+    her.tell("remember that my locker number is 12")
+    her._client = object()
+    monkeypatch.setattr(her, "_ask", lambda system, text, *a, **k: "2" if text.endswith("ab 14 hai") else "0")
+    assert "changed that" in her.tell('remember that "mera locker number ab 14 hai"') and her.facts() == ["My sister is a doctor", "Mera locker number ab 14 hai"]
+    her.tell('remember that "meri billi ka naam Mia hai"')
+    assert len(her.facts()) == 3
+    her.tell("forget what I said about everything")
+    assert "3 things" in her.asked[0] and not her.facts()
