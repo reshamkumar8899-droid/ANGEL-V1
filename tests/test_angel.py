@@ -3350,3 +3350,18 @@ def test_the_first_look_into_a_browser_sees_the_page(monkeypatch):
     assert w.things(2) and len(asked) == 1           # other programs are not asked twice
     asked.clear()
     assert w.things(1) and len(asked) == 1           # and this one is awake now
+
+
+def test_no_file_of_her_window_is_refused_while_she_starts():
+    """Her window asks for many files at once while her brain is still loading. One of them was refused, and she only appeared ten seconds later."""
+    import socket
+    server = angel.WebServer(("127.0.0.1", 0), angel.SilentHandler)         # it doesn't answer yet
+    lines = [socket.socket() for _ in range(20)]
+    try:
+        for line in lines:
+            line.settimeout(5)
+            line.connect(server.server_address)
+    finally:
+        for line in lines:
+            line.close()
+        server.server_close()

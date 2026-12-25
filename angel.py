@@ -3815,6 +3815,7 @@ class SilentHandler(http.server.SimpleHTTPRequestHandler):
 class WebServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = os.name != "nt"       # on Windows this would let two programs share the port
+    request_queue_size = 128                    # with the usual 5, Windows refuses some of the files her window asks for while she is still starting
 
     def handle_error(self, request, address):
         """A window that closes while it is still loading is no error."""
