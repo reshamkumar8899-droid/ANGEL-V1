@@ -298,6 +298,24 @@ def test_a_new_line_never_sends(writes):
     assert writes.page.keys == ["shift+enter"] and writes.asked == ["write in this terminal"]
 
 
+def test_a_terminal_is_asked_about_once(writes):
+    writes.yes = False
+    writes.page.window = types.SimpleNamespace(**{**vars(WINDOW), "program": "windowsterminal", "terminal": True})
+    writes.hear("echo hello.")
+    time.sleep(0.8)                                             # she looks for a place again and again meanwhile
+    writes.hear("one more.")
+    assert writes.asked == ["write in this terminal"] and not writes.page.text and writes.sign()["waits"]
+    writes.page.window = WINDOW
+    writes.hear("And this.")
+    assert "one more" in writes.page.text.lower()
+
+
+def test_the_text_in_a_terminal(her):
+    her.page.window = types.SimpleNamespace(**{**vars(WINDOW), "program": "conhost", "terminal": True})
+    her.page.tells = False
+    assert her.tell("make this shorter") and "wrong" not in her.tell("make this shorter") and "ctrl+c" not in her.page.keys
+
+
 def test_goes_on_without_knowing_the_box(writes):
     writes.page.tells = False
     assert writes.hear("Hello.", "How are you?", "And you?", "scratch that") == "Hello. How are you?"
@@ -679,6 +697,15 @@ def test_a_private_page_is_not_read_by_a_voice_on_the_internet(her, monkeypatch)
     her.page.window, her._tts_ok = types.SimpleNamespace(**{**vars(WINDOW), "title": "private page"}), False
     her.tell("read this out loud")
     assert used == ["pyttsx3", "eleven", "eleven"] and "private window" in str(her.sent)       # only her own words about it
+
+
+def test_private_windows_are_known_by_their_name():
+    for name in ("Page - Google Chrome (Incognito)", "Page - Google Chrome (Inkognito)", "Page - [InPrivate] - Microsoft\u200b Edge", "Page — Mozilla Firefox Private Browsing",
+                 "Page — Mozilla Firefox Privater Modus", "Page — Mozilla Firefox (Navigation privée)"):
+        assert writing.private_name(name), name
+    for name in ("Page - Google Chrome", "Page (2) - Google Chrome", "Page - Profile 1 - Microsoft\u200b Edge", "Page — Mozilla Firefox", "Notes (old) - Notepad", ""):
+        assert not writing.private_name(name, name), name
+    assert writing.private_name("Page - Something (Geheim)", "Page - Something")
 
 
 def test_every_example_in_the_help_is_understood():

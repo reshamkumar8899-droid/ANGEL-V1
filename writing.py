@@ -1,5 +1,6 @@
 """Angel writes for the user: she types what they say, and improves, explains, translates or reads out the text they selected."""
 import itertools
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -740,7 +741,7 @@ class Writer:
     def _private(self, w) -> bool:
         import hands
         import textbox
-        return hands.private(w) or bool(hands._PRIVATE.search(textbox.window_name(w)))
+        return hands.private(w) or private_name(textbox.window_name(w), w.title)
 
     def _copy(self, w, box, soft=False) -> tuple:
         """(the selected words, '') or (None, why not). What the user had on the clipboard is there again afterwards."""
@@ -751,7 +752,7 @@ class Writer:
         if w.terminal and not hands.MAC:            # there ctrl+c stops programs
             if box.selected:
                 return box.selected, ""
-            if hands.NT and w.program not in ("windowsterminal", "wezterm-gui", "alacritty"):
+            if os.name == "nt" and w.program not in ("windowsterminal", "wezterm-gui", "alacritty"):
                 return None, "terminal"
             keys = "ctrl+shift+c"
         if not textbox.keys_free():
@@ -827,7 +828,7 @@ class Writer:
 
         def there():
             now = textbox.here(False)
-            return now.before is not None and (dictation._same_end(now.before, new) or not now.selected and now.before != box.before and self._last_line(now.before, new))
+            return textbox.holds(new) if now.before is None else (dictation._same_end(now.before, new) or not now.selected and now.before != box.before and self._last_line(now.before, new))
         until, seen, knows = time.time() + 2.5, False, box.before is not None
         while knows and not seen and time.time() < until:
             time.sleep(0.05)
@@ -860,16 +861,25 @@ class Writer:
         box = self._box()
         again = bool(box.selected) and _even(box.selected) == _even(now)        # some programs select what they bring back
         untouched = self.angel._user_idle() > time.time() - work.at
-        if not again and (box.selected or box.before is None or not dictation._same_end(box.before, now) and not (untouched and self._last_line(box.before, now))) or not textbox.keys_free():
+        parts = not again and box.before is None and untouched and textbox.holds(now)
+        if not again and not parts and (box.selected or box.before is None or not dictation._same_end(box.before, now) and not (untouched and self._last_line(box.before, now))) or not textbox.keys_free():
             return False
         hands.press(hands.parse_keys(hands.for_here("ctrl+z")))
         until = time.time() + 2
         while time.time() < until:
             time.sleep(0.05)
             box = textbox.here(False)
-            if box.selected and _even(box.selected) == _even(before) or box.before is not None and dictation._same_end(box.before, before):
+            if parts and box.before is None and not textbox.holds(now) or box.selected and _even(box.selected) == _even(before) or box.before is not None and dictation._same_end(box.before, before):
                 return True
-        return not dictation._same_end(textbox.here(False).before or now, now)
+        return not parts and not dictation._same_end(textbox.here(False).before or now, now)
+
+
+def private_name(name: str, title="") -> bool:
+    """Does a browser say that this window is a private one? In every language: "… - Google Chrome (Inkognito)", "… Mozilla Firefox Privater Modus"."""
+    import hands
+    title = title if name.startswith(title) else ""
+    return bool(hands._PRIVATE.search(name) or re.search(r"(?:Google Chrome|Chromium|Brave|Vivaldi|Opera|Microsoft\W*Edge) \([^()]+\)$|Mozilla Firefox\W+\w|Tor Browser", name)
+                or title and re.fullmatch(r" \([^()]+\)", name[len(title):]))
 
 
 _EDITORS = {"code", "cursor", "windsurf", "devenv", "pycharm64", "idea64", "studio64", "code - insiders", "vscodium", "codium", "zed", "sublime_text"}

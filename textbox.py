@@ -1,6 +1,7 @@
 """What Angel is writing in: the text around the cursor, what is selected there, and whether it can be changed.
 It comes from the same place as the buttons she finds (see hands.py), and it stays on this computer."""
 import os
+import re
 import sys
 import time
 from dataclasses import dataclass
@@ -99,8 +100,8 @@ if os.name == "nt":
                 if box.writable is None:
                     locked = ranges[0].GetAttributeValue(40015)
                     box.writable = not locked if isinstance(locked, bool) else None
-        elif not value and kind in _BUTTONS:
-            box.writable = False
+        elif not value or kind not in (50003, 50029):       # a file in a folder can be "written" too: that's its name. The cells of a table are for writing.
+            box.writable = False if kind in _BUTTONS else box.writable
         about = str(e.GetCurrentPropertyValue(30102) or "").lower()        # web pages tell it here
         r = e.CurrentBoundingRectangle
         box.lines = True if "multiline=true" in about else None if r.bottom - r.top > 60 or kind == 50030 else False if kind == 50004 else None
@@ -186,6 +187,21 @@ else:
         got = system._many([(*node, system._T, "GetText", "ii", (a, b))])[0] if b > a else ""
         return _even(got) if isinstance(got, str) else None
 
+    def _inside() -> str:
+        """All the text of the box, with that of its parts in the right order"""
+        t = system._focused()
+        budget = [400]
+
+        def of(node, deep=0):
+            budget[0] -= 1
+            if budget[0] < 0 or deep > 12:
+                return ""
+            size, kids = system._many([system._get(node, system._T, "CharacterCount"), (*node, system._A, "GetChildren")])
+            own = _words(node, 0, min(system._plain(size) or 0, MOST)) or ""
+            kids = iter([tuple(k) for k in kids or ()])
+            return re.sub("\ufffc", lambda _: of(k, deep + 1) + "\n" if (k := next(kids, None)) else "", own)
+        return of(t.node) if t and not t.password else ""
+
     def _span(node):
         """Where the selection starts and ends"""
         from jeepney import DBusAddress, MessageType, new_method_call
@@ -219,13 +235,30 @@ def window_name(w) -> str:
     """The name of a window as blind people hear it: browsers say there that it is a private one."""
     try:
         if os.name == "nt":
-            return system._automation().ElementFromHandle(w.hwnd).CurrentName or ""
+            auto = system._automation()
+            window = auto.ElementFromHandle(w.hwnd)
+            names, part = [window.CurrentName or ""], auto.ControlViewWalker.GetFirstChildElement(window)
+            while part and len(names) < 6:              # Chrome only tells it one step further in
+                names.append(part.CurrentName or "")
+                part = auto.ControlViewWalker.GetNextSiblingElement(part)
+            return max((n for n in names if n.startswith(names[0])), key=len)
         if MAC:
             return next((title for number, (_, title, _) in system._own_windows(w.pid).items() if number == w.hwnd), "") or ""
-        return system._ask_x(lambda d: system._text(d, d.create_resource_object("window", w.hwnd), "_NET_WM_NAME"), "") or ""
+        top = system._tops(system._window(w.hwnd))[0]
+        said = system._plain(system._many([system._get(top, system._A, "Name")])[0]) if top else ""
+        return said or system._ask_x(lambda d: system._text(d, d.create_resource_object("window", w.hwnd), "_NET_WM_NAME"), "") or ""
     except Exception as e:
         print(f"[Angel] The name of the window: {type(e).__name__}")
     return ""
+
+
+def holds(words: str) -> bool:
+    """Is this text in the box, when only its parts can be asked? That is so for a letter with more lines in Chrome on Linux."""
+    try:
+        return os.name != "nt" and not MAC and "".join(words.split()) in "".join(_inside().split())
+    except Exception as e:
+        print(f"[Angel] What is in the box: {type(e).__name__}: {str(e)[:80]}")
+        return False
 
 
 def select_before(words: str) -> bool:

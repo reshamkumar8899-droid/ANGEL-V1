@@ -240,7 +240,7 @@ class Dictation:
     def _clean(self):
         self.jobs, self.pending, self.now = queue.Queue(), [], ""       # now: what came of the sentence she is busy with
         self.typed, self.undone = [], None  # [(window, words, when)] and what "scratch that" took away last
-        self.told, self.allowed = set(), set()
+        self.told, self.allowed, self.refused = set(), set(), set()
         self.last = time.time()             # when something was said or typed
 
     # ── on and off ──
@@ -393,7 +393,8 @@ class Dictation:
         if box.writable is False or not box.writable and box.role in ("button", "checkbox", "link", "menu item", "tab", "option", "slider", "dropdown"):
             return None, "nothing"
         if w.terminal and w.hwnd not in self.allowed:
-            if not self._ask("write in this terminal"):
+            if w.hwnd in self.refused or not self._ask("write in this terminal"):
+                self.refused.add(w.hwnd)            # asked once, not again with every sentence
                 return None, "terminal"
             self.allowed.add(w.hwnd)
         return w, box
