@@ -3,6 +3,7 @@ import datetime
 import os
 import subprocess
 import sys
+import threading
 import time
 import types
 
@@ -499,3 +500,52 @@ def test_no_daddy_in_other_letters(her, monkeypatch, name):
     assert engine._local("Nothing is set right now, Daddy.") == ("Nothing is set right now, Sam." if name else "Nothing is set right now.")
     assert engine._local("Leave it to me, Daddy!", wait=False) == ("Leave it to me, Sam!" if name else "Leave it to me!")
     assert len(asked) == 2 and "Daddy" not in "".join(asked)
+
+
+@pytest.fixture
+def slow(her, monkeypatch):
+    """slow(message, ...): all of them while her brain thinks about "how are you?\""""
+    engine, go_on, asked = her.engine, threading.Event(), []
+    monkeypatch.setattr(engine, "_think", lambda system, messages, *a, **k: asked.append(messages[-1]["content"]) or go_on.wait(20) and "answer")
+
+    def send(*messages):
+        before = set(threading.enumerate())
+        engine.send_message("how are you?")
+        while not asked:
+            time.sleep(0.01)
+        for n, message in enumerate(messages, 2):
+            engine.send_message(message)
+            while engine._newest < n:
+                time.sleep(0.001)
+        time.sleep(0.4)
+        go_on.set()
+        for t in set(threading.enumerate()) - before:
+            t.join(20)
+    send.asked = asked
+    return send
+
+
+def test_orders_are_not_lost_while_her_brain_is_slow(her, slow):
+    slow("add milk to my shopping list", "open youtube", *(f"add thing{i} to my shopping list" for i in range(12)), "tell me a story")
+    assert sorted(her.list("shopping")) == sorted(["milk", *(f"thing{i}" for i in range(12))]) and ("open", "youtube") in her.did
+    assert len(slow.asked) == 2
+
+
+def test_of_two_questions_only_the_last_one_counts(slow):
+    slow("tell me a story", "tell me a poem")
+    assert len(slow.asked) == 2 and "poem" in slow.asked[1]
+
+
+def test_stop_is_also_for_the_orders_that_wait(her):
+    her.engine._busy.acquire()
+    try:
+        her.engine.send_message("add milk to my shopping list")
+        while not her.engine._line:
+            time.sleep(0.001)
+        her.engine.send_message("stop")
+    finally:
+        her.engine._busy.release()
+    end = time.time() + 5
+    while her.engine._line and time.time() < end:
+        time.sleep(0.01)
+    assert her.list("shopping") == []

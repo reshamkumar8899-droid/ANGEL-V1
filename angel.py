@@ -1147,6 +1147,7 @@ class AngelEngine:
         self._awake_until = 0.0                 # until then she listens without hearing her name first
         self._by_voice    = False               # the current request was spoken
         self._without_name = 0                  # sentences in a row that didn't have her name
+        self._line, self._ordered = [], False   # the requests that wait, and: is it an order that she carries out now?
         self._newest      = 0                   # number of the latest request: it replaces the ones that wait
         self._serving     = 0                   # number of the request she is busy with
         self._stopped     = 0                   # "stop" also counts for the requests up to this number
@@ -2921,8 +2922,12 @@ class AngelEngine:
             self._memory.save("assistant", line)
             self._reply_aside(line)
             return
-        self._newest += 1
-        mine, waited = self._newest, time.time() + 12
+        order = self._knows(hindi.order(message)[0] or plain)       # never replaced by newer words, and never cut off by them
+        with self._notes_lock:
+            self._newest += 1
+            mine, waited = self._newest, time.time() + 12
+            if not queued:
+                self._line.append(mine)
         if queued:
             self._reply_aside(soul.line("later"))
             until = time.time() + 900
@@ -2931,18 +2936,25 @@ class AngelEngine:
                     return
             self._speaking_over(10)             # let her finish her sentence about the job before
         # If she is talking or thinking, the new words count and the old answer isn't spoken. Work on the screen goes on.
-        while not queued:
-            self._interrupt.set()
-            if self._busy.acquire(timeout=0.3):
-                break
-            if mine != self._newest:            # something even newer was said
-                return
-            if time.time() < waited:
-                continue
-            self._interrupt.clear()
-            if mine > self._stopped:
-                self._reply_aside("One moment, Daddy — I'm still working on your last request.")
-            return
+        try:
+            while not queued:
+                if waited and not self._ordered:
+                    self._interrupt.set()
+                if mine > min(self._line):          # an order that came before this one is next
+                    time.sleep(0.03)
+                elif self._busy.acquire(timeout=0.3):
+                    break
+                if mine <= self._stopped or mine != self._newest and not order:         # something even newer was said
+                    return
+                if waited and time.time() > waited:
+                    waited = 0                      # she can't be interrupted: her answer still counts, and then comes this one
+                    self._interrupt.clear()
+                    self._reply_aside("One moment, Daddy — I'm still working on your last request.")
+        finally:
+            with self._notes_lock:
+                if not queued:
+                    self._line.remove(mine)
+        self._ordered = order
         if self._speaking.is_set():     # a reminder or a remark
             self.hush()
         self._interrupt.clear()
@@ -2960,7 +2972,7 @@ class AngelEngine:
         finally:
             if not self._speaking.is_set():     # never stay on "thinking": the message box is locked then
                 self._emit("status", {"state": "LISTENING"})
-            self._thinker = None
+            self._thinker, self._ordered = None, False
             self._busy.release()
 
     def can_undo(self, do):
