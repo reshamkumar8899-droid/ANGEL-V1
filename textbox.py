@@ -46,10 +46,10 @@ def here(patient=True) -> Box:
         if box.role not in ("", "item") or box.password or box.writable is not None or box.before is not None:
             _silent.pop(window, None)
             return box
-        if not patient or _silent.get(window, 0) > time.time() - 60 or time.time() > until:
-            _silent.setdefault(window, time.time())
-            if len(_silent) > 50:
-                _silent.clear()
+        if not patient or _silent.get(window, 0) > time.time() - 60:
+            return box
+        if time.time() > until:
+            _silent[window] = time.time()
             return box
         time.sleep(0.12)
 
@@ -79,7 +79,8 @@ if os.name == "nt":
                 break
             words, value = e.GetCurrentPattern(10014), value or e.GetCurrentPattern(10002)
         if value:
-            box.writable = not value.QueryInterface(uia.IUIAutomationValuePattern).CurrentIsReadOnly
+            value = value.QueryInterface(uia.IUIAutomationValuePattern)
+            box.writable = not value.CurrentIsReadOnly
         if words:
             words = words.QueryInterface(uia.IUIAutomationTextPattern)
             found, whole = words.GetSelection(), words.DocumentRange
@@ -93,6 +94,8 @@ if os.name == "nt":
                     if (r.CompareEndpoints(0, whole, 0) < 0) if start else (r.CompareEndpoints(1, whole, 1) > 0):       # a web page goes on outside of its box
                         r.MoveEndpointByRange(0 if start else 1, whole, 0 if start else 1)
                     setattr(box, attribute, _even(r.GetText(NEAR + 50)))
+                if value and box.writable and box.role == "text box" and not value.CurrentValue:
+                    box.before = box.after = ""         # an empty box in a web page: what is near belongs to the page
                 if box.writable is None:
                     locked = ranges[0].GetAttributeValue(40015)
                     box.writable = not locked if isinstance(locked, bool) else None
@@ -155,8 +158,6 @@ elif MAC:
         return bool(flags & (q.kCGEventFlagMaskShift | q.kCGEventFlagMaskControl | q.kCGEventFlagMaskAlternate | q.kCGEventFlagMaskCommand))
 
 else:
-    _PART = "\ufffc"
-
     def _here():
         t = system._focused()
         if not t:
@@ -169,28 +170,9 @@ else:
         box.lines = True if t.bits >> 17 & 1 else False if t.bits >> 26 & 1 else None
         if t.rect and box.lines is None and box.role == "text box":
             box.lines = t.rect[3] - t.rect[1] > 60
-        # A letter in a web page is made of parts, and the place of a part is held by this sign: the cursor can be inside of it
-        above, parts = "", False
-        for _ in range(8):
-            at, total = map(system._plain, system._many([system._get(node, text, "CaretOffset"), system._get(node, text, "CharacterCount")]))
-            if at is None or total is None:
-                return box
-            around = _words(node, max(0, at - NEAR), min(total, at + NEAR))
-            if around is None:
-                return box
-            split = min(at, NEAR)
-            parts = parts or _PART in around
-            inside = split if around[split:split + 1] == _PART else split - 1 if around[:split].endswith(_PART) else -1
-            if inside < 0:
-                break
-            above = (above + around[:inside]).replace(_PART, "\n")
-            inner = system._many([(*node, system._A, "GetChildAtIndex", "i", (_words(node, 0, at - split + inside + 1).count(_PART) - 1,))])[0]
-            if not inner:
-                break
-            node = tuple(inner)
-        if parts:
-            ends = "" if not above or above.endswith("\n") or around[:split] == _PART else "\n"
-            box.before, box.after = (above + ends + around[:split]).replace(_PART, "")[-NEAR:], around[split:].replace(_PART, "")
+        at, total = map(system._plain, system._many([system._get(node, text, "CaretOffset"), system._get(node, text, "CharacterCount")]))
+        around = _words(node, max(0, at - NEAR), min(total, at + NEAR)) if at is not None and total is not None else None
+        if around is None or "\ufffc" in around:         # a letter in a web page is made of parts, and Chrome isn't sure in which one the cursor is
             return box
         start = end = at
         n = system._many([(*node, text, "GetNSelections")])[0]
@@ -236,7 +218,7 @@ def keys_free(seconds=2.5) -> bool:
 def select_before(words: str) -> bool:
     """Select the words right before the cursor, when they are exactly these. False when that can't be done or isn't sure."""
     try:
-        return bool(words) and _select_before(words) and here(False).selected == words
+        return bool(words) and _select_before(words)
     except Exception as e:
         print(f"[Angel] Selecting: {type(e).__name__}: {str(e)[:80]}")
         return False
@@ -264,7 +246,9 @@ if os.name == "nt":
             if _even(one.GetText(-1)) == words:
                 one.Select()
                 time.sleep(0.05)
-                return True
+                if here(False).selected == words:
+                    return True
+                r.Select()
         return False
 
 elif MAC:
@@ -276,9 +260,10 @@ elif MAC:
         if start + size < n or not system._set(e, "AXSelectedTextRange", ax.AXValueCreate(ax.kAXValueCFRangeType, (start + size - n, n))):
             return False
         time.sleep(0.08)
-        if here(False).selected != words:
-            system._set(e, "AXSelectedTextRange", ax.AXValueCreate(ax.kAXValueCFRangeType, (start + size, 0)))
-        return True
+        if here(False).selected == words:
+            return True
+        system._set(e, "AXSelectedTextRange", ax.AXValueCreate(ax.kAXValueCFRangeType, (start + size, 0)))
+        return False
 
 else:
     def _select_before(words):
@@ -286,9 +271,15 @@ else:
         at = t and system._plain(system._many([system._get(t.node, system._T, "CaretOffset")])[0])
         if not at or at < len(words) or _words(t.node, at - len(words), at) != words:
             return False
-        done = system._many([(*t.node, system._T, "AddSelection", "ii", (at - len(words), at))])[0]
-        time.sleep(0.08)
-        return bool(done)
+        more = _letters(words) - len(words)                 # Chrome counts an emoji as two
+        for ask in (("AddSelection", "ii", (at - len(words), at)), ("SetSelection", "iii", (0, at - len(words), at)), *([("SetSelection", "iii", (0, at - len(words), at + more))] if more else [])):
+            if system._many([(*t.node, system._T, *ask)])[0]:
+                time.sleep(0.08)
+                if here(False).selected == words:
+                    return True
+        system._many([(*t.node, system._T, "RemoveSelection", "i", (0,)), (*t.node, system._T, "SetCaretOffset", "i", (at,))])
+        time.sleep(0.05)
+        return False
 
 
 def _clusters(words: str) -> int:
