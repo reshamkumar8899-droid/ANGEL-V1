@@ -217,6 +217,7 @@ function eyes(dt) {
 
 // ── Sleeping ──────────────────────────────────────────────
 const night = () => { const h = new Date().getHours(); return h >= 22 || h < 5; };
+let away = false;                      // when they left while she was busy, she falls asleep a little later
 /** why: "away" (the user left, she wakes up when they are back) or "told" (until somebody needs her) */
 function fallAsleep(why) {
   if (asleep) { sleepy = why === 'told' ? why : sleepy; return; }
@@ -469,6 +470,7 @@ let lastDance = '';
 /** What to do next when nobody needs her. */
 function decide() {
   since = 0; next = between(5, 11);
+  if (away) return fallAsleep('away');
   if (aside) return window.playGestures([pick(['curious', 'smile', 'nod', 'peace'])], true);         // not in front of her settings
   if (surface.id === 'seat') { if (mode === 'stand') go('sit', 60); next = 60; if (random() < 0.5) window.playGestures([pick(['smile', 'stretch', 'wave'])], true); return; }      // the user put her there
   const dice = random(), late = night(), still = calm.matches;
@@ -968,7 +970,7 @@ window.mateEvent = msg => {
   if (['avatar_next', 'avatar_added', 'trouble'].includes(msg.type)) giving?.(msg);
   if (msg.type === 'lips') { window.angelLips(msg); wake(); }
   if (msg.type === 'act') act(msg.what);
-  if (msg.type === 'away') { if (msg.on) fallAsleep('away'); else if (sleepy !== 'told') wakeUp(true); }
+  if (msg.type === 'away') { away = !!msg.on; if (msg.on) fallAsleep('away'); else if (sleepy !== 'told') wakeUp(true); }
   if (msg.type === 'unseen') { locked = msg.on; wake(); }
   if (msg.type === 'clock') setClocks(msg.clocks);
   if (msg.type === 'setting') useSetting(msg.name, msg.value);
