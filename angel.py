@@ -1849,6 +1849,10 @@ class AngelEngine:
             if not answer or (held or clear) and began >= self._asked_at:
                 self.answer(answer)
             return
+        if self._writer.dictation.on and is_stop(ask or text) and controls.stopped(self):
+            self._emit("heard", {"text": text})
+            self._writer.dictation.stop("")
+            return
         if not held and not button and self._writer.dictation.hears(text, clear):
             return
         if clear and self._writer.reader.hears(ask or text):        # "pause", "faster" while she reads
@@ -2188,6 +2192,9 @@ class AngelEngine:
             return
         self._last_seen = time.time()
         if self._writer.reader.hears(message):
+            return
+        if is_stop(message) and self._answer != "waiting" and controls.stopped(self):        # the shutdown she just warned of counts first
+            self._writer.dictation.stop("")
             return
         if is_stop(message) and self._writer.dictation.on:
             self._writer.dictation.stop()

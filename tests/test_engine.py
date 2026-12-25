@@ -8,6 +8,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import angel  # noqa: E402
+import controls  # noqa: E402
+import routines  # noqa: E402
 import settings  # noqa: E402
 
 
@@ -274,3 +276,35 @@ def test_stop_while_a_focus_or_a_timer_runs(her):
 def test_what_should_not_be_on_the_list(her, sentence):
     her(sentence)
     assert her.list() == []
+
+
+def soon_off(her):
+    """A shutdown that she has warned of, while she writes down what the user says"""
+    her.engine._controls = controls.State()
+    her.engine._controls.plan = controls.Plan(her.engine, "off", time.time() + 100)
+    her.engine._writer.dictation.on = True
+
+
+@pytest.mark.parametrize("way", ["voice", "typed"])
+def test_stop_after_the_warning_keeps_the_computer_on_also_while_dictating(her, monkeypatch, way):
+    soon_off(her)
+    monkeypatch.setattr(her.engine, "_locked", lambda: False)
+    (her.engine.heard if way == "voice" else her.engine.send_message)("Angel, stop" if way == "voice" else "stop")
+    assert her.engine._controls.plan is None and not her.engine._writer.dictation.on
+
+
+def test_a_planned_routine_does_not_start_in_the_middle_of_a_dictation(her, monkeypatch):
+    monkeypatch.setattr(routines, "CHECK", 0.01)
+    monkeypatch.setattr(routines, "away", lambda angel: False)
+    sent = []
+    monkeypatch.setattr(her.engine, "_send_thread", lambda text, *a, **k: sent.append(text))
+    her.engine._memory.keep("routine", "open YouTube", "study time")
+    her.engine._writer.dictation.on = True
+    routines.due(her.engine, "study time")
+    time.sleep(0.2)
+    assert not sent
+    her.engine._writer.dictation.on = False
+    until = time.time() + 5
+    while not sent and time.time() < until:
+        time.sleep(0.01)
+    assert sent == ["run the routine study time"]
