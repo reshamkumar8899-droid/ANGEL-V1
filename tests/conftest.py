@@ -8,6 +8,30 @@ import pytest
 for name, usual in (("CALL_ME", "Daddy"), ("CHATTY", "on"), ("SPEAK", "on"), ("LISTEN", "on"), ("SIZE", "Medium"), ("PLACE", ""), ("DEGREES", "Auto")):      # not what somebody chose on this computer
     os.environ[name] = usual
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+# The last net, below everything else: whatever a test forgets, nobody who works on this computer gets a key, a click, a message box or another clipboard from it.
+FORBIDDEN = {"keybd_event", "mouse_event", "SendInput", "SetCursorPos", "SetForegroundWindow", "PostMessageW", "SendMessageW", "SendMessageTimeoutW", "OpenClipboard", "EmptyClipboard", "SetClipboardData",
+             "LockWorkStation", "ExitWindowsEx", "SetSuspendState", "AbortSystemShutdownW", "SHEmptyRecycleBinW", "ShellExecuteW", "MessageBoxW"}
+
+
+class Refused:
+    def __init__(self, name):
+        self.name = name                        # argtypes and restype can be set, as on the real one
+
+    def __call__(self, *args):
+        raise AssertionError(f"a test asked Windows for {self.name}")
+
+
+def last_net():
+    import ctypes
+    import webbrowser
+    find = ctypes.CDLL.__getitem__
+    ctypes.CDLL.__getitem__ = lambda library, name: Refused(name) if name in FORBIDDEN else find(library, name)
+    webbrowser.open = Refused("a web page")
+
+
+last_net()
 import machine  # noqa: E402
 import settings  # noqa: E402
 
