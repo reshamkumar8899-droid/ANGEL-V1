@@ -132,6 +132,28 @@ def test_the_log_stays_small(monkeypatch, tmp_path):
     assert all(p.stat().st_size < 700 for p in tmp_path.iterdir()) and "line 59" in (tmp_path / "angel.log").read_text()
 
 
+def test_printing_in_the_middle_of_printing(monkeypatch):
+    """Python may clean up something old at any moment, and that can print a warning in the same thread."""
+    out, clean, deep = starting.Prints(None), starting.clean, []
+
+    def print_again(text):
+        if len(deep) < 2:
+            deep.append(1)
+            print("Unclosed client session", file=out)
+        return clean(text)
+    monkeypatch.setattr(starting, "clean", print_again)
+
+    def go():
+        with starting._log_lock:                # a warning while a line is being written
+            print("one", file=out)
+        with out._lock:
+            print("two", file=out)
+    t = threading.Thread(target=go, daemon=True)
+    t.start()
+    t.join(5)
+    assert not t.is_alive()
+
+
 def test_the_same_line_only_once(tmp_path):
     for _ in range(50):
         starting.log("Microphone: Error")

@@ -26,7 +26,7 @@ QUIET = {"creationflags": 0x08000000} if NT else {}         # no black window
 
 
 # ── Her log ───────────────────────────────────────────────
-_log_lock = threading.Lock()
+_log_lock = threading.RLock()                    # Python can clean up something in the middle of this, and that may print too
 _last = "", 0.0                                 # the newest line, and when
 
 
@@ -66,7 +66,7 @@ class Prints:
     encoding, errors, closed = "utf-8", "replace", False
 
     def __init__(self, console):
-        self.console, self._rest, self._lock = console, "", threading.Lock()
+        self.console, self._rest, self._lock = console, "", threading.RLock()
 
     def write(self, text):
         if self.console:

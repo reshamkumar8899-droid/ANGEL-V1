@@ -500,7 +500,7 @@ def update(engine):
     """Bring the newest version and change into it. Whatever goes wrong, she stays as she is."""
     if developer():
         return _end(engine, "This is a developer copy. Git brings the new versions.")
-    if not _one.acquire(blocking=False):        # it is going on already
+    if not _one.acquire(timeout=5):             # it is going on already
         return
     try:
         _tell(engine, "Looking for a new version...")

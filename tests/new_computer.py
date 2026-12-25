@@ -151,7 +151,8 @@ def main():
         subprocess.Popen(entry.replace("%%", "%"), shell=True, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     expect("she opens from her icon", wait(here))
     if NT:
-        expect("no black window", not [p for p in processes() if re.match(r"\d+ (cmd|python|conhost)\.exe", p)])
+        black = [p for p in processes() if re.match(r"\d+ (cmd|python|conhost)\.exe", p)]
+        expect(f"no black window {black or ''}", not black)
     close_her()
 
     publish("99.0.1", **{"brand_new.py": "x = 1\n"})
