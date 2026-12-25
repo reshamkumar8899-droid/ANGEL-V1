@@ -65,7 +65,7 @@ foreach ($file in $mine) {
 foreach ($made in '.venv', '.update', 'overlay\node_modules', '.pytest_cache', 'angel.log', 'angel.old.log', 'FILES.txt') { Remove-Hers $made }
 Get-ChildItem -LiteralPath $folder -Recurse -Directory -Force -Filter '__pycache__' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 if ($Everything) {
-    foreach ($own in '.env', 'my_languages.json') { Remove-Hers $own }
+    foreach ($own in '.env', '.env.new', 'my_languages.json') { Remove-Hers $own }
     Get-ChildItem -LiteralPath $folder -Filter 'angel_memory.db*' -Force -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 }
 foreach ($cache in (Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'angel-overlay'), (Join-Path ([IO.Path]::GetTempPath()) 'angel_voice')) {
