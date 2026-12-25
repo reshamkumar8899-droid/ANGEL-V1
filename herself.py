@@ -198,9 +198,14 @@ def keyboard_back(angel):
 
 def to_front(angel, hwnd: int):
     """Her settings window was just opened: it gets the keyboard. Only for windows of her own."""
-    if os.name != "nt" or angel._working:
+    if sys.platform == "darwin" or angel._working:
         return
     from hands import focus, windows
+    if os.name != "nt":
+        for _ in range(20):                         # it takes a moment until the desktop knows a new window
+            if hwnd in {w.hwnd for w in windows()}:
+                break
+            time.sleep(0.1)
     if hwnd in {w.hwnd for w in windows()} - {w.hwnd for w in windows(angel._own_pids)}:
         focus(hwnd)
 

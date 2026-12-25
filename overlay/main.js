@@ -185,8 +185,8 @@ function toFront(w) {
   if (WINDOWS) w.setAlwaysOnTop(true, 'pop-up-menu');
   w.show();
   w.focus();
-  if (!WINDOWS) return;
-  w.setAlwaysOnTop(false);
+  if (MAC) return;
+  if (WINDOWS) w.setAlwaysOnTop(false);         // GNOME only says "is ready" when nobody asks for the keyboard
   tell({ type: 'to_front', id: w.getNativeWindowHandle().readInt32LE(0) });
 }
 function openSettings(page) {

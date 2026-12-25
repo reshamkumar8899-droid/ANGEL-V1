@@ -256,6 +256,20 @@ def test_the_keyboard_only_goes_where_it_should(girl, monkeypatch):
     assert got == [11, 11]                          # not while her hands are busy
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="not on a Mac")
+def test_only_her_own_window_gets_the_keyboard(girl, monkeypatch):
+    import collections
+    import hands
+    W, got = collections.namedtuple("W", "hwnd pid"), []
+    girl._own_pids = {5}
+    monkeypatch.setattr(herself.time, "sleep", lambda s: None)
+    monkeypatch.setattr(hands, "windows", lambda skip=(): [w for w in (W(11, 5), W(12, 9)) if w.pid not in skip])
+    monkeypatch.setattr(hands, "focus", got.append)
+    for hwnd in (11, 12, 13):
+        herself.to_front(girl, hwnd)
+    assert got == [11]
+
+
 def test_games_are_noticed_while_she_is_hidden(girl, monkeypatch):
     games = [False, True, True, False]
     monkeypatch.setattr(girl, "_in_game", lambda: games.pop(0) if len(games) > 1 else setattr(girl, "_hidden", False) or games[0])
