@@ -67,6 +67,9 @@ def _address(text: str) -> str:
     text = text.strip().rstrip("/")
     if text and not re.fullmatch(r"https?://[^\s/$?#]+\.?[^\s]*", text, re.I):
         raise ValueError("Start with http:// or https://, like http://127.0.0.1:1234/v1")
+    host = re.match(r"(?i)http://(?:[^/@]*@)?(\[[^\]]*\]|[^/:]*)", text)
+    if host and not re.fullmatch(r"\[.*\]|[\d.]+|[^.]+|.+\.(?:local|lan|home|internal|localhost|home\.arpa)", host[1], re.I):
+        raise ValueError("Start with https:// here. With http:// everybody on the way could read your key and your questions.")
     return re.sub(r"/chat/completions$", "", text)
 
 

@@ -188,3 +188,11 @@ def test_the_credits_name_every_font_and_library_that_comes_along():
         family = re.sub(r"-(?:latin|cyrillic|vietnamese).*", "", font)
         assert family.replace("-", " ") in credits and os.path.isfile(os.path.join(folder, "web", "vendor", "fonts", f"LICENSE-{family}.txt")), font
     assert all(name in credits for name in ("three.js", "three-vrm", "silero", "darkness shibu"))
+
+
+def test_a_key_never_goes_over_the_internet_without_https():
+    for bad in ("http://api.example.com/v1", "HTTP://api.example.com", "http://sam@api.example.com:80/v1"):
+        with pytest.raises(ValueError, match="https"):
+            settings.row("OPENAI_BASE_URL").clean(bad)
+    for good in ("https://api.example.com/v1", "http://127.0.0.1:1234/v1", "http://localhost:1234/v1", "http://192.168.1.20:11434/v1", "http://[::1]:8080/v1", "http://my-server:8000/v1", "http://pc.local/v1", ""):
+        assert settings.row("OPENAI_BASE_URL").clean(good) == good
