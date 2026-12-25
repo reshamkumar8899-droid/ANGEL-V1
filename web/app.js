@@ -80,6 +80,7 @@ function handleEvent(msg) {
     case 'config':
       currentBackend = msg.backend || 'local';
       setName(msg.settings.CALL_ME);
+      if (!isOverlayMode) window.wearAvatar?.(msg.settings.AVATAR);
       window.mateEvent?.(msg);
       showWake(msg.wake_on !== false);
       // Show model picker for OpenAI-compatible backends
@@ -96,6 +97,7 @@ function handleEvent(msg) {
       break;
     case 'setting':
       if (msg.name === 'CALL_ME') setName(msg.value);
+      if (msg.name === 'AVATAR' && !isOverlayMode) window.wearAvatar?.(msg.value);
       if (msg.name === 'LISTEN') showWake(msg.value === 'on');
       window.mateEvent?.(msg);
       break;
@@ -110,6 +112,9 @@ function handleEvent(msg) {
       break;
     case 'history':         // her window was closed for a while: what was said before
       if (document.querySelectorAll('#chatLog .message').length < 2) msg.messages.forEach(([role, text]) => addMessage(role === 'user' ? 'user' : 'assistant', formatText(text)));
+      break;
+    case 'lips':
+      window.mateEvent ? window.mateEvent(msg) : window.angelLips?.(msg);
       break;
     case 'pong':
       break;

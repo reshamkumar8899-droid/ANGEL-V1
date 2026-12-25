@@ -75,10 +75,7 @@ body::before {
 }
 .avatar-panel:active { cursor:grabbing; }
 
-#vrm-canvas {
-  position:absolute; inset:0;
-  width:100% !important; height:100% !important;
-}
+#vrm-canvas { position:absolute; inset:0; }      /* its size comes from avatar.js */
 
 /* Bottom vignette so input bar reads cleanly */
 .avatar-panel::after {
@@ -436,8 +433,7 @@ body.overlay-mode .avatar-panel::after, body.overlay-mode .chat-toggle-btn,
 body.overlay-mode .response-panel { display:none !important; }
 body.overlay-mode .avatar-panel { background:none; pointer-events:none; }
 body.overlay-mode #vrm-canvas {
-  position:fixed; left:0; top:0; right:auto; bottom:auto; will-change:transform;
-  width:auto !important; height:auto !important;
+  position:fixed; inset:0 auto auto 0; will-change:transform;
 }
 body.overlay-mode .composer {
   display:none; position:fixed; right:auto; bottom:auto; transform:translateX(-50%);
@@ -534,3 +530,5 @@ body.overlay-mode .mate-board.steps .mate-x { display:none; }
 body.overlay-mode .mate-seat.open { display:block; position:fixed; height:18px; transform:translateX(-50%); border-radius:50%; pointer-events:none;
   background:radial-gradient(closest-side, rgba(236,247,255,.98), rgba(158,204,236,.9) 62%, rgba(120,176,216,0)); }
 .mate-heart.cross { font-size:26px; }
+.mate-heart.zz { font-size:17px; font-weight:700; color:#cfe6ff; text-shadow:0 1px 3px rgba(6,18,29,.8); animation:mate-zz 2.3s ease-out forwards; }
+@keyframes mate-zz { 0% { opacity:0; } 20% { opacity:1; } to { transform:translate(16px,-46px) scale(1.5); opacity:0; } }
