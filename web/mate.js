@@ -469,21 +469,21 @@ let lastDance = '';
 /** What to do next when nobody needs her. */
 function decide() {
   since = 0; next = between(5, 11);
-  if (aside) return window.playGestures([pick(['curious', 'smile', 'nod', 'peace'])]);         // not in front of her settings
-  if (surface.id === 'seat') { if (mode === 'stand') go('sit', 60); next = 60; if (random() < 0.5) window.playGestures([pick(['smile', 'stretch', 'wave'])]); return; }      // the user put her there
+  if (aside) return window.playGestures([pick(['curious', 'smile', 'nod', 'peace'])], true);         // not in front of her settings
+  if (surface.id === 'seat') { if (mode === 'stand') go('sit', 60); next = 60; if (random() < 0.5) window.playGestures([pick(['smile', 'stretch', 'wave'])], true); return; }      // the user put her there
   const dice = random(), late = night(), still = calm.matches;
   const spots = surfaces().filter(s => s.id !== surface.id && s.id);
   const near = hypot(mouse.x - x, mouse.y - headY()) < H * 1.4 && performance.now() - handMoved < 4000;
-  if (near && dice < 0.3) return window.playGestures(['curious']);
+  if (near && dice < 0.3) return window.playGestures(['curious'], true);
   if (mode === 'sit') {
-    if (dice < 0.4) return window.playGestures([late && random() < 0.6 ? 'yawn' : pick(['smile', 'stretch', 'giggle', 'curious', 'peace', 'wave'])]);
+    if (dice < 0.4) return window.playGestures([late && random() < 0.6 ? 'yawn' : pick(['smile', 'stretch', 'giggle', 'curious', 'peace', 'wave'])], true);
     if (dice < 0.6 && spots.length && !still) return hopTo(pick(spots));
     if (dice < 0.75 && surface.id && !still) return hopTo(ground());
     return go('stand', between(4, 9));
   }
   if (surface.id) {                                             // on top of a window
     const side = x - surface.x0 < surface.x1 - x ? surface.x0 : surface.x1, tall = windows.find(w => w.id === surface.id);
-    if (abs(side - x) < H * 0.3 && dice < 0.35 && !still) return window.playGestures(['balance']);
+    if (abs(side - x) < H * 0.3 && dice < 0.35 && !still) return window.playGestures(['balance'], true);
     if (dice < 0.5) return go('sit', between(18, 45));
     if (dice < 0.64 && !still && tall && tall.y1 - tall.y > H * 0.75 && surface.y + H * 0.4 < innerHeight) return go('peek');
     if (dice < 0.82 && abs(side - x) > H * 0.4) { walkTo = side + sign(x - side) * H * 0.16; return go('walk'); }
@@ -493,7 +493,7 @@ function decide() {
   if (dice < 0.47 && spots.length && !still) return hopTo(pick(spots));
   if (dice < 0.55) return go('sit', between(20, 50));
   if (dice < 0.6 && !still && !late) return act('dance');
-  window.playGestures([late && random() < 0.5 ? 'yawn' : pick(['wave', 'shy', 'heart', 'clap', 'stretch', 'peace', 'smile', 'giggle', 'curious', ...(still ? [] : ['hop', 'excited'])])]);
+  window.playGestures([late && random() < 0.5 ? 'yawn' : pick(['wave', 'shy', 'heart', 'clap', 'stretch', 'peace', 'smile', 'giggle', 'curious', ...(still ? [] : ['hop', 'excited'])])], true);
 }
 function hopTo(to, at = x + between(-260, 260)) {
   const x1 = clamp(clamp(at, to.x0 + H * 0.2, to.x1 - H * 0.2), H * 0.2, innerWidth - H * 0.2);

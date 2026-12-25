@@ -635,7 +635,10 @@ window.angelLips = msg => { if (msg.plan) lips.start(msg.plan, seconds() + (msg.
 window.angelFeel = feel;
 window.angelWake = wake;
 window.wearAvatar = wear;
-window.playGestures = names => {
+let idle = false;                       // she does this one only to pass the time
+window.playGestures = (names, own = false) => {
+  if (idle && !own) { gesture = null; queue.length = 0; }          // what the user or an answer wants comes first
+  idle = own && !gesture && !queue.length;
   for (const n of Array.isArray(names) ? names : []) if (Object.hasOwn(GESTURES, n) && queue.length < 4) queue.push(n);
   wake();
 };
