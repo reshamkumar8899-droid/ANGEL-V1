@@ -338,11 +338,11 @@ function update(dt) {
     swing += swingV * min(dt, 0.04);
     wantRoll = roll = clamp(swing, -0.7, 0.7);
     const shock = hill(since, -0.05, 0.05, 0.35, 0.6), cross = 1 - smooth((since - crossFor) / 0.9), fun = 1 - cross;      // startled, then cross, then she likes it
-    const beat = 7 + cross * 5, kick = sin(clock * beat) * (0.12 + cross * 0.14);
+    const beat = 7 + cross * 5, kick = sin(clock * beat) * (0.08 + cross * 0.1);
     out.arms.left = out.arms.right = shock > 0.5 ? pose([0.6, 0.3, 0.25], [1, -0.6, 0], [0, 0, 1], [0.3, 1, 0], 0.05) : cross > 0.5
       ? pose([0.42, -0.36 + sin(clock * beat) * 0.08, 0.36], [1, -0.4, -0.4], [-0.5, -0.8, 0.2], [0, 0.4, 1], 1.35)
       : pose([0.72, 0.4 + sin(clock * 4) * 0.05, 0.14], [0.6, -1, -0.2], [0, 0, 1], [0.5, 1, 0], 0.15);
-    out.legs = { left: leg(0.35 + kick, 0.02, 0.75 + kick * 0.6), right: leg(0.3 - kick, 0.02, 0.7 - kick * 0.6) };
+    out.legs = { left: leg(0.2 + kick, 0.02, 0.6 - kick * 1.6), right: leg(0.16 - kick, 0.02, 0.55 + kick * 1.6) };
     out.head = [0.05 * cross, sin(clock * 8) * 0.09 * cross * (1 - shock), 0];
     out.face = { surprised: 0.8 * shock, angry: 0.65 * cross * (1 - shock), ou: 0.3 * cross * (1 - shock), happy: 0.7 * fun };
     out.speed = 11; out.busy = true;
@@ -422,7 +422,7 @@ function sit(dt, out, attention) {
 function peek(out) {
   const t = since, hidden = surface.y + (rig.height - rig.hips) * P * 1.08, eyesUp = surface.y + (rig.shoulder - rig.hips + (rig.height - rig.shoulder) * 0.3) * P;
   y = t < 0.5 ? restY(false) + (hidden - restY(false)) * smooth(t / 0.5) ** 1.5 : t < 1.5 ? hidden : hidden + (eyesUp - hidden) * smooth((t - 1.5) / 1.1) + (t > 5.6 ? H * 0.02 : 0);
-  const hold = (y - surface.y) / P - (rig.shoulder - rig.hips), at = pose([0.36, hold / rig.reach - 0.02, 0.3], [0.7, -1, 0], [0, -0.75, -0.65], [-0.1, 0.35, -0.9], 0.75, { space: 'body', touch: true });
+  const hold = (y - surface.y) / P - (rig.shoulder - rig.hips), at = pose([0.42, hold / rig.reach + 0.035, 0.24], [0.4, -1, -0.3], [0, -1, 0], [-0.12, 0.12, 1], 0.7, { space: 'body', touch: true });
   Object.assign(out, { ...rest(0), arms: t > 1.2 ? { left: at, right: at } : {}, busy: true, speed: 9 });
   out.gaze = t < 2.6 ? [0, 0] : t < 3.5 ? [0.9, 0] : t < 4.5 ? [-0.9, 0] : [0, 0];
   out.face = t < 4.4 ? { surprised: 0.25 } : { happy: 0.75 };
@@ -452,8 +452,8 @@ export function act(what) {
     walkTo = to; go('walk'); posing = { wait: 40 };
     return;
   }
-  if (what === 'dance' || what in DANCES || what === 'turn') {
-    dance = what in DANCES ? what : pick(Object.keys(DANCES).filter(d => d !== lastDance)); lastDance = dance;
+  if (what === 'dance' || what in DANCES) {
+    dance = what in DANCES ? what : pick(['steps', 'star', 'turn'].filter(d => d !== lastDance)); lastDance = dance;
     const d = dance; go('dance'); dance = d;
     return;
   }
@@ -947,6 +947,6 @@ wear(localStorage.avatar || 'Angel');
 // For tests
 window.mateDebug = () => ({ mode, x, y, H, P, yaw, surface, roll, face: { ...faceNow }, pace, asleep, aside, view: { ...view }, gesture: doing(), gap: rig && gapNow(), feet: foot && { left: foot.left.x, right: foot.right.x, now: stepping }, job: job && { kind: job.kind, done: job.done }, windows: windows.length, head: rig && headY(), tip: rig && fingertip(job?.side || 'right') });
 window.mateWalk = to => { walkTo = to; go('walk'); };
-window.mateGo = (m, more = {}) => { if (more.surface) surface = surfaces().find(s => s.id === more.surface); if ('x' in more) x = more.x; if (surface && m !== 'hop') y = restY(m === 'sit'); go(m, 999); };
+window.mateGo = (m, more = {}) => { if ('surface' in more) surface = surfaces().find(s => s.id === more.surface); if ('x' in more) x = more.x; if (surface && m !== 'hop') y = restY(m === 'sit'); go(m, 999); };
 window.mateAct = act;
 window.mateAside = at => { aside = at; posing = {}; };

@@ -87,18 +87,18 @@ export const GESTURES = {
   nod: { time: 1.5, face: { happy: 0.3 }, sits: true, head: t => [0.03 + sin(t * 9) * 0.15 * smooth((1.5 - t) / 0.6), 0, 0] },
   shake: { time: 1.7, face: { sad: 0.2 }, sits: true, head: t => [0.03, sin(t * 8.5) * 0.26 * smooth((1.7 - t) / 0.6), 0] },
   shy: { time: 3, face: { relaxed: 0.45, sad: 0.12 }, sits: true,
-    both: t => pose([0.03, -0.42, 0.34], [1, -0.5, -0.3], [-0.3, -0.35, -1], [-0.8, -0.6, 0.1], 0.35 + sin(t * 5) * 0.08),
+    both: t => pose([0.14, -0.46, 0.36], [1, -0.4, -0.3], [-0.35, -0.1, -1], [-0.95, -0.28, 0.05], 0.45 + sin(t * 5) * 0.1),
     head: t => [0.17, 0.16 + sin(t * 1.6) * 0.05, 0.11], hips: t => [sin(t * 2.6) * 0.02, -0.01, 0, 0, sin(t * 2.6) * 0.1, 0] },
   excited: { time: 2.4, face: { happy: 0.75 }, lift: t => abs(sin(t * 6.5)) * 0.09 * hill(t, 0.1, 0.3, 1.9, 2.1),
-    both: t => pose([0.42, 0.34 + abs(sin(t * 6.5)) * 0.07, 0.26], [1, -0.7, 0], [-0.4, 0.1, 1], [0.1, 1, 0], 1.1),
+    both: t => pose([0.56, 0.24 + abs(sin(t * 6.5)) * 0.07, 0.32], [0.7, -1, 0], [-0.75, 0, 0.6], [0.05, 1, 0.1], 1.3),
     head: () => [-0.07, 0, 0] },
   think: { time: 3.2, face: { neutral: 0.4 }, sits: true,
-    right: () => pose([0.1, -0.02, 0.27], [0.5, -1, 0.25], [-0.35, 0.35, -1], [-0.45, 1, -0.1], 1.0),
+    right: () => pose([0.1, -0.07, 0.33], [0.6, -1, 0.1], [-0.55, 0, -0.8], [-0.12, 1, -0.12], 1.15, { point: true }),
     left: () => pose([-0.08, -0.42, 0.27], [1, -0.7, 0], [0, -0.4, -1], [-1, 0.1, 0.1], 0.35),
     head: t => [-0.06, -0.13 + sin(t * 0.9) * 0.05, 0.1], gaze: [0.7, -0.75] },
   heart: { time: 3, face: { relaxed: 0.5, happy: 0.3 }, sits: true,
-    right: () => pose([0.05, -0.24, 0.42], [1, -0.7, 0.1], [-0.25, 0, -1], [-0.75, 0.7, 0.05], 0.75),
-    left: () => pose([0.05, -0.24, 0.42], [1, -0.7, 0.1], [-0.25, 0, -1], [-0.75, 0.7, 0.05], 0.75),
+    right: () => pose([0.21, -0.2, 0.44], [1, -0.7, 0.1], [-0.5, -0.5, -0.7], [-0.8, 0.62, 0.05], 0.55),
+    left: () => pose([0.21, -0.2, 0.44], [1, -0.7, 0.1], [-0.5, -0.5, -0.7], [-0.8, 0.62, 0.05], 0.55),
     head: t => [0.05, 0, 0.09 + sin(t * 1.5) * 0.04] },
   salute: { time: 2.2, face: { happy: 0.4 }, sits: true,
     right: () => pose([0.31, 0.34, 0.2], [1, -0.15, 0.1], [-0.2, -0.9, 0.35], [-0.85, 0.5, 0.05], 0.03),
@@ -166,6 +166,10 @@ const sway = (b, wide = 0.07, more = {}) => {
     legs: feet({ up: s < 0 ? free : 0, toes: s < 0 ? free * 3 : 0, out: 0.03 }, { up: s > 0 ? free : 0, toes: s > 0 ? free * 3 : 0, out: 0.03 }), ...more };
 };
 const PEACE = { right: GESTURES.peace.right(), left: HIP };
+/** Once round on small steps. k: how far (0 to 1) */
+const around = (k, step) => ({ hips: [0, -0.02 - abs(sin(step)) * 0.012, 0, 0, 0, 0], spine: [0, 0, 0], yaw: smooth(k) * 2 * PI, legs: feet({ up: max(0, sin(step)) * 0.035 }, { up: max(0, -sin(step)) * 0.035 }), head: [-0.04, 0, 0],
+  arms: { left: WING, right: WING }, face: { happy: 0.7 } });
+const WING = pose([0.72, -0.35, 0.12], [0.3, -0.6, -1], [0, -1, 0.1], [1, -0.05, 0.2], 0.1);
 export const DANCES = {
   /** Steps, arms like a skipping rope, then waves over her head */
   steps: { time: 12.4, move(t) {
@@ -183,16 +187,14 @@ export const DANCES = {
     const hand = high ? pose([0.68, 0.72, 0.22], [0.5, -1, 0], [0, 0, 1], [0.65, 1, 0.1], 1.35, { point: true, fast: 11 }) : pose([-0.1, -0.5, 0.38], [0.8, -0.7, 0], [0, 0, -1], [-0.7, -0.8, 0.1], 1.35, { point: true, fast: 11 });
     return { ...sway(b, 0.05), arms: { [side]: hand, [other]: HIP }, head: [high ? -0.08 : 0.1, (high ? 0.18 : -0.12) * way, 0], face: { happy: 0.65 } };
   } },
+  /** Only once round, when she is asked to turn around */
+  spin: { time: 2.7, move: t => around(t / 2.4, t * 8) },
   /** Claps left and right, one slow turn, and a little bow */
   turn: { time: 12.6, move(t) {
     const b = t * beat, s = sin(b * PI / 2), hit = abs(sin(b * PI));
     if (b >= 22) return { ...sway(0), arms: HOLDS.front(0), spine: [0.36 * hill(b, 22, 23, 24, 25.2), 0, 0], head: [0.18 * hill(b, 22, 23, 24, 25.2), 0, 0], face: { relaxed: 0.5, happy: 0.2 } };
-    if (b >= 16) {
-      const k = smooth((b - 16.3) / 4.6), step = (b - 16) * PI;
-      return { hips: [0, -0.02 - abs(sin(step)) * 0.012, 0, 0, 0, 0], spine: [0, 0, 0], yaw: k * 2 * PI, legs: feet({ up: max(0, sin(step)) * 0.035 }, { up: max(0, -sin(step)) * 0.035 }), head: [-0.04, 0, 0],
-        arms: { left: pose([0.72, -0.35, 0.12], [0.3, -0.6, -1], [0, -1, 0.1], [1, -0.05, 0.2], 0.1), right: pose([0.72, -0.35, 0.12], [0.3, -0.6, -1], [0, -1, 0.1], [1, -0.05, 0.2], 0.1) }, face: { happy: 0.7 } };
-    }
-    const at = 0.045 + (1 - hit) * 0.16, high = 0.05 + abs(s) * 0.08;
+    if (b >= 16) return around((b - 16.3) / 4.6, (b - 16) * PI);
+    const at = 0.045 + (1 - hit) * 0.16, high = -0.24 + abs(s) * 0.1;
     return { ...sway(b / 2 + 0.5, 0.06), arms: { left: pose([at + s * 0.16, high, 0.4], [1, -1, 0], [-1, 0, 0], [0, 1, 0.25], 0.05), right: pose([at - s * 0.16, high, 0.4], [1, -1, 0], [-1, 0, 0], [0, 1, 0.25], 0.05) },
       head: [nods(b)[0], s * 0.1, s * 0.05], face: { happy: 0.7 } };
   } },

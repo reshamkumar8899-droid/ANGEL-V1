@@ -322,8 +322,10 @@ function step(dt) {
   rimLight.color.setHex(GLOW[currentState] || GLOW.LISTENING);
   swing(m.wind || [0, 0]);
   const parts = max(1, Math.ceil(dt / 0.034));                                  // hair and skirt stay calm when few pictures are drawn
+  for (const f of folds) for (const p of f.parts) p.bone.scale.y = 1;
   vrm.update(dt / parts);
   for (let i = 1; i < parts; i++) vrm.springBoneManager?.update(dt / parts);
+  drape();
   // How fast is she moving?
   let fast = 0;
   for (const n of ['head', 'leftHand', 'rightHand', 'leftFoot', 'rightFoot', 'hips']) {
@@ -346,6 +348,49 @@ function swing([x, y]) {
     s.gravityPower = s.gravityDir.length(); if (s.gravityPower) s.gravityDir.divideScalar(s.gravityPower);
   }
   for (const [s, power] of skirt) s.gravityPower = max(power, s.stiffness * (0.25 + strong * 1.1));
+}
+
+/** With a knee up (sitting, hopping, carried) the skirt lies around her thighs like cloth she sits on: over them in front, under them behind. */
+let folds = [];
+function findFolds(model) {
+  folds = [];
+  const root = model.humanoid.normalizedHumanBonesRoot, seen = new Set(), at = b => root.worldToLocal(b.getWorldPosition(V()));
+  for (const j of model.springBoneManager?.joints || []) {
+    let b = j.bone; while (b.parent && [...model.springBoneManager.joints].some(o => o.bone === b.parent)) b = b.parent;
+    if (seen.has(b)) continue; seen.add(b);
+    const line = [b]; while (line[line.length - 1].children.some(c => c.isBone || c.children.length || c.position.lengthSq())) line.push(line[line.length - 1].children[0]);
+    const from = at(b), to = at(line[line.length - 1]), x = from.dot(LEFT), z = from.dot(FWD) - body.middle, r = hypot(x, z) || 1;
+    if (abs(from.y - body.hipsRest.y) > body.height * 0.15 || from.y - to.y < body.height * 0.07 || r < body.height * 0.03) continue;       // it starts at her hips and hangs down
+    folds.push({ named: /skirt|dress|coat|hem|スカート/i.test(line.map(o => o.name).join()), front: z / r, side: x > 0 ? 'left' : 'right', angle: Math.atan2(x, z),
+      parts: line.slice(0, -1).map((o, i) => ({ bone: o, rest: o.quaternion.clone(), dir: line[i + 1].position.clone() })).filter(p => p.dir.length() > body.height * 0.01).map(p => ({ ...p, dir: p.dir.normalize() })) });
+  }
+  // How much longer the first part has to be to reach the knees
+  const front = folds.find(f => f.front > 0.5), first = front?.parts[0].bone, next = front?.parts[1]?.bone;
+  body.lap = first && next ? clamp((limbs.leftLeg.la + body.height * 0.035 - at(first).dot(FWD) + limbs.leftLeg.joint.dot(FWD)) / max(0.01, at(first).distanceTo(at(next))) - 1, 0, 1.1) : 0;
+  if (!folds.some(f => f.named) && (folds.length < 4 || max(...folds.map(f => f.front)) < 0.4)) folds = [];                     // a tail, not a skirt
+}
+function drape() {
+  if (!folds.length) return;
+  const thigh = {}, down = V(0, -1, 0), parent = Q(), want = V(), fold = Q();
+  for (const s of ['left', 'right']) {
+    const a = vrm.humanoid.getRawBoneNode(s + 'UpperLeg'), b = vrm.humanoid.getRawBoneNode(s + 'LowerLeg');
+    const dir = b.getWorldPosition(V()).sub(a.getWorldPosition(V())).normalize();
+    thigh[s] = { dir, up: smooth((Math.acos(clamp(-dir.y, -1, 1)) - 0.36) / 0.4) };
+  }
+  for (const f of folds) {
+    const { dir, up } = thigh[f.side], over = max(0, f.front);          // the front goes over the knees and falls down before them
+    if (up <= 0) continue;
+    f.parts.forEach((p, i) => {
+      p.bone.parent.updateWorldMatrix(true, false);
+      want.copy(dir).addScaledVector(down, i ? 0.2 + 1.3 * over : f.front < 0 ? -f.front * 0.45 : 0.1 * (1 - f.front) - 0.12 * over).normalize();
+      want.applyQuaternion(p.bone.parent.getWorldQuaternion(parent).invert());
+      const rest = p.dir.clone().applyQuaternion(p.rest);
+      fold.setFromUnitVectors(rest, want).multiply(p.rest);
+      p.bone.quaternion.slerp(fold, up);
+      if (abs(p.dir.y) > 0.8) p.bone.scale.y = 1 + up * (i ? 0.25 : clamp(0.55 + f.front, 0, 1) * body.lap);
+      p.bone.updateMatrix(); p.bone.updateMatrixWorld(true);
+    });
+  }
 }
 
 // ── Drawing: only as often as something moves ─────────────
@@ -524,7 +569,7 @@ function dress(model) {
   spines = [['spine', 0.4], ['chest', 0.35], ['upperChest', 0.25]].map(([n, k]) => [bone(n), k]).filter(([b]) => b);
   const sum = spines.reduce((a, [, k]) => a + k, 0); spines = spines.map(([b, k]) => [b, k / sum]);
   chestRest = model.humanoid.normalizedHumanBonesRoot.worldToLocal(spines[spines.length - 1][0].getWorldPosition(V()));
-  sortSprings(model);
+  sortSprings(model); findFolds(model);
   model.scene.position.y = body.baseY;
   const arm = limbs.rightArm;
   if (MATE) mate?.start({ THREE, renderer, scene, camera, vrm, body, height: body.height, hips: body.hips, floor: 0, reach: arm.reach, leg: limbs.leftLeg.reach, thigh: limbs.leftLeg.la, joint: abs(limbs.leftLeg.joint.dot(LEFT)),
