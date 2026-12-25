@@ -4005,6 +4005,8 @@ def open_page():
                 chrome,
                 f"--app={url}",
                 "--window-size=1100,720",
+                "--no-first-run",           # a Chrome nobody used yet would show its own welcome, and not her
+                "--no-default-browser-check",
                 "--disable-extensions",
                 "--disable-application-cache",
                 "--disk-cache-size=1",
