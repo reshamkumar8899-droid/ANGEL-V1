@@ -128,14 +128,18 @@ def _seconds(m) -> float:
 def _hide(angel, seconds=0.0):
     if not angel._shell:
         return "[gesture:shy] I can only hide when I'm on your desktop, Daddy. Here you can just close this window."
-    if angel._hidden:
+    if angel._hidden and not seconds:
         return "I'm hidden already, Daddy. Say \"come back\" when you want me."
-    angel._emit("hide", {})
+    if not angel._hidden:
+        angel._emit("hide", {})
     angel._hidden = True
+    angel._back_at = until = time.time() + min(seconds, 24 * 3600)
     if seconds:
-        def back(until=time.time() + min(seconds, 24 * 3600)):
-            while time.time() < until and angel._hidden:
-                time.sleep(1)
+        def back():
+            while time.time() < until:
+                if not angel._hidden or angel._back_at != until:          # called back, or a new order
+                    return
+                time.sleep(min(1, max(0, until - time.time())))
             appear(angel, 0)
         threading.Thread(target=back, daemon=True).start()
         return "Okay! I'll be back by myself, Daddy."

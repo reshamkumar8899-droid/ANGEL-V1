@@ -172,6 +172,20 @@ def test_short_orders_need_no_translation(girl, monkeypatch):
     assert not herself.meant("versteck dich") and not herself.meant("chup jao")
 
 
+def test_the_last_order_to_hide_counts(girl, monkeypatch):
+    girl._hidden = True
+    waits = []
+    monkeypatch.setattr(herself.threading, "Thread", lambda target, daemon: type("T", (), {"start": lambda self: waits.append(target)})())
+    assert "by myself" in herself.answer(girl, "hide for 1 minute") and "by myself" in herself.answer(girl, "hide for 2 minutes")      # also when she is hidden already
+    came, clock = [], [angel.time.time()]
+    monkeypatch.setattr(herself, "appear", lambda *a: came.append(clock[0]))
+    monkeypatch.setattr(herself, "time", type("Clock", (), {"time": lambda: clock[0], "sleep": lambda s: clock.__setitem__(0, clock[0] + max(s, 0.01))}))
+    waits[0]()
+    assert not came                                                             # the last order counts
+    waits[1]()
+    assert len(came) == 1
+
+
 def test_hiding_for_some_minutes_and_ways_back(girl):
     m = herself.HIDE.fullmatch("hide for half an hour")
     assert herself._seconds(m) == 1800 and herself._seconds(herself.HIDE.fullmatch("go away for 20 minutes")) == 1200
