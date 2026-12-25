@@ -4,6 +4,7 @@
 import { doing, drive, look, rest, wake, wear } from './avatar.js?v=25';
 import { DANCES, GESTURES, between, clamp, drift, hill, kneeling, leg, pose, sitting, smooth, typing } from './moves.js?v=25';
 import { board, boardClose, boardEvent, boardFrame, boardSide } from './board.js?v=25';
+import { give, isAvatar } from './give.js?v=25';
 import { hideMenu, showMenu } from './menu.js?v=25';
 
 const api = window.angelOverlay || {           // lets the page also open in a normal browser, for tests
@@ -34,7 +35,7 @@ let yaw = 0, roll = 0, fellFrom = -1e4, landed = false;
 let sitSide = 1, surface = null, walkTo = 0, hop = null, job = null, calmUntil = 0;
 let mouse = { x: -999, y: -999 }, grab = null, pat = 0, patted = 0, speaking = false, gaming = false, talkKey = true;
 let seat = null, pace = 0, swing = 0, swingV = 0, lifts = [], crossFor = 0, feel = null, feelNext = 5, faceNow = {};
-let state = 'LISTENING', stateFor = 0, asleep = 0, sleepy = '', dance = null, wish = null, aside = null, covered = false, locked = false, battery = false, posing = {};
+let state = 'LISTENING', stateFor = 0, asleep = 0, sleepy = '', toldAt = -99, dance = null, wish = null, aside = null, covered = false, locked = false, battery = false, posing = {};
 const hipH = () => rig.hips * P;               // hips above the soles
 const headY = () => y - (rig.shoulder - rig.hips + (rig.height - rig.shoulder) * 0.56) * P;        // the middle of her face, when she is upright
 const quiet = ['stand', 'sit', 'walk'];
@@ -273,8 +274,8 @@ function update(dt) {
   const attention = speaking || hearing || gaming || board.writing || clock < calmUntil || composer.classList.contains('open');
 
   if ([...quiet, 'land', 'dance', 'peek'].includes(mode) && !ride()) startFall();
-  if (asleep && (speaking || hearing || patted > 0 || board.open || composer.classList.contains('open'))) wakeUp();
-  if (wish && quiet.includes(mode) && mode !== 'walk') { const [what, until] = wish; if (clock > until) wish = null; else if (!speaking) { wish = null; act(what); } }
+  if (asleep && (speaking && clock - toldAt > 14 || hearing || patted > 0 || board.open || composer.classList.contains('open'))) wakeUp();
+  if (wish && quiet.includes(mode) && mode !== 'walk') { const [what, until, from = 0] = wish; if (clock > until) wish = null; else if (!speaking && clock > from) { wish = null; if (what === 'sleep') fallAsleep('told'); else act(what); } }
 
   if (mode === 'fall') {
     const soft = calm.matches;                                    // reduced motion: she comes down upright and slowly
@@ -389,7 +390,7 @@ function update(dt) {
   moving = hypot(vX, vY);
   return out;
 }
-let airX = 0, airY = 0, moving = 0;
+let airX = 0, airY = 0, moving = 0, nearAt = 0;
 
 /** Sitting: legs over an edge, or on her knees on the ground. Asleep she nods off. */
 function sit(dt, out, attention) {
@@ -436,7 +437,7 @@ function startFall() { fellFrom = y; vy = 0; surface = null; hop = null; seat = 
 /** what: "dance" or one of the dances, "sleep", "wake", "sit", "stand", "turn", "hop", "left", "right", "corner", "here", "stop", or a gesture. Returns nothing: when it can't be now, it comes a little later. */
 export function act(what) {
   if (!rig) return;
-  if (what === 'sleep') return fallAsleep('told');
+  if (what === 'sleep') { toldAt = clock; wish = ['sleep', clock + 30, clock + 2.5]; return; }           // first she says good night
   if (what === 'wake') return wakeUp(true);
   if (what === 'stop') { wish = null; if (mode === 'dance') go('stand', 5); else if (mode === 'walk') walkTo = x + sign(walkTo - x) * min(abs(walkTo - x), H * 0.1); return; }
   wakeUp();
@@ -696,7 +697,7 @@ if (api.shape) setInterval(showParts, 50);
 let ignores = null, cursor = '';
 function hover() {
   part = onHer(mouse.x, mouse.y);
-  const ignore = !(grab || part || overUi(mouse.x, mouse.y)), c = grab ? 'grabbing' : part ? 'grab' : '';
+  const ignore = !(grab || board.held || part || overUi(mouse.x, mouse.y)), c = grab ? 'grabbing' : part ? 'grab' : '';
   if (ignore !== ignores) api.setIgnoreMouse(ignores = ignore);                    // only news goes to the program around her
   if (c !== cursor) canvas.style.cursor = document.body.style.cursor = cursor = c;
 }
@@ -706,6 +707,7 @@ api.onCursor((mx, my) => {
   mouse = { x: mx, y: my };
   if (moved > 3) handMoved = performance.now();
   if (!moved) return;
+  if (hypot(mx - x, my - y) < H * 1.2) { nearAt = performance.now(); wake(); }
   if (rig && !grab) hover();
   if (grab) wake();
   if (part === 'head' && !grab && moved < 200) {
@@ -825,9 +827,35 @@ const set = (name, value) => send({ type: 'set', name, value });
 function useSetting(name, value) {
   if (name === 'SIZE' && value in SIZES && value !== size) setSize(value);
   if (name === 'AVATAR') wear(value);
+  if (name === 'THEME') { theme = value; paintTheme(); }
+  if (name === 'TEXT_SIZE') { document.documentElement.style.setProperty('--text', { large: 1.2, larger: 1.45 }[value] || 1); showWords(0); }
   if (name === 'SPEAK') aloud = value === 'on';
   if (name === 'TALK_KEY') { talkKey = value === 'on'; api.setGame(gaming || !talkKey); }
 }
+let theme = 'system';
+const light = matchMedia('(prefers-color-scheme: light)');
+const paintTheme = () => { document.documentElement.dataset.theme = theme === 'light' || theme === 'dark' ? theme : light.matches ? 'light' : 'dark'; };
+light.addEventListener('change', paintTheme);
+paintTheme();
+
+// ── A new avatar, dropped on her ──────────────────────────
+let giving = null;
+const files = e => [...e.dataTransfer?.items || []].some(i => i.kind === 'file');
+addEventListener('dragover', e => {
+  if (!files(e)) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+  if (rig && !feel) setFeel({ surprised: 0.3, happy: 0.3 }, [0.05, 0, 0.08], 1);
+});
+addEventListener('drop', e => {
+  if (!files(e)) return;
+  e.preventDefault();
+  const file = [...e.dataTransfer.files].find(isAvatar);
+  if (!file) return;
+  if (giving) return window.mateSay('One moment, another one is still on its way.');
+  window.mateSay('Ooh, for me? Let me try that on...');
+  giving = give(file, send, () => {}, why => { giving = null; if (why) window.mateSay(why); });
+});
+
 /** Older versions kept these two in this window. */
 function moveOldSettings() {
   if (localStorage.mateSize in SIZES) set('SIZE', localStorage.mateSize);
@@ -839,17 +867,25 @@ function setSize(s) {
   if (rig) resize();
   if (rig && surface && mode !== 'hop') { y = restY(mode === 'sit'); if (mode === 'walk') startSteps(); }
 }
+let place3 = 0;                                 // the bubble stays on its side, so it doesn't jump back and forth
 function placeUi() {
   const cloud = $('mateSeat'), onSeat = surface?.id === 'seat' && (mode === 'sit' || mode === 'stand');
   cloud.classList.toggle('open', onSeat);
   if (onSeat) { cloud.style.width = H * 0.34 + 'px'; cloud.style.left = x + 'px'; cloud.style.top = surface.y + H * 0.012 + 'px'; }
   if (bubble.classList.contains('open')) {
     if (clock > hideAt && !asking && !speaking) bubble.classList.remove('open');
-    const w = bubble.offsetWidth, h = bubble.offsetHeight, above = headY() - H * 0.17 - h;
-    const beside = above < 8;                 // no room above her head
-    const right = x + H * 0.24 + w < innerWidth;
-    bubble.style.left = clamp(beside ? (right ? x + H * 0.24 : x - H * 0.24 - w) : x - w / 2, 8, innerWidth - w - 8) + 'px';
-    bubble.style.top = clamp(beside ? headY() - h / 2 : above, 8, innerHeight - h - 8) + 'px';
+    // Above her head, else next to her, else at her feet: wherever the least of her face, the screen's edge and the board is in the way
+    const w = bubble.offsetWidth, h = bubble.offsetHeight, face = headY(), r = H * 0.17, side = max(H * 0.24, r + 8), b = $('mateBoard');
+    const wall = b.classList.contains('open') ? [b.offsetLeft, b.offsetTop, b.offsetLeft + b.offsetWidth, b.offsetTop + b.offsetHeight] : null;
+    const over = (l, t, [x0, y0, x1, y1]) => max(0, min(l + w, x1) - max(l, x0)) * max(0, min(t + h, y1) - max(t, y0));
+    let best = null;
+    [[x - w / 2, face - r - h], [x + side, face - h / 2], [x - side - w, face - h / 2], [x - w / 2, face + r]].forEach(([l, t], n) => {
+      l = clamp(l, 8, max(8, innerWidth - w - 8)); t = clamp(t, 8, max(8, innerHeight - h - 8));
+      const cost = over(l, t, [x - r * 0.95, face - r * 0.95, x + r * 0.95, face + r * 0.95]) * 9 + (wall ? over(l, t, wall) : 0) + (n === place3 ? 0 : 60) + n * 30;
+      if (!best || cost < best[0]) best = [cost, l, t, n];
+    });
+    place3 = best[3];
+    bubble.style.left = Math.round(best[1]) + 'px'; bubble.style.top = Math.round(best[2]) + 'px';
   }
   const ear = $('mateEar'), said = $('mateHeard');
   if (hearing) { ear.style.left = x + H * 0.13 + 'px'; ear.style.top = headY() - H * 0.1 + 'px'; }
@@ -887,16 +923,18 @@ window.mateEvent = msg => {
     moveOldSettings();
     if (rig) send({ type: 'mate' });
   }
+  if (['avatar_next', 'avatar_added', 'trouble'].includes(msg.type)) giving?.(msg);
   if (msg.type === 'lips') { window.angelLips(msg); wake(); }
   if (msg.type === 'act') act(msg.what);
   if (msg.type === 'away') { if (msg.on) fallAsleep('away'); else if (sleepy !== 'told') wakeUp(true); }
   if (msg.type === 'unseen') { locked = msg.on; wake(); }
   if (msg.type === 'setting') useSetting(msg.name, msg.value);
   if (msg.type === 'come_back') hello();
-  if (msg.type === 'game') { gaming = msg.on; api.setGame(gaming || !talkKey); }
+  wake();
+  if (msg.type === 'game') { gaming = msg.on; nearAt = performance.now(); api.setGame(gaming || !talkKey); }
   if (msg.type === 'ear') { hearing = msg.on; $('mateEar').classList.toggle('open', hearing); }
   if (msg.type === 'notice') { $('mateHeard').textContent = msg.text; $('mateHeard').classList.add('open'); heardUntil = clock + 5; }
-  if (['heard', 'message', 'confirm', 'doing', 'board'].includes(msg.type)) wakeUp();
+  if (['heard', 'confirm', 'doing', 'board'].includes(msg.type) || msg.type === 'message' && clock - toldAt > 14) wakeUp();
   if (msg.type === 'heard') { $('mateHeard').textContent = msg.text; $('mateHeard').classList.add('open'); heardUntil = clock + 4; calmUntil = clock + 4; }
   if (msg.type === 'confirm') { asking = true; bubble.classList.add('open', 'asking'); setWorking(false); }
   if (msg.type === 'confirm_done') { asking = false; bubble.classList.remove('asking'); hideAt = 0; if (job) setWorking(true); }
@@ -910,13 +948,13 @@ addEventListener('resize', () => setPlace(place));               // the new size
 
 const driver = {
   update, after,
-  state(s) { if (s !== state) stateFor = 0; state = s; speaking = s === 'SPEAKING' || s === 'REMINDER'; if (speaking || s === 'THINKING') wakeUp(); },
+  state(s) { if (s !== state) stateFor = 0; state = s; speaking = s === 'SPEAKING' || s === 'REMINDER'; if (speaking && clock - toldAt > 14 || s === 'THINKING') wakeUp(); },
   /** Milliseconds between two pictures: as many as her movement needs, few while she rests, none when nobody can see her. */
   gap() {
     if (locked && !job) return 0;
     if (!rig || job || grab) return 16;
     const fast = max(moving, rig.body.moving * P), least = battery ? 25 : 16;
-    if (gaming && !speaking && !hearing && quiet.includes(mode) && mode !== 'walk') return 125;
+    if (gaming && !speaking && !hearing && quiet.includes(mode) && mode !== 'walk' && wordsAt >= words.length) return performance.now() - nearAt > 4000 ? 0 : 125;       // a game or a film has the whole screen: she holds still until somebody needs her
     if (!quiet.includes(mode) || mode === 'walk') return least;
     if (speaking || patted > 0 || board.writing || wordsAt < words.length) return clamp(1100 / fast, least, 33);
     return clamp(1100 / fast, least, asleep > 12 ? 100 : battery ? 80 : 50);

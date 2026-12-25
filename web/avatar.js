@@ -534,7 +534,7 @@ export async function wear(name) {
     if (gltf) VRMUtils.deepDispose(gltf.scene);
     if (mine !== asked) return false;
     wearing = before;
-    window.angelSend?.({ type: 'avatar_failed', name, why: String(e.message).slice(0, 160) });
+    window.angelSend?.({ type: 'avatar_failed', name, why: String(e.message).slice(0, 160), now: before || 'Angel' });
     if (!vrm && name !== 'Angel') return wear('Angel');
     if (!vrm) tag.textContent = 'NO 3D MODEL';
     return false;
@@ -616,6 +616,7 @@ window.setAvatarState = state => {
 };
 window.angelLips = msg => { if (msg.plan) lips.start(msg.plan, seconds() + (msg.wait || 0)); else lips.stop(); if (msg.text) feel(msg.text); };
 window.angelFeel = feel;
+window.angelWake = wake;
 window.wearAvatar = wear;
 window.playGestures = names => {
   for (const n of Array.isArray(names) ? names : []) if (Object.hasOwn(GESTURES, n) && queue.length < 4) queue.push(n);

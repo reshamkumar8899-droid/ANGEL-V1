@@ -8,6 +8,7 @@ import datetime
 import difflib
 import hashlib
 import http.server
+import inspect
 import json
 import os
 import queue
@@ -1072,6 +1073,7 @@ class AngelEngine:
         self._mate        = None                # the desktop window's connection, when it is open
         self._shell       = None                # the program around her window: it stays when she is hidden
         self._hidden      = False
+        self._lips, self._piece = {}, {}        # for every sound that is ready: the plan for her mouth, and the words
         self._watching    = False               # looks for games while she is hidden
         self._own_pids    = {os.getpid()}       # never click on Angel herself
         self._glide_id    = 0
@@ -2715,8 +2717,10 @@ class AngelEngine:
         else:
             windows = desk.windows
         last = game = None
+        company = looks.Company(self)
         while self._mate is client:
             try:
+                company.look(bool(game))
                 playing = self._in_game()       # then the window leaves Ctrl+Space and the graphics card to the game
                 if playing != game:
                     game = playing
@@ -2823,7 +2827,7 @@ class AngelEngine:
         """Her commands are English. For other languages the brain turns a request into English,
         or answers right away when it is only talk: then this returns None."""
         if (languages.english(message) and not languages.HINGLISH.search(message)) or not self._client or (
-                not languages.HINGLISH.search(message) and (parse_pc_command(message) or steps_in(message) or herself.meant(message))):
+                not languages.HINGLISH.search(message) and (parse_pc_command(message) or steps_in(message) or herself.meant(message) or looks.meant(message))):
             self._tongue = ""
             return message
         if not self._luna_ready():
@@ -3189,6 +3193,7 @@ class AngelEngine:
         try:
             panel.eleven_to_file(text, tmp, stop=self._interrupt.is_set)
             if not self._interrupt.is_set():
+                self._piece[tmp] = text
                 self._play(tmp)
         except Exception as e:
             print(f"[Angel] ElevenLabs: {type(e).__name__}: {str(e)[:120]}")
@@ -3204,7 +3209,8 @@ class AngelEngine:
 
     async def _edge_to_file(self, text: str, path: str, voice=""):
         import edge_tts
-        stream = edge_tts.Communicate(text, voice or self._voice_for(text), **self.VOICE_STYLE).stream()
+        timed = {"boundary": "WordBoundary"} if "boundary" in inspect.signature(edge_tts.Communicate.__init__).parameters else {}      # older ones always tell the words
+        stream, words, size = edge_tts.Communicate(text, voice or self._voice_for(text), **self.VOICE_STYLE, **timed).stream(), [], 0
         with open(path, "wb") as f:
             while True:
                 chunk = asyncio.ensure_future(anext(stream, None))
@@ -3216,9 +3222,13 @@ class AngelEngine:
                     await asyncio.wait({chunk}, timeout=0.1)
                 chunk = chunk.result()
                 if chunk is None:
+                    self._lips[path] = looks.lips(words or looks.spread(text, size / 6000))         # 48 kbit/s
                     return
                 if chunk["type"] == "audio":
                     f.write(chunk["data"])
+                    size += len(chunk["data"])
+                elif chunk["type"] == "WordBoundary":
+                    words.append((chunk["offset"] / 1e7, chunk["duration"] / 1e7, chunk["text"]))
 
     def _kept_line(self, text: str) -> str:
         """Where the sound of one of her fixed lines is kept ("Yes, Daddy?"). Nothing from a conversation is kept."""
@@ -3236,10 +3246,12 @@ class AngelEngine:
             if turn != self._lines_turn:                # something else was chosen meanwhile
                 return
             path = self._kept_line(text)
-            if not path or os.path.exists(path):        # "": she calls the user something else now
+            if not path or os.path.exists(path) and os.path.exists(path + ".lips"):        # "": she calls the user something else now
                 continue
             try:
                 asyncio.run(self._edge_to_file(text, path + ".part"))
+                with open(path + ".lips", "w", encoding="ascii") as f:
+                    f.write(self._lips.pop(path + ".part", ""))
                 os.replace(path + ".part", path)
             except Exception:
                 time.sleep(5)
@@ -3251,6 +3263,11 @@ class AngelEngine:
         keep = self._kept_line(text)
         if keep and os.path.exists(keep):           # one of her own lines: no waiting
             shutil.copyfile(keep, path)
+            try:
+                with open(keep + ".lips", encoding="ascii") as f:
+                    self._lips[path] = f.read(5000)
+            except (OSError, ValueError):
+                pass
             return path
         usual = (settings.MEN if settings.man() else settings.WOMEN)[0][0]
         other = [usual] if self._voice_for(text) == self.EDGE_VOICE != usual else []
@@ -3264,9 +3281,14 @@ class AngelEngine:
                     raise
         return path
 
+    def _mouth(self, path: str):
+        """The sound starts now: she talks, and her mouth knows the words."""
+        self._emit("status", {"state": "SPEAKING"})
+        self._emit("lips", {"plan": self._lips.pop(path, ""), "text": self._piece.pop(path, "")})
+
     def _play(self, path: str):
         if sys.platform == "darwin":            # stopping pygame's sound can lock up the whole program on a Mac
-            self._emit("status", {"state": "SPEAKING"})
+            self._mouth(path)
             return desk.play(path, self._interrupt.is_set, settings.number("VOICE_VOLUME") / 100)
         try:
             import pygame
@@ -3274,8 +3296,8 @@ class AngelEngine:
                 pygame.mixer.init()
             pygame.mixer.music.load(path)
             pygame.mixer.music.set_volume(settings.number("VOICE_VOLUME") / 100)
-            self._emit("status", {"state": "SPEAKING"})
             pygame.mixer.music.play()
+            self._mouth(path)
             while pygame.mixer.music.get_busy():
                 if self._interrupt.is_set():
                     pygame.mixer.music.stop()
@@ -3283,11 +3305,11 @@ class AngelEngine:
             pygame.mixer.music.unload()             # release the file before it is deleted
         except ImportError:
             if os.name != "nt":
-                self._emit("status", {"state": "SPEAKING"})
+                self._mouth(path)
                 desk.play(path, self._interrupt.is_set, settings.number("VOICE_VOLUME") / 100)
                 return
             safe = path.replace("'", "''")
-            self._emit("status", {"state": "SPEAKING"})
+            self._mouth(path)
             subprocess.run(
                 ["powershell", "-NoProfile", "-c",
                  f"Add-Type -AssemblyName PresentationCore; "
@@ -3321,7 +3343,9 @@ class AngelEngine:
                 if self._interrupt.is_set():
                     break
                 try:
-                    ready.put(self._fetch_voice(piece))
+                    path = self._fetch_voice(piece)
+                    self._piece[path] = piece
+                    ready.put(path)
                 except Exception as e:
                     ready.put(e)
                     break
@@ -3343,6 +3367,8 @@ class AngelEngine:
                 print(f"[Angel] Playing sound: {e}")
                 return spoke
             finally:
+                self._lips.pop(path, None)
+                self._piece.pop(path, None)
                 try:
                     os.remove(path)
                 except OSError:
@@ -3431,6 +3457,11 @@ class SilentHandler(http.server.SimpleHTTPRequestHandler):
 
     def log_message(self, *a):
         pass   # suppress request logs
+
+    def translate_path(self, path):
+        if path.startswith("/avatars/"):        # not in the web folder: these belong to the user
+            return looks.served(urllib.parse.unquote(path.split("?")[0][9:])) or os.path.join(WEB_DIR, "no such file")
+        return super().translate_path(path)
 
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")

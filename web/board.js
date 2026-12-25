@@ -8,7 +8,7 @@ const KINDS = ['note', 'text', 'number', 'word'];
 
 let kind = '', goal = '', shown = 0, lines = [], final = '', hideIn = 0, step = null, stepShown = 0;
 const box = () => $('mateBoard'), body = () => $('boardBody');
-export const board = { get open() { return box().classList.contains('open'); }, get writing() { return kind === 'code' && !final && this.open; }, get kind() { return kind; } };
+export const board = { get open() { return box().classList.contains('open'); }, get writing() { return kind === 'code' && !final && this.open; }, get kind() { return kind; }, get held() { return !!hold; } };
 
 /** Up to where the text is shown: whole words only. */
 function wordEnd(text, n) {
@@ -116,13 +116,29 @@ export function boardFrame(dt, at) {
     body().scrollTop = body().scrollHeight;
   }
   const w = box().offsetWidth, h = box().offsetHeight;
+  if (kind !== 'steps' && put) return stand(put.x, put.y);
   let left = innerWidth - w - 16, top = innerHeight - h - 16;      // steps: in the corner, away from the work
   if (kind === 'code') {
     left = at.x + at.room + w + 8 < innerWidth ? at.x + at.room : at.x - at.room - w;
     top = at.y - h * 0.55;
   } else if (at.x > innerWidth - w - 16 - at.room && at.y > innerHeight - h - at.room * 2) left = 16;      // she is standing there
-  box().style.left = Math.min(Math.max(8, left), innerWidth - w - 8) + 'px';
-  box().style.top = Math.min(Math.max(8, top), innerHeight - h - 8) + 'px';
+  stand(left, top);
 }
+/** Always whole on the screen */
+function stand(left, top) {
+  box().style.left = Math.max(8, Math.min(left, innerWidth - box().offsetWidth - 8)) + 'px';
+  box().style.top = Math.max(8, Math.min(top, innerHeight - box().offsetHeight - 8)) + 'px';
+}
+// The user can take it by its title and put it anywhere. It stays there until she is started again; a double click lets it stand next to her once more.
+let put = null, hold = null;
+const title = box().querySelector('header');
+title.addEventListener('pointerdown', e => {
+  if (e.button || e.target.closest('button')) return;
+  hold = { x: e.clientX - box().offsetLeft, y: e.clientY - box().offsetTop };
+  title.setPointerCapture(e.pointerId);
+});
+title.addEventListener('pointermove', e => { if (hold) { put = { x: e.clientX - hold.x, y: e.clientY - hold.y }; stand(put.x, put.y); } });
+for (const end of ['pointerup', 'pointercancel']) title.addEventListener(end, () => { if (hold && put) put = { x: box().offsetLeft, y: box().offsetTop }; hold = null; });
+title.addEventListener('dblclick', () => { put = null; });
 export const boardSide = x => box().offsetLeft + box().offsetWidth / 2 < x ? 'right' : 'left';     // she faces us
 export const boardClose = close;

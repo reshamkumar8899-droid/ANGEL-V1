@@ -107,7 +107,7 @@ function createWindow() {
   const timer = setInterval(() => {
     if (win !== w || SHAPED) return;
     const p = screen.getCursorScreenPoint(), b = w.getBounds();
-    w.webContents.send('cursor', x = p.x - b.x, y = p.y - b.y);
+    if (p.x - b.x !== x || p.y - b.y !== y) w.webContents.send('cursor', x = p.x - b.x, y = p.y - b.y);
   }, 16);
   win.on('closed', () => {
     clearInterval(timer);
@@ -154,6 +154,7 @@ app.on('before-quit', () => { leaving = true; });
 ipcMain.handle('place', () => {
   const at = { ...place(), type: typeNext };
   typeNext = false;
+  later(300, aside);
   return at;
 });
 ipcMain.on('shape', (_e, parts) => { if (SHAPED && win && Array.isArray(parts) && parts.length) win.setShape(parts); });
@@ -162,6 +163,12 @@ function quit() { leaving = true; app.quit(); }
 // ── Her settings: a normal window ─────────────────────────
 let book = null;
 const kept = () => path.join(app.getPath('userData'), 'settings-window.json');
+/** She doesn't stand in front of her own settings: her page hears where they are. */
+function aside() {
+  if (!win) return;
+  const open = book && book.isVisible() && !book.isMinimized(), b = open && book.getBounds(), h = win.getBounds();
+  win.webContents.send('aside', open ? { x0: b.x - h.x, y0: b.y - h.y, x1: b.x - h.x + b.width, y1: b.y - h.y + b.height } : null);
+}
 /** Where the user left it, when that is still on a screen */
 function lastPlace() {
   try {
@@ -209,7 +216,9 @@ function openSettings(page) {
   });
   w.webContents.on('render-process-gone', (_e, d) => { note(`settings stopped: ${d.reason}`); w.destroy(); });
   w.on('close', () => { try { fs.writeFileSync(kept(), JSON.stringify({ ...w.getNormalBounds(), large: w.isMaximized() })); } catch {} });
-  w.on('closed', () => { if (book === w) book = null; });
+  w.on('closed', () => { if (book === w) book = null; aside(); });
+  let soon = null;
+  for (const change of ['show', 'hide', 'minimize', 'restore', 'move', 'resize']) w.on(change, () => { clearTimeout(soon); soon = later(200, aside); });
 }
 
 // ── Notices, while she is hidden ──────────────────────────

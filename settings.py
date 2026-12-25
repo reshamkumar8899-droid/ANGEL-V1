@@ -157,7 +157,10 @@ ROWS = [
     Row("OPENAI_MODEL", "brain", "text", "Model", "The name of the model, as the service writes it.", "gpt-4o-mini", clean=lambda value: value.strip()[:120], apply=lambda engine, value: engine.use_backend(),
         group="Backup brain", when=("LLM_BACKEND", "openai")),
 
-    Row("SIZE", "looks", "choice", "Her size", "", "Medium", (("Small", "Small"), ("Medium", "Medium"), ("Large", "Large")), apply=_no_apply),
+    Row("SIZE", "looks", "choice", "Her size", "", "Medium", tuple((s, s) for s in ("Tiny", "Small", "Medium", "Large", "Extra large")), apply=_no_apply),
+    Row("AVATAR", "looks", "choice", "Who she is", "Drop a .vrm file on her or on this window, and she can wear it. It stays on this computer.", "Angel", lambda: __import__("looks").avatars(), apply=_no_apply),
+    Row("THEME", "looks", "choice", "Colors", "Of this window, her speech bubble and her board.", "system", (("system", "Like the system"), ("dark", "Dark"), ("light", "Light")), apply=_no_apply),
+    Row("TEXT_SIZE", "looks", "choice", "Text size", "In her speech bubble and on her board.", "normal", (("normal", "Normal"), ("large", "Large"), ("larger", "Larger")), apply=_no_apply),
 
     Row("KEEP_JOBS", "activity", "switch", "Remember what she did", "The last 500 jobs, only on this computer. Off: nothing new is written down.", "on", apply=_no_apply),
     Row("WELCOMED", "you", "text", "Has seen the welcome", shown=False, apply=_no_apply),
@@ -233,7 +236,7 @@ def save(name: str, text: str):
 
 def chosen() -> dict:
     """What her window needs to know"""
-    return {name: value(name) for name in ("CALL_ME", "CHATTY", "SPEAK", "LISTEN", "SIZE", "MANNER", "TALK_KEY")}
+    return {name: value(name) for name in ("CALL_ME", "CHATTY", "SPEAK", "LISTEN", "SIZE", "MANNER", "TALK_KEY", "AVATAR", "THEME", "TEXT_SIZE")}
 
 
 def view(engine) -> dict:
@@ -289,7 +292,8 @@ def change(engine, name: str, text: str):
 # ── The settings window ───────────────────────────────────
 MESSAGES = {"settings": lambda engine, msg, tell: tell(view(engine)), "welcomed": lambda engine, msg, tell: change(engine, "WELCOMED", "on"),
             **{name: name for name in ("listen_to", "level", "look_for_microphones", "brain", "get_model", "try_service", "permissions", "ask_permission", "memory", "remember", "tick", "forget",
-                                       "chats", "forget_chats", "save_chats", "jobs", "forget_jobs", "show_file", "licences")}}
+                                       "chats", "forget_chats", "save_chats", "jobs", "forget_jobs", "show_file", "licences")},
+            "avatar_piece": lambda engine, msg, tell: __import__("looks").piece(engine, msg, tell), "avatar_failed": lambda engine, msg, tell: __import__("looks").failed(engine, msg, tell)}
 
 
 def message(engine, msg: dict, tell):

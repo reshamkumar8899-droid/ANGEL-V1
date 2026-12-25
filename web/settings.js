@@ -686,7 +686,32 @@ function about() {
   el('section', {}, el('h2', {}, 'Free and open'), el('p', { class: 'lead' }, 'Angel is free, and everyone may read and change how she works.'), el('div', { class: 'do' }, link('Her page on GitHub', 'https://github.com/reshamkumar8899-droid/ANGEL-V1'), button('Show the licences', () => send('licences'))), papers)] };
 }
 
+/** Her other looks: a list with who made them, and a place to drop a new one */
+function looks() {
+  let giving = null;
+  const said = el('p', { class: 'help', role: 'status' }), pick = el('input', { type: 'file', accept: '.vrm', hidden: true, onchange: () => { if (pick.files[0]) take(pick.files[0]); pick.value = ''; } });
+  const say = (text, bad) => { said.textContent = text; said.className = bad ? 'wrong' : 'help'; };
+  async function take(file) {
+    if (giving) return;
+    const { give, isAvatar } = await import('./give.js?v=25');
+    if (!isAvatar(file)) return say("That isn't a .vrm file. Avatars for her end in .vrm.", true);
+    if (ws?.readyState !== 1) return say("Angel isn't open, so I can't give it to her.", true);
+    say('Bringing it to her...');
+    giving = give(file, m => send(m.type, m), far => say(`Bringing it to her... ${Math.round(far * 100)} %`), why => { giving = null; say(why || 'Done. That is how she looks now.', !!why); if (!why) send('settings'); });
+  }
+  waiting.avatar_next = waiting.avatar_added = m => giving?.(m);
+  waiting.trouble = m => !!giving?.(m);
+  const drop = el('div', { class: 'drop' }, el('div', {}, el('b', {}, 'Another avatar'), el('p', { class: 'help' }, 'Drop a .vrm file here, up to 80 MB. You can make one in VRoid Studio, or find free ones on VRoid Hub. Look at what its maker allows.')), button('Choose a file', () => pick.click()), pick);
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) take(e.dataTransfer.files[0]); };
+  return { rows: { AVATAR: { control: (r, how) => KINDS.options(r, how) } }, after: { AVATAR: el('div', {}, drop, said) } };
+}
+// A file that misses the place must not open in this window
+for (const kind of ['dragover', 'drop']) addEventListener(kind, e => e.preventDefault());
+
 const pages = {
+  looks,
   voice: () => ({ rows: voiceRows() }),
   hearing: () => ({ first: el('section', {}, ears()), after: { MICROPHONE: el('div', { class: 'do' }, button('Look for new microphones', () => { send('look_for_microphones'); toast('Looking...'); }, 'plain small flush')) } }),
   brain: () => {
