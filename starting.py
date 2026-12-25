@@ -30,9 +30,12 @@ _log_lock = threading.RLock()                    # Python can clean up something
 _last = "", 0.0                                 # the newest line, and when
 
 
+KEYS = {}               # the keys from .env. They aren't in os.environ, because every program she opens gets a copy of that
+
+
 def clean(line: str) -> str:
     """Without keys, and without the name of the user in a path"""
-    for name, value in os.environ.items():
+    for name, value in [*os.environ.items(), *KEYS.items()]:
         if len(value) > 7 and re.search(r"KEY|TOKEN|SECRET|PASSW", name.upper()):
             line = line.replace(value, "***")
     line = re.sub(r"\b(?:sk|xai|gsk|AIza)[-_\w]{12,}", "***", line)

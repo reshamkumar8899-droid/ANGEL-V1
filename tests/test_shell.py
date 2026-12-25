@@ -234,7 +234,7 @@ def test_her_window_gets_what_it_missed(girl, monkeypatch):
     girl._answer, girl._question = "waiting", "Should I delete it, Daddy?"
     monkeypatch.setattr(soul, "name", lambda: "Sam")
     _, words, ask = herself.missed(girl)
-    assert (words["type"], words["content"], ask) == ("message", "Should I delete it, Sam?", {"type": "confirm", "text": "Should I delete it, Sam?"})
+    assert (words["type"], words["content"], ask) == ("message", "Should I delete it, Sam?", {"type": "confirm", "text": "Should I delete it, Sam?", "id": girl._asking})
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows only")

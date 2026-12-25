@@ -228,8 +228,8 @@ def parse(message: str):
         want.folder = ""
     want.public = want.one in ("picture", "video", "sound file", "book")
     want.words = [w for w in re.findall(r"[^\W_]+(?:['’][^\W_]+)?", rest) if w.lower() not in _FILL]
-    if len(want.words) > 6 or sum(map(len, want.words)) > 60:
-        return None
+    if len(want.words) > 6 or sum(map(len, want.words)) > 60 or re.fullmatch(r"(?:(?:the|my|\d+|ten|five|three) )*(?:big|larg|small|heavi|long|old)(?:g?est|est|iest)", " ".join(want.words), re.I):
+        return None                             # "the largest file": that is not its name
     if kind or here:
         if not want.words and not want.newest and want.since is None and not (want.folder and want.one not in ("file", "download")):
             return None                         # "open the file": which one?

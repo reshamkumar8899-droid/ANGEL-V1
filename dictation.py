@@ -316,8 +316,8 @@ class Dictation:
     def _is_order(self, text: str) -> bool:
         """"Angel, what time is it?" in the middle of a dictation is for her. "Angel, I love you" may be the letter."""
         import angel as home
-        text = text.strip()
-        return bool(self.angel._reminders.plan(text) or home.skills.known_order(text) or home.controls.mine(text) or home.herself.meant(text) or home.parse_pc_command(text) or home.steps_in(text))
+        text, pc = text.strip(), home.parse_pc_command(text.strip())
+        return bool(self.angel._reminders.plan(text) or self.angel._reminders.order(text, act=False) or home.settings.meant(text) or home.skills.known_order(text) or home.controls.mine(text) or home.herself.meant(text) or pc and pc[0] != "reaction" or home.steps_in(text))
 
     # ── the thread that types ──
     def _work(self, turn: int):

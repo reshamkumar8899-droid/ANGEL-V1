@@ -181,7 +181,7 @@ _POWER = (
 )
 _OFFS = r"(?:(?:the|that|my|a) )?(?:(?:planned|scheduled|automatic) )?(?:shut(?:ting)? ?down|restart(?:ing)?|re ?boot(?:ing)?|power(?:ing)? ?off|turning off|sleep(?:ing)?(?: timer)?|log(?:ging)? ?(?:out|off)(?: me)?)"
 _CALL_OFF = re.compile(rf"(?:cancel|stop|abort|call off|forget(?: about)?|undo|don't do) {_OFFS}(?: (?:timer|plan|{_PC}))?|(?:don't|do not|never ?mind,? don't|no,? don't) (?:shut ?down|restart|re ?boot|turn off|switch off|power off|shut off|go to sleep(?= )|turn|shut|switch|log me out|log out)(?: (?:{_PC}))?(?: (?:off|down))?(?: (?:any ?more|now|yet|today|tonight))*|(?:keep|leave) (?:{_PC}) (?:on|running)")
-_WHEN_OFF = re.compile(rf"(?:how (?:long|much time|many minutes)(?: (?:is )?(?:left|it is|is it|do i have))?(?: left)? ?(?:un|')?(?:til|till|before|to)|when(?: is| will| does| are you|'s)?|what time(?: is| will| does| are you)?|is) (?:(?:{_PC}) |you |it |there |the )?(?:going to |will |be )?{_OFFS}(?: (?:{_PC}))?(?: (?:planned|scheduled|happening|happen|set|time))?|(?:is|are) (?:there )?(?:{_OFFS}) (?:planned|scheduled|set)")
+_WHEN_OFF = re.compile(rf"(?:how (?:long|much time|many minutes)(?: (?:is )?(?:left|it is|is it|do i have))?(?: left)? ?(?:un|')?(?:til|till|before|to)|when(?: is| will| do| does| are you|'s)?|what time(?: is| will| do| does| are you)?|is) (?:(?:{_PC}) |you |it |there |the )?(?:going to |will |be )?{_OFFS}(?: (?:{_PC}))?(?: (?:planned|scheduled|happening|happen|set|time))?|(?:is|are) (?:there )?(?:{_OFFS}) (?:planned|scheduled|set)")
 _POINT = re.compile(r"\b(?:in|after|at|by|tonight|tomorrow|within|when|around)\b")
 
 
@@ -459,6 +459,9 @@ def _now(angel, what):
         angel._reply_aside("[gesture:think] The computer is still on, Daddy. One of your programs probably asks whether to save something.")
 
 
+ASLEEP = 30             # seconds late: then the computer slept
+
+
 class Plan:
     """The computer goes off, or to sleep, at a certain time. Angel waits for it herself: Windows would close programs by force."""
     CHECK = 1.0
@@ -469,17 +472,19 @@ class Plan:
         threading.Thread(target=self._wait, daemon=True).start()
 
     def _wait(self):
-        while (left := self.at - time.time()) > 0:
+        while (left := self.at - time.time()) > 0 or not self.warned and left > -ASLEEP:
             if not self.warned and left <= WARN:
                 self.warned = True
+                if left < WARN - ASLEEP:        # the computer just woke up: two minutes from now
+                    self.at = time.time() + WARN
                 self._tell(f"Daddy, I'll {_ACTION[self.what]} in two minutes. Save your work, or say \"Angel, stop\" if you still need it.")
-            if self.over.wait(min(self.CHECK, left)):
+            if self.over.wait(max(0.01, min(self.CHECK, left))):
                 return
         if self.over.is_set():
             return
         self.over.set()
         _state(self.angel).plan = None
-        if left < -300:                         # it was asleep at that time: don't surprise anybody now
+        if left < -ASLEEP:                      # it was asleep at that time: don't surprise anybody now
             return self._tell(f"Daddy, I wanted to {_ACTION[self.what]} at {clock.short(clock.datetime.datetime.fromtimestamp(self.at))}, but it was asleep. So I left it on.")
         self.angel._reply_aside(_BYE[self.what])
         _afterwards(self.angel, lambda: _now(self.angel, self.what))
@@ -504,10 +509,11 @@ def _power_do(angel, state, what, at):
     then = f"{'tomorrow ' if at.date() > clock.now().date() else ''}at {clock.short(at)}"
     if what != "lock" and not _sure(angel, f"{action} {then}"):
         return "[gesture:nod] Okay, then I don't."
-    left = (at - clock.now()).total_seconds()   # answering took a moment
+    left = clock.until(at, clock.now())         # answering took a moment
     if state.plan:
         state.plan.over.set()
     state.plan = Plan(angel, what, time.time() + max(1.0, left))
+    angel.can_undo(lambda: _call_off(angel, state) if state.plan else None)
     warn = " I'll warn you two minutes before." if left > WARN + 30 and what != "lock" else ""
     return f"[gesture:salute] Okay, I'll {action} {then}.{warn}"
 
@@ -527,6 +533,12 @@ def _when_off(angel, state):
         return "Nothing is planned, Daddy. The computer stays on."
     left = state.plan.at - time.time()
     return f"I'll {_ACTION[state.plan.what]} in {clock.lasting(left)}, at {clock.short(clock.datetime.datetime.fromtimestamp(state.plan.at + 0.5))}."
+
+
+def planned(angel) -> str:
+    """'shut the computer down at 11 PM': only while she runs"""
+    plan = _state(angel).plan
+    return f"{_ACTION[plan.what]} at {clock.short(clock.datetime.datetime.fromtimestamp(plan.at + 0.5))}" if plan else ""
 
 
 def stopped(angel) -> bool:
