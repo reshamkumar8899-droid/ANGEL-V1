@@ -369,7 +369,12 @@ class Ears:
             pass
 
     def _listening(self):
-        import sounddevice as sd
+        try:
+            import sounddevice as sd
+        except (ImportError, OSError) as e:         # Linux without PortAudio: she can still talk, and read what is typed
+            print(f"[Angel] Microphone: {str(e)[:120]}")
+            self.trouble("I can't hear you yet, Daddy: a small part for the microphone is missing. Run my installer once more, or just type to me.")
+            return
         told, failed = False, 0
         while True:
             try:

@@ -139,6 +139,12 @@ class QuietPress(threading.Thread):
 _HARMLESS_ENTER = re.compile(r"\b(?:search|find|filter|look ?up|address(?: and search)? bar|where to|go to)\b|खोज|تلاش", re.I)
 
 
+def on_a_page() -> bool:
+    """Is the keyboard in something big to write in, like an empty letter? Then it's clear where words go."""
+    now = focused()
+    return bool(now and not now[0] and now[1][2] - now[1][0] > 250 and now[1][3] - now[1][1] > 150)
+
+
 def enter_is_harmless(w, box) -> bool:
     name, role = writing_in()
     if MAC and w.program == "finder" and is_folder(w):  # it gives a file its name there, and never opens one
@@ -279,7 +285,7 @@ def parse_keys(text: str):
 
 def for_here(keys: str) -> str:
     """The same shortcut on this computer: ctrl+c is cmd+c on a Mac."""
-    if not MAC or not re.match(r"(?:ctrl|control|alt|f5$)", keys):
+    if not MAC or not re.match(r"(?:ctrl|control|alt|f5$)", keys) or re.search(r"cmd|command|⌘", keys):      # with cmd in it, it is meant for a Mac already
         return keys
     return {"ctrl+tab": keys, "ctrl+shift+tab": keys, "alt+left": "cmd+[", "alt+right": "cmd+]", "f5": "cmd+r", "ctrl+y": "cmd+shift+z"}.get(
         keys, re.sub(r"^(?:ctrl|control)\b(?=.*(?:\+| )(?:.|plus|minus|enter|return|backspace|delete)$)", "cmd", keys))
@@ -678,7 +684,7 @@ class Hands:
         if frozen(w.hwnd):
             return f"\"{w.title[:50]}\" isn't answering right now, Daddy, so I left it alone."
         if as_admin(w.pid):
-            return f"\"{w.title[:50]}\" runs as administrator, Daddy, and Windows doesn't let me use it."
+            return f"\"{w.title[:50]}\" runs as administrator, Daddy, and {SYSTEM.replace('Your', 'your')} doesn't let me use it."
         return ""
 
     def _still_there(self, w, x, y, name) -> str:

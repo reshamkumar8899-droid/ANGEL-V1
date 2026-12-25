@@ -164,6 +164,32 @@ def speakers(monkeypatch):
 pytestmark_hands = pytest.mark.skipif(type(hands).__name__ == "OnlyWindows", reason="no hands here")
 
 
+@pytest.fixture(autouse=True)
+def nothing_in_front(monkeypatch):
+    """The tests don't depend on what somebody is writing in on this computer."""
+    if type(hands).__name__ != "OnlyWindows":
+        monkeypatch.setattr(hands, "on_a_page", lambda: False)
+
+
+on_a_page = getattr(hands, "on_a_page", None) if type(hands).__name__ != "OnlyWindows" else None
+
+
+@pytestmark_hands
+@pytest.mark.parametrize("now, clear", [
+    ((False, (100, 100, 900, 700)), True), ((False, (100, 100, 900, 130)), False), ((False, (100, 100, 160, 700)), False),       # a letter, a search box, a narrow list
+    ((True, (100, 100, 900, 700)), False), (None, False)])
+def test_an_empty_letter_needs_no_question_where_to_write(monkeypatch, now, clear):
+    monkeypatch.setattr(hands, "focused", lambda: now)
+    assert on_a_page() is clear
+
+
+@pytestmark_hands
+def test_shortcuts_on_a_mac(monkeypatch):
+    monkeypatch.setattr(hands, "MAC", True)
+    for said, there in (("ctrl+c", "cmd+c"), ("ctrl+shift+t", "cmd+shift+t"), ("ctrl+cmd+f", "ctrl+cmd+f"), ("ctrl+command+q", "ctrl+command+q"), ("ctrl+tab", "ctrl+tab"), ("cmd+n", "cmd+n"), ("f5", "cmd+r")):
+        assert hands.for_here(said) == there, said
+
+
 def names(*items):
     return [hands.Element(n, r, (0, i * 30, 100, i * 30 + 20)) for i, (n, r) in enumerate(items)]
 
@@ -712,7 +738,7 @@ def test_the_ai_cannot_press_x_on_window_after_window(desk):
     desk.h.begin("close the browser")
     assert desk.h.do(press_x, element=x) == "" and desk.h.closed == ["YouTube - Google Chrome"]
     assert desk.h.do(press_x, element=x) == "Okay, I left it open, Daddy."             # the terminal: asked, not closed
-    assert desk.h.do({"do": "press", "keys": "alt+f4"}).startswith("Okay, I") and desk.h.do({"do": "press", "keys": "ctrl+w"}).startswith("Okay, I")
+    assert desk.h.do({"do": "press", "keys": "alt+f4"}).startswith("Okay, I") and desk.h.do({"do": "press", "keys": "cmd+w" if hands.MAC else "ctrl+w"}).startswith("Okay, I")
     assert [w.hwnd for w in desk.open] == [2, 3] and len(desk.asked) == 3
 
 
@@ -783,7 +809,7 @@ def test_more_things_need_a_yes():
         assert hands.risk(click, names((name, "button"))[0]), name
     assert hands.risk(click, names(("Post", "button"))[0], asked="click posts") and not hands.risk(click, names(("Post", "button"))[0], asked="click post")
     assert hands.risk({"do": "press", "keys": "ctrl+c"}, window_title="Windows PowerShell", asked="copy that")
-    assert hands.closing_keys(hands.parse_keys("ctrl+shift+w")) and not hands.closing_keys(hands.parse_keys("ctrl+s"))
+    assert hands.closing_keys(hands.parse_keys(hands.for_here("ctrl+shift+w"))) and not hands.closing_keys(hands.parse_keys("ctrl+s"))
 
 
 @pytestmark_hands
@@ -1241,7 +1267,7 @@ def test_a_click_never_lands_in_another_window(desk, monkeypatch):
     assert desk.h.do(click_on("save"), asked="click save") == "" and len(clicks) == 1
 
 
-@pytestmark_hands
+@pytest.mark.skipif(os.name != "nt", reason="Windows only")
 def test_what_covers_a_window(monkeypatch):
     pids, at = {1: 10, 2: 10, 3: 30, 4: 40}, [1]
     monkeypatch.setattr(hands.system, "_window_at", lambda x, y: at[0])
@@ -1473,7 +1499,7 @@ def test_ok_in_a_window_that_deletes():
     ok = names(("OK", "button"))[0]
     assert hands.risk(click_on(), ok, "Delete File") and hands.risk({"do": "click_at", "what": "OK"}, None, "Delete File")
     assert not hands.risk(click_on(), ok, "Save As") and not hands.risk(click_on(), ok, "Delete File", asked="click ok")
-    assert hands.risk({"do": "press", "keys": "alt+enter"}, None, "Chat") and hands.risk({"do": "press", "keys": "ctrl+d"}, None, "Pictures - File Explorer")
+    assert hands.risk({"do": "press", "keys": "alt+enter"}, None, "Chat") and hands.risk({"do": "press", "keys": hands.for_here("ctrl+d")}, None, "Pictures - File Explorer")
     assert not hands.risk({"do": "press", "keys": "shift+enter"}, None, "Chat") and not hands.risk({"do": "press", "keys": "ctrl+d"}, None, "News - Chrome")
 
 
@@ -1575,6 +1601,7 @@ def test_a_frozen_program_is_not_read(monkeypatch):
     assert os.name != "nt" or hands.system._automation().TransactionTimeout <= 8000
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows only")
 def test_the_picture_works_on_a_second_screen(engine, monkeypatch):
     from PIL import Image, ImageGrab
     how = {}
@@ -2454,6 +2481,8 @@ def test_makes_only_what_was_asked(did, said, want):
     ("yes run it", "run"), ("Run the program, please.", "run"), ("run the code you wrote", "run"), ("in hindi", "chat"), ("in minecraft", "chat"),
     ("open the calculator", "run"), ("open the notepad", "open notepad.exe"), ("start the quiz", "chat")])
 def test_after_making_a_program(did, said, want):
+    if os.name != "nt" and want.startswith("open "):
+        pytest.skip("programs of Windows")
     assert did(said, app="calculator.c") == want
 
 
@@ -2493,6 +2522,8 @@ def test_reminder_labels_and_lengths(engine):
     ("type i like it. open the door", ["type"]), ("Close Chrome. Open Discord.", ["close", "open"]), ("Open Notepad. Type hello. Press enter.", ["open", "type", "press"]),
     ("google who is mr. beast", ["google"]), ("no close the browser", ["close"]), ("No, not that. Close Discord.", ["close"]), ("minimize everything", ["press"])])
 def test_types_and_closes_only_what_was_meant(did, said, want):
+    if said == "minimize everything" and os.name != "nt":
+        want = ["switch"]           # other systems have no win+d
     assert did(said) == want
 
 
@@ -2517,7 +2548,7 @@ def test_the_app_not_the_browser(did):
         assert did(said) == app, said
     for said in ("not the first one", "you opened the browser", "my app is broken", "the internet is slow", "i want to open a shop"):
         assert not did(said, opened="whatsapp").startswith("open"), said
-    assert did("open the browser").startswith("open http") and did("open ms word") == "open winword.exe"
+    assert did("open the browser").startswith("open http") and (os.name != "nt" or did("open ms word") == "open winword.exe")
 
 
 def test_hindi_in_latin_letters_goes_to_the_brain(did):
@@ -2915,7 +2946,7 @@ def test_replacing_what_is_in_a_box(desk, monkeypatch):
     desk.h.look()
     step = {"do": "type", "text": "sara", "clear": True}
     desk.h.box = full
-    assert desk.h.do(step) == "" and log == [hands.parse_keys("ctrl+a"), "sara"] and not asked
+    assert desk.h.do(step) == "" and log == [hands.parse_keys(hands.for_here("ctrl+a")), "sara"] and not asked
     desk.h.box, log[:] = hands.Element("Letter", "text box", (0, 0, 90, 30), False, "x" * 60), []
     assert "left the text" in desk.h.do(step) and not log and asked                                 # a whole letter: ask first
     desk.h.box = None
@@ -3005,7 +3036,7 @@ def test_the_big_brain_checks_what_the_small_one_is_unsure_about(engine, monkeyp
     ("explorer", "Run", "", ("Open:", "text box"), False),
     ("code", "a.c - Visual Studio Code", "", ("Search files by name", "text box"), False),
     ("windowsterminal", "Terminal", "", ("Search", "text box"), False),
-    ("explorer", "Desktop", "desktop", ("homework", "text box"), True),              # a new name
+    ("finder" if sys.platform == "darwin" else "explorer", "Desktop", "desktop", ("homework", "text box"), True),              # a new name
     ("chrome", "Mail - Google Chrome", "", ("Send", "button"), False),
 ])
 def test_where_enter_needs_no_question(monkeypatch, program, title, shell, focus, harmless):
@@ -3245,3 +3276,11 @@ def test_settings_are_checked_kept_and_told(engine, tmp_path, monkeypatch):
     settings.change(engine, "NO_SUCH_THING", "x")
     assert (tmp_path / ".env").read_text() == "CALL_ME=Sam Lee\n"
     assert any(r["name"] == "CALL_ME" and r["value"] == "Sam Lee" for r in settings.view(engine)["rows"])
+
+
+def test_a_missing_part_for_the_microphone_is_said(monkeypatch):
+    import ears
+    said = []
+    monkeypatch.setitem(sys.modules, "sounddevice", None)          # importing it fails, as on Linux without PortAudio
+    ears.Ears._listening(types.SimpleNamespace(trouble=said.append))
+    assert len(said) == 1 and "installer" in said[0]
