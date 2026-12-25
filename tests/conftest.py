@@ -9,6 +9,7 @@ for name, usual in (("CALL_ME", "Daddy"), ("CHATTY", "on"), ("SPEAK", "on"), ("L
     os.environ[name] = usual
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import machine  # noqa: E402
+import settings  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -30,6 +31,17 @@ def pretend_machine(monkeypatch):
     monkeypatch.setattr(machine, "programs", lambda *a, **k: [])
     monkeypatch.setattr(machine, "country", lambda: "")
     monkeypatch.setattr(machine, "fahrenheit", lambda: False)
+
+
+@pytest.fixture(scope="session")
+def pretend_settings(tmp_path_factory):
+    return str(tmp_path_factory.mktemp("settings") / "settings.env")
+
+
+@pytest.fixture(autouse=True)
+def no_real_settings(monkeypatch, pretend_settings):
+    """"Lower your voice" is saved. Not in the settings of the Angel these tests lie next to."""
+    monkeypatch.setattr(settings, "ENV_PATH", pretend_settings)
 
 
 @pytest.fixture(autouse=True)

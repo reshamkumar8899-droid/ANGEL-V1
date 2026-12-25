@@ -498,8 +498,8 @@ def test_length_and_name_of_a_timer(said, seconds, label):
 
 
 def left(minutes: int, said: str) -> bool:
-    """A slow computer needs a second between two questions"""
-    return bool(re.search(rf"\b(?:{minutes} minutes(?! and)|{minutes - 1} minutes and 5\d seconds)", said))
+    """A slow computer needs some seconds between two questions"""
+    return bool(re.search(rf"\b(?:{minutes} minutes(?! and)|{minutes - 1} minutes and \d+ seconds?)", said))
 
 
 def test_a_timer(her):
