@@ -81,3 +81,10 @@ def test_two_timers_in_one_sentence(her):
 @pytest.mark.parametrize("sentence", ["add 5 minutes to the timer and pause it", "open youtube, spotify and notepad", "take a screenshot and send it to Sam", "open the door and close the window"])
 def test_what_belongs_together_is_not_torn_apart(her, sentence):
     assert her.engine._one_by_one(sentence) == []
+
+
+def test_a_reminder_that_names_a_list_is_a_reminder(her):
+    her("remind me tomorrow at 5 pm to add milk to my shopping list")
+    assert her.reminders() == ["add milk to my shopping list"] and her.list() == []
+    her("remind me to add eggs to my shopping list")
+    assert her.list() == []

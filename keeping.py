@@ -1103,7 +1103,7 @@ ORDERS = [(re.compile(pattern, re.I), do) for pattern, do in (
     (r"(?P<loose>)(?:add|put|write|place|stick|throw|include|enter|get|set|save|insert|slap|pop|append) (?P<rest>.+)", add_to),
     (r"(?P<loose>at|ad|had|and|edit|odd|a|as|app|i'd|also) (?P<rest>.+? (?:to|on|onto) (?:my|our) .*?\blist)", add_to),
     (r"(?P<loose>(?!(?:is|are|was|do|does|did|what|which|who|how|why|when|where|there|there's|i|i'm|i've|we|you|he|she|they|it|it's|can|could|should|would|will|if|say|send|read|show|take|remove|delete|cross|tick|check|move|open|go|come|back|scroll|use|"
-     r"switch|turn|change|clear|rename|copy|paste|type|tell|give|find|search|mark|strike|see|look|thanks|welcome|according|happy|from|share|print|export)\b))(?P<rest>[^,]+? to (?:my|our) .*?\blist)", add_to),
+     r"switch|turn|change|clear|rename|copy|paste|type|tell|give|find|search|mark|strike|see|look|thanks|welcome|according|happy|from|share|print|export|remind|wake|alert|notify)\b))(?P<rest>[^,]+? to (?:my|our) .*?\blist)", add_to),
     (r"(?:(?:add|put|write)(?: this| these| the following)? )?(?:to|on|onto|in) (?:my|the|our) (?:(?P<name>[^:,]{1,40}?)[ -])?list(?: (?:add|put|write))?[:,]? (?:(?:add|put|write) )?(?P<what>.+)", add_first),
     (r"(?P<name>[^:,]{1,40}? )list: ?(?:add )?(?P<what>.+)", add_first),
     (r"(?:make|create|start|begin|open|set up|new|build)(?: me)?(?: an?| another| my)?(?: new)?(?: empty)? (?:(?P<name>\"[^\"]+\"|[^\s\",:]+(?: [^\s\",:]+){0,3}?)[ -])?list(?: (?:called|named|for|with the name) \"?(?P<called>[^\":]{1,40}?)\"?)?(?:(?: with|:)(?: the)?(?: items?| things)? (?P<what>.+))?", make_list),
