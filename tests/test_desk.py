@@ -79,11 +79,19 @@ def test_the_mac_lists_her_under_the_name_she_says(monkeypatch):
     assert "switch on Angel." in hands_mac.trouble()
 
 
+def from_the_mac(names, *functions):
+    """Some functions of hands_mac.py with a pretend Mac in names, so that they can be tried everywhere"""
+    import ast
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hands_mac.py")
+    with open(path, encoding="utf-8") as f:
+        only = [n for n in ast.parse(f.read()).body if isinstance(n, ast.FunctionDef) and n.name in functions]
+    exec(compile(ast.Module(only, []), path, "exec"), names)
+
+
 def test_the_mouse_of_a_mac_is_there_when_she_goes_on():
     """A Mac moves it a moment after it was told to. She took that for the user's own hand, and stopped nearly every click."""
-    import ast, pathlib, time, types
-    source = (pathlib.Path(__file__).parent.parent / "hands_mac.py").read_text(encoding="utf-8")
-    only = [n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name in ("cursor", "move_mouse")]
+    import time
+    import types
     mouse = {"at": (0, 0), "to": (0, 0), "looks": 0}
 
     def where(event):
@@ -94,7 +102,20 @@ def test_the_mouse_of_a_mac_is_there_when_she_goes_on():
     pretend = types.SimpleNamespace(kCGEventLeftMouseDragged=1, kCGEventRightMouseDragged=2, kCGEventMouseMoved=3, kCGMouseButtonLeft=0, kCGSessionEventTap=0, CGEventCreate=lambda s: None,
                                     CGEventGetLocation=where, CGEventCreateMouseEvent=lambda s, kind, to, b: to, CGEventPost=lambda tap, to: mouse.update(to=to))
     here = {"Quartz": pretend, "_pushed": set(), "_source": None, "time": time}
-    exec(compile(ast.Module(only, []), "hands_mac.py", "exec"), here)
+    from_the_mac(here, "cursor", "move_mouse")
     for to in ((30, 40), (90, 80), (400, 300)):
         here["move_mouse"](*to)
         assert here["cursor"]() == to
+
+
+def test_the_first_look_at_a_page_in_safari_waits(monkeypatch):
+    """Safari, too, only starts to tell what is in a page when somebody asks: the first "click ..." always failed."""
+    import types
+    app = types.SimpleNamespace(bundleURL=lambda: types.SimpleNamespace(path=lambda: "/nowhere/Safari.app"), localizedName=lambda: "Safari")
+    kind = types.SimpleNamespace(runningApplicationWithProcessIdentifier_=lambda pid: app)
+    monkeypatch.setitem(sys.modules, "AppKit", types.SimpleNamespace(NSRunningApplication=kind))
+    here = {"os": os, "program_name": lambda name: name.lower()}
+    from_the_mac(here, "_shows_pages")
+    assert here["_shows_pages"](1)
+    app.localizedName = lambda: "Notes"
+    assert not here["_shows_pages"](1)

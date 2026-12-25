@@ -435,7 +435,7 @@ def things(hwnd, limit=400, want=None):
 
 
 def _shows_pages(pid) -> bool:
-    """Chrome, Edge and the programs that are made with them (Discord, VS Code, WhatsApp)"""
+    """Safari, Chrome, Edge and the programs that are made with them (Discord, VS Code, WhatsApp)"""
     from AppKit import NSRunningApplication
     program = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
     if not program or not program.bundleURL():
@@ -444,7 +444,7 @@ def _shows_pages(pid) -> bool:
     if os.path.isdir(os.path.join(parts, "Electron Framework.framework")):
         _set(_program(pid), "AXManualAccessibility", True)  # they want to be asked
         return True
-    return program_name(program.localizedName() or "") in ("chrome", "msedge", "brave", "chromium", "vivaldi", "arc", "opera")
+    return program_name(program.localizedName() or "") in ("chrome", "msedge", "brave", "chromium", "vivaldi", "arc", "opera", "safari")
 
 
 def _things(hwnd, limit=400, want=None) -> tuple:
