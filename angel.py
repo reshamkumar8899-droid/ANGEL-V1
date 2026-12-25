@@ -3177,7 +3177,7 @@ class AngelEngine:
                 orders.append(part)
         if len(orders) < 2 or any(re.search(r"\b(?:it|that|them|this)\b", o, re.I) and not self._reminders.plan(o) for o in orders[1:]):       # "pause it": that is about the first one
             return []
-        return orders if all(skills.is_step(o) and self._knows(o) or settings.meant(o) for o in orders) else []
+        return orders if all(skills.is_step(o) and self._knows(o) or controls.mine(o) or settings.meant(o) for o in orders) else []
 
     def _carry_out(self, message: str):
         """An order or a question in English, or a step of a routine"""

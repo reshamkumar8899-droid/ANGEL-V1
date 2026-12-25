@@ -554,3 +554,8 @@ def test_stop_is_also_for_the_orders_that_wait(her):
 @pytest.mark.parametrize("thing, said", [("eggs", "Eggs are"), ("milk", "Milk is"), ("hummus", "Hummus is"), ("bananas", "Bananas are"), ("swiss", "Swiss is"), ("دودھ", "دودھ is")])
 def test_eggs_are_on_the_list(her, thing, said):
     assert her(f"add {thing} to my shopping list").startswith(said)
+
+
+def test_the_weather_and_an_alarm(her):
+    her("weather tomorrow and set an alarm for 6")
+    assert her.reminders() == [angel.NO_LABEL]
