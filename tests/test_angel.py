@@ -2606,6 +2606,7 @@ win.focused = false; ipc.emit('blur-overlay'); result.unfocused = seen();
 permissions.ask({}, 'media', yes => { result.microphone = yes; });
 const away = url => { let stopped = false; page.emit('will-navigate', { preventDefault() { stopped = true; } }, url); return stopped; };
 result.away = [away('https://example.com/'), away('http://127.0.0.1:7771/?overlay=true')];
+seen(); ipc.emit('cant-draw'); result.blind = seen();
 console.log(JSON.stringify(result));
 """
 
@@ -2632,6 +2633,7 @@ def test_her_window(tmp_path):
     assert r["start"] == "takes Control+Space" and r["game"] == "leaves Control+Space,takes Control+Space"
     assert r["unfocused"] == ""                             # never pushes away a window the user just clicked
     assert r["microphone"] is False and r["away"] == [True, False]
+    assert r["blind"] == "exit"                             # without graphics she would be invisible: angel.py opens the browser instead
 
 
 PAGE = r"""
