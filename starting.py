@@ -175,7 +175,7 @@ def answer_knocks(here, words: dict):
 def knock(word: str, port=PORT) -> str:
     """Say something to the Angel who is open. "" when nobody answers, "other" when she belongs to somebody else."""
     try:
-        with socket.create_connection(("127.0.0.1", port), 1.5) as s:
+        with socket.create_connection(("127.0.0.1", port), 0.3) as s:            # Windows needs two seconds to say that nobody is there
             s.settimeout(4)
             s.sendall(f"{word} {KEY}\n".encode())
             return s.recv(100).decode("ascii", "replace")
@@ -185,7 +185,7 @@ def knock(word: str, port=PORT) -> str:
 
 def taken(port) -> bool:
     try:
-        with socket.create_connection(("127.0.0.1", port), 0.5):
+        with socket.create_connection(("127.0.0.1", port), 0.3):
             return True
     except OSError:
         return False
@@ -356,14 +356,10 @@ def link_is_hers(path: str) -> bool:
     """Does this shortcut open this Angel? The old ones opened ANGEL.bat."""
     if not os.path.exists(path):
         return False
-    import ctypes
-    from ctypes import wintypes
     try:
         link, file = _shell_link()
         file.Load(path, 0)
-        text = ctypes.create_unicode_buffer(1024)
-        link.GetPath(text, 1024, ctypes.byref(wintypes.WIN32_FIND_DATAW()), 4)
-        return os.path.normcase(text.value).startswith(os.path.normcase(HERE) + os.sep)
+        return os.path.normcase(link.GetPath(4)).startswith(os.path.normcase(HERE) + os.sep)
     except OSError:
         return False
 

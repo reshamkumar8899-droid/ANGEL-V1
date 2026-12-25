@@ -273,8 +273,9 @@ def names_in(folder: str) -> list:
     return sorted(n for n in found if not OWN.fullmatch(n) and "__pycache__/" not in n)
 
 
-def hers(folder=HERE) -> dict:
+def hers(folder="") -> dict:
     """{file: checksum} of what the last installer or update put there"""
+    folder = folder or HERE
     try:
         with open(os.path.join(folder, FILES), encoding="utf-8") as f:
             pairs = [line.rstrip("\n").split("  ", 1) for line in f]
@@ -325,9 +326,12 @@ def _drop(folder: str, name: str):
         at = os.path.dirname(at)
 
 
-def put(new: str, folder=HERE, backup=""):
+def put(new: str, folder="", backup=""):
     """Put the files of a new version into her folder. First every old one is copied to `backup`, then nothing can get lost.
     Files that belong to nobody here (the user's) are never touched."""
+    folder = folder or HERE
+    if os.path.exists(os.path.join(folder, ".git")):
+        raise PermissionError("a developer copy is never changed")
     old, names = hers(folder), names_in(new)
     names = [n for n in names if not _hands_off(folder, n, old)]
     gone = [n for n in old if n not in names and not os.path.exists(os.path.join(new, n))]
