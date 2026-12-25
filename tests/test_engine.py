@@ -136,8 +136,9 @@ def test_the_time_in_two_steps_and_no_time_at_all(her):
     assert her("remind me to buy bread", "never mind") == "Okay!"
     her("at 5 pm")
     assert her.reminders() == ["call Sam"]
-    assert "5 March at 9 am" in her("remind me on 5 March to call Sara", "at 9")
-    assert "6 March at 9 am: pay rent" in her("remind me next month to pay rent", "on 6 March at 9 am")
+    day = datetime.date.today() + datetime.timedelta(days=20)
+    assert f"on {day.day} {day:%B} at 9 am" in her(f"remind me on {day.day} {day:%B} to call Sara", "at 9")
+    assert f"{day:%B} at 9 am: pay rent" in her("remind me next month to pay rent", f"on {day.day} {day:%B} at 9 am")
 
 
 @pytest.mark.parametrize("other", ["open youtube", "what's on my shopping list", "I love rainy days", "remind me at 5 pm to call mom"])

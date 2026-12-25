@@ -503,6 +503,7 @@ def sky(monkeypatch):
             return {"results": [dict(zip(("name", "admin1", "country", "country_code", "population"), p), latitude=31.5, longitude=74.3, timezone="Asia/Karachi") for p in PLACES.get(name, [])]}
         return sky.data
     monkeypatch.setattr(machine, "fetch", fetch)
+    monkeypatch.setattr(clock, "there", lambda seconds: NOON + datetime.timedelta(seconds=seconds - 18000))        # the forecast above is for these days
     weather._kept.clear()
     return sky
 

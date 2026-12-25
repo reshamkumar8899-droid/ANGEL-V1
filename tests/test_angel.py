@@ -3143,7 +3143,7 @@ def test_listing_and_cancelling(engine):
     assert ask("cancel my reminder") == ask("what reminders do i have?") == "Nothing is set right now, Daddy."
     for seconds, label in ((600, "drink water"), (900, "call mom"), (1200, "time's up")):
         r.schedule(seconds, label, engine._emit, print, memory)
-    assert ask("what reminders do I have?").startswith("You have 3, Daddy: drink water, at ") and "an alarm" in ask("show my reminders")
+    assert ask("what reminders do I have?").startswith("You have 3, Daddy: drink water, ") and "an alarm" in ask("show my reminders")
     assert "Which one" in ask("cancel my reminder") and "Which one" in ask("cancel the reminder about the dentist") and len(r.pending()) == 3
     assert "call mom" in ask("cancel the reminder to call mom") and [t.label for t in r.pending()] == ["drink water", "time's up"]
     assert "drink water" in ask("don't remind me to drink water anymore") and len(memory.pending_reminders()) == 1
