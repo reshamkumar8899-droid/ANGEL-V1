@@ -33,7 +33,11 @@ from dotenv import load_dotenv
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ENV_PATH = os.path.join(BASE_DIR, ".env")
+_before = set(os.environ)
 load_dotenv(ENV_PATH)
+for _name in ("GEMINI_API_KEY", "OPENAI_API_KEY", "ELEVENLABS_API_KEY"):
+    if _name in os.environ and _name not in _before:        # a key that Windows knows belongs to the user, and stays
+        starting.KEYS[_name] = os.environ.pop(_name)
 
 if os.name != "nt":
     import desk      # what Windows does there, on a Mac and on Linux
@@ -71,7 +75,7 @@ LINES_FILE = os.path.join(BASE_DIR, "my_languages.json")
 
 def env_key(name: str) -> str:
     """An API key from .env, ignoring the 'your_..._here' placeholders."""
-    value = os.getenv(name, "").strip()
+    value = starting.KEYS.get(name, os.getenv(name, "")).strip()
     return "" if re.fullmatch(r"your_\w*here", value) else value
 
 

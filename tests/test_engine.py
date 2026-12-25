@@ -658,3 +658,28 @@ def test_only_the_name_of_a_model_is_a_model(her, model):
     before = her.engine._current_model
     assert not her.engine.switch_model(model) and her.engine._current_model == before
     assert her.engine.switch_model("gemma3:4b") and her.engine._current_model == "gemma3:4b"
+
+
+def test_the_programs_she_opens_dont_get_her_keys(tmp_path):
+    """Everything she starts gets a copy of os.environ"""
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    (tmp_path / "try.py").write_text(f"""
+import os, sys
+sys.path.insert(0, {here!r})
+import dotenv
+def pretend(path, *a, **k):
+    for name, value in (("ELEVENLABS_API_KEY", "made-up-voice-key"), ("OPENAI_API_KEY", "made-up-brain-key"), ("GEMINI_API_KEY", "not the one of the user")):
+        os.environ.setdefault(name, value)
+dotenv.load_dotenv = pretend
+import angel, settings, starting
+assert angel.env_key("ELEVENLABS_API_KEY") == settings.value("ELEVENLABS_API_KEY") == "made-up-voice-key" and settings.value("OPENAI_API_KEY") == "made-up-brain-key"
+assert not any("made-up" in v for v in os.environ.values()) and os.environ["GEMINI_API_KEY"] == angel.env_key("GEMINI_API_KEY") == "from-windows"
+assert starting.clean("made-up-voice-key") == "***"
+settings.ENV_PATH = {str(tmp_path / "new.env")!r}
+settings.save("ELEVENLABS_API_KEY", "made-up-new-key")
+assert settings.value("ELEVENLABS_API_KEY") == "made-up-new-key" and "ELEVENLABS_API_KEY" not in os.environ
+print("fine")
+""", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY")} | {"GEMINI_API_KEY": "from-windows", "PYTHONIOENCODING": "utf-8"}
+    done = subprocess.run([sys.executable, str(tmp_path / "try.py")], capture_output=True, text=True, encoding="utf-8", env=env, cwd=tmp_path, timeout=60)
+    assert "fine" in done.stdout, done.stderr[-1500:]

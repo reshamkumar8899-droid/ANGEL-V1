@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 import languages
 import soul
+import starting
 
 ENV_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
 _writing = threading.RLock()
@@ -211,7 +212,7 @@ def _sound(r: Row, text: str) -> str:
 
 def value(name: str) -> str:
     r = row(name)
-    return _sound(r, os.getenv(name, r.default))
+    return _sound(r, starting.KEYS.get(name, os.getenv(name, r.default)))
 
 
 def on(name: str) -> bool:
@@ -250,7 +251,10 @@ def save(name: str, text: str):
             only_me(ENV_PATH + ".new")                  # there can be keys in it
             f.write(end.join([*lines, f"{name}={kept}", ""]))
         os.replace(ENV_PATH + ".new", ENV_PATH)         # never half a file
-        os.environ[name] = text
+        if name.endswith("_API_KEY"):
+            starting.KEYS[name] = text
+        else:
+            os.environ[name] = text
 
 
 def chosen() -> dict:
