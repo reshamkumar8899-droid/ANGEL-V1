@@ -1186,6 +1186,24 @@ def _answers(angel, what: str, text: str) -> bool:
         return True
 
 
+def chosen(message: str, names: list) -> list:
+    """'the second one', 'both', 'the pasta one' -> which of these names, by number. [] when it chooses none of them."""
+    text = re.sub(r"^(?:(?:i mean|take|cancel|stop|the|that|number|no) )+|(?<=\S) (?:one|ones|timer|reminder|alarm)$", "", tidy(message).lower()) or "?"
+    if re.fullmatch(r"both|all|everything|(?:both|all)(?: of them| of those| two| three)?|them all", text):
+        return list(range(len(names)))
+    at = {"first": 0, "1": 0, "one": 0, "1st": 0, "second": 1, "2": 1, "two": 1, "2nd": 1, "third": 2, "3": 2, "three": 2, "3rd": 2, "fourth": 3, "4": 3, "last": len(names) - 1}.get(text)
+    if at is not None:
+        return [at] if at < len(names) else []
+    words = set(tokens(text)) - _EMPTY - {"about", "with", "for", "reminder", "timer", "alarm", "one"}
+    fits = [i for i, n in enumerate(names) if words and words <= set(tokens(n))]
+    return fits if len(fits) == 1 else []
+
+
+def called_off(angel, message: str) -> bool:
+    """'never mind', after a question"""
+    return bool(_NEVER_MIND.fullmatch(tidy(message)) or home(angel).is_stop(message) or home(angel).yes_or_no(message) is False)
+
+
 def follow_up(angel, message: str):
     """The answer to something she asked, in any language, before anything is translated. None when it is something else."""
     s = state(angel)

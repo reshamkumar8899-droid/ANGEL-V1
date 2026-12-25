@@ -588,6 +588,7 @@ class AngelReminders:
 
     def __init__(self):
         self._timers = []
+        self.asked = [], 0.0                    # (the ones she asked about, when): "which one?"
         self.special = lambda label: False      # True when it is a routine that starts now, so nothing is said
         self.changed = lambda: None             # one more or one less: for the small clock under her
         self._lock = threading.Lock()
@@ -849,9 +850,32 @@ class AngelReminders:
         elif re.search(r"\b(?:that|this|last|it)\b", about, re.I):
             chosen = [max(now, key=lambda t: t.made)]
         if not chosen or len(chosen) > 1 and chosen is not now:
+            self.asked = (chosen or now)[:6], time.time()
             return f"[gesture:think] Which one, Daddy? There's {listed(chosen or now)}."
         self.cancel(chosen, memory)
+        return self._cancelled(chosen)
+
+    def _cancelled(self, chosen: list) -> str:
+        tell = lambda t: f"{'an alarm' if t.label == NO_LABEL else t.label}, {self.when(t.fire_at, t.repeat)}"
+        listed = lambda some: "; ".join(tell(t) for t in some[:6]) + (f"; and {len(some) - 6} more" if len(some) > 6 else "")
         return f"[gesture:nod] Okay, I cancelled {'it' if len(chosen) == 1 else f'all {len(chosen)}'}, Daddy: {listed(chosen)}."
+
+    def answered(self, angel, message: str):
+        """'the first one', 'the one at 5', after she asked which one to cancel. None when it is something else."""
+        (some, at), self.asked = self.asked, ([], 0.0)
+        some = [t for t in some if t in self.pending()] if time.time() - at < 90 else []
+        if not some:
+            return None
+        if skills.called_off(angel, message):
+            return "[gesture:nod] Okay!"
+        clock_ = re.fullmatch(r"(?:the )?(?:one )?(?:at )?(\d{1,2})(?::(\d{2}))? ?(am|pm|o'?clock)?(?: one)?", message.strip(" .!").lower())
+        times = [datetime.datetime.fromtimestamp(t.fire_at + 0.5) for t in some]
+        hits = [t for t, d in zip(some, times) if clock_ and (clock_[2] or clock_[3] or "at " in clock_[0]) and d.minute == int(clock_[2] or 0) and d.hour % 12 == int(clock_[1]) % 12 and clock_[3] in (None, "am" if d.hour < 12 else "pm", "o'clock", "oclock")]
+        chosen = hits if len(hits) == 1 else [some[i] for i in skills.chosen(message, [t.label for t in some])]
+        if not chosen:
+            return None
+        self.cancel(chosen, angel._memory)
+        return self._cancelled(chosen)
 
     def schedule(self, *args, **kwargs):
         """Fire a reminder after `seconds`. Saved to the DB so a restart doesn't lose it."""
@@ -3027,6 +3051,8 @@ class AngelEngine:
         answer = controls.follow_up(self, message)          # "Lahore", after she asked for the city
         if answer is None:
             answer = skills.before(self, message)
+        if answer is None:
+            answer = self._reminders.answered(self, message)
         if answer is None:
             answer = writing.follow_up(self, message)       # "a bit shorter still", "in Urdu"
         if answer is not None:

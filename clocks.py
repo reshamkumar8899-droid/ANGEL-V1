@@ -20,6 +20,7 @@ class State:
         self.paused = {}                # {label: seconds left} of timers that stand still
         self.rang = None                # (label, when) of the last one, for "snooze"
         self.asked = 0.0                # when she asked "for how long?"
+        self.which = None               # (some timers, what to do with one, when): she asked which one
 
 
 def _plain(message: str) -> str:
@@ -79,7 +80,9 @@ def timers(angel, name="") -> list:
     return [t for t in all_ if set(keeping.tokens(name)) <= set(keeping.tokens(t.label))] if name else all_
 
 
-def _which(some: list) -> str:
+def _which(angel, some: list, do) -> str:
+    """do(timer) follows when the user has said which one."""
+    state(angel).which = some, do, time.time()
     return "[gesture:think] Which one, Daddy? " + capital(and_([f"the {t.label if t.label != home_label() else 'timer without a name'} needs {spell(t.fire_at - time.time())}" for t in some[:4]])) + "."
 
 
@@ -130,13 +133,17 @@ def change(angel, m):
             return _set(angel, more, s.rang[0])
         return "[gesture:think] No timer is running, Daddy." if re.search(r"\btimer\b", m[0], re.I) and not _made_one(angel) else None
     if len(some) > 1:
-        return _which(some)
-    rest = some[0].fire_at - time.time() + (-more if less else more)
+        return _which(angel, some, lambda t: _longer(angel, t, -more if less else more))
+    return _longer(angel, some[0], -more if less else more)
+
+
+def _longer(angel, t, more: float):
+    rest = t.fire_at - time.time() + more
     if rest < 1:
-        return f"[gesture:think] There are only {spell(some[0].fire_at - time.time())} left, Daddy."
+        return f"[gesture:think] There are only {spell(t.fire_at - time.time())} left, Daddy."
     if rest > 366 * 86400:
         return None
-    _again(angel, some[0], rest)
+    _again(angel, t, rest)
     return f"[gesture:nod] Okay, {spell(rest)} left now."
 
 
@@ -166,6 +173,14 @@ def ask(angel, m):
 def answered(angel, message: str):
     """'ten minutes', after she asked"""
     s = state(angel)
+    if s.which:
+        (some, do, at), s.which = s.which, None
+        some = [t for t in some if t in timers(angel)] if time.time() - at < 90 else []
+        if some and keeping.called_off(angel, message):
+            return "[gesture:nod] Okay!"
+        said = [do(some[i]) for i in keeping.chosen(message, [t.label for t in some])]
+        if said:
+            return said[0] if len(said) == 1 else "[gesture:nod] Okay, done."
     if not s.asked:
         return None
     at, s.asked = s.asked, 0.0
@@ -182,7 +197,7 @@ def stop_timer(angel, m):
     if not some and not s.paused:
         return None if _name(m) or angel._reminders.pending() == [] and _made_one(angel) else "[gesture:think] No timer is running, Daddy." if not timers(angel) else None
     if len(some) > 1 and not re.search(r"\b(?:all|both|timers)\b", m[0], re.I):
-        return _which(some)
+        return _which(angel, some, lambda t: angel._reminders.cancel([t], angel._memory) or f"[gesture:nod] Okay, the {t.label if t.label != home_label() else 'timer'} is off.")
     angel._reminders.cancel(some, angel._memory)
     s.paused.clear()
     tell(angel)
@@ -194,11 +209,16 @@ def pause(angel, m):
     if s.focus and (not some or not re.search(r"\btimer\b", m[0], re.I)):
         return s.focus.pause()
     if len(some) != 1:
-        return _which(some) if some else None
-    s.paused[some[0].label] = some[0].fire_at - time.time()
-    angel._reminders.cancel(some, angel._memory)
+        return _which(angel, some, lambda t: _pause(angel, t)) if some else None
+    return _pause(angel, some[0])
+
+
+def _pause(angel, t) -> str:
+    s = state(angel)
+    s.paused[t.label] = t.fire_at - time.time()
+    angel._reminders.cancel([t], angel._memory)
     tell(angel)
-    return f"[gesture:nod] Paused, with {spell(s.paused[some[0].label])} left. Say \"continue the timer\"."
+    return f"[gesture:nod] Paused, with {spell(s.paused[t.label])} left. Say \"continue the timer\"."
 
 
 def go_on(angel, m):

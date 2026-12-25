@@ -10,6 +10,8 @@ import little
 import routines
 
 for_prompt = keeping.for_prompt
+chosen = keeping.chosen
+called_off = keeping.called_off
 MESSAGES = {"tick_item": keeping.ticked}        # what her window sends for this part
 
 

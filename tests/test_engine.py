@@ -141,3 +141,30 @@ def test_the_time_in_two_steps_and_no_time_at_all(her):
 def test_something_else_than_the_time(her, other):
     her("remind me to buy bread", other)
     assert "buy bread" not in her.reminders()
+
+
+def two_timers(her):
+    her("set a pasta timer for 8 minutes", "set an egg timer for 5 minutes")
+
+
+@pytest.mark.parametrize("answer, left", [("the pasta one", ["egg timer"]), ("the second one", ["egg timer"]), ("the first one", ["pasta timer"]), ("the egg timer", ["pasta timer"]), ("both", []), ("never mind", ["egg timer", "pasta timer"]),
+                                          ("what's the weather like on Mars", ["egg timer", "pasta timer"])])
+def test_which_timer(her, answer, left):
+    two_timers(her)
+    assert "Which one" in her("stop the timer")
+    her(answer)
+    assert her.reminders() == left
+
+
+def test_which_timer_gets_more_time_or_a_pause(her):
+    two_timers(her)
+    assert "10 minutes" in her("add 5 minutes to the timer", "the egg one")
+    assert "Paused" in her("pause the timer", "the second one") and her.reminders() == ["pasta timer"]
+
+
+@pytest.mark.parametrize("answer, left", [("the first one", ["call mom"]), ("the water one", ["call mom"]), ("drink water", ["call mom"]), ("all of them", []), ("both", []), ("no", ["drink water", "call mom"]), ("I drink a lot of water every day", ["drink water", "call mom"])])
+def test_which_reminder(her, answer, left):
+    her("remind me in 1 hour to drink water", "remind me in 2 hours to call mom")
+    assert "Which one" in her("cancel my reminder")
+    her(answer)
+    assert her.reminders() == left
