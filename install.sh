@@ -13,6 +13,24 @@ install_angel() {
     answer=
     if (: </dev/tty) 2>/dev/null; then printf '  %s ' "$1" >/dev/tty; read -r answer </dev/tty || answer=n; else answer=n; fi
   }
+  get() {                                   # a broken download goes on where it stopped. 1: there is no such file
+    for turn in 1 2 3 4 5; do
+      curl -fsSL --connect-timeout 20 --speed-limit 200 --speed-time 60 -C - "$1" -o "$2" 2>/dev/null && return 0
+      code=$?
+      [ $code != 22 ] || return 1
+      [ $turn != 1 ] || say "The internet was gone for a moment. Trying again..."
+      sleep $((turn * 3))
+    done
+    stop "The download did not work. Check your internet and run this again."
+  }
+  bring() {                                 # bring <apt names> <dnf names> <pacman names> <zypper names>
+    command -v sudo >/dev/null || return 1
+    if command -v apt-get >/dev/null; then sudo apt-get install -y -q $1 >/dev/null 2>&1 || { sudo apt-get update -q && sudo apt-get install -y -q $1; } >/dev/null
+    elif command -v dnf >/dev/null; then sudo dnf install -y -q $2 >/dev/null
+    elif command -v pacman >/dev/null; then sudo pacman -S --noconfirm --needed $3 >/dev/null
+    elif command -v zypper >/dev/null; then sudo zypper -n install $4 >/dev/null
+    else return 1; fi
+  }
 
   printf '\n  \033[35mA.N.G.E.L\033[0m\n\n'
   case "$(uname -s)" in
@@ -23,68 +41,72 @@ install_angel() {
   case "$(uname -m)" in x86_64|amd64|arm64|aarch64) ;; *) stop "Angel needs a 64-bit computer." ;; esac
   [ "$(id -u)" != 0 ] || stop "Run this as yourself, without sudo."
   [ ! -e "$folder/.git" ] || stop "$folder is a developer copy (git). Set ANGEL_HOME to another folder."
-  if [ -d "$folder" ] && [ -n "$(ls -A "$folder")" ] && [ ! -f "$folder/angel.py" ]; then
+  if [ -d "$folder" ] && [ -n "$(ls -A "$folder")" ] && [ ! -f "$folder/angel.py" ] && [ ! -f "$folder/.env" ] && [ ! -f "$folder/angel_memory.db" ]; then
     stop "$folder already has other files in it. Set ANGEL_HOME to an empty folder."
   fi
-  if pgrep -f "^\.venv/bin/python angel\.py" >/dev/null 2>&1; then
-    stop 'Angel is open. Right-click her, choose "Close Angel", then run this again.'
+  py="$folder/.venv/bin/python"
+  first=yes; [ ! -f "$folder/angel.py" ] || first=
+  if [ -n "$first" ]; then
+    room=$(df -Pk "$HOME" 2>/dev/null | awk 'NR == 2 { print $4 }')
+    [ "${room:-9999999}" -gt 2600000 ] || stop "Angel needs about 2.5 GB of free room. Make some room, then run this again."
   fi
 
   say "Downloading Angel..."
   temp=$(mktemp -d) || stop "There is no room for the download."
-  trap 'rm -rf "$temp"' EXIT
-  curl -fsSL "$repo/archive/${ANGEL_REF:-refs/heads/master}.tar.gz" -o "$temp/angel.tar.gz" || stop "The download did not work. Check your internet and run this again."
-  mkdir "$temp/new" && tar -xzf "$temp/angel.tar.gz" -C "$temp/new" --strip-components 1 && [ -f "$temp/new/angel.py" ] ||
+  trap 'rm -rf "${temp:?}"' EXIT
+  file="$temp/angel.tar.gz"
+  if [ -n "${ANGEL_ZIP:-}" ]; then cp "$ANGEL_ZIP" "$file" || stop "$ANGEL_ZIP isn't there."
+  elif [ -n "${ANGEL_REF:-}" ]; then get "$repo/archive/$ANGEL_REF.tar.gz" "$file" || stop "There is no such version."
+  elif get "$repo/releases/latest/download/angel.tar.gz" "$file"; then
+    have=$({ sha256sum "$file" 2>/dev/null || shasum -a 256 "$file"; } | cut -c1-64)
+    { get "$repo/releases/latest/download/SHA256SUMS.txt" "$temp/sums" && grep -q "^$have [ *]angel.tar.gz" "$temp/sums"; } || stop "The download was damaged. Run this again."
+  else get "$repo/archive/refs/heads/master.tar.gz" "$temp/master.tar.gz" || stop "The download did not work. Run this again later."
+    file="$temp/master.tar.gz"
+  fi
+  mkdir "$temp/new" && tar -xzf "$file" -C "$temp/new" --strip-components 1 2>/dev/null && [ -f "$temp/new/angel.py" ] ||
     stop "The download was not complete. Run this again."
-  # Settings (.env), chats and her apps are not in the download, so an update keeps them.
-  mkdir -p "$folder" && cp -R "$temp/new/." "$folder/" || stop "I could not write to $folder."
+
+  if [ -x "$py" ] && [ -f "$folder/starting.py" ]; then "$py" "$folder/starting.py" close || stop 'Angel is still open. Right-click her, choose "Close Angel", then run this again.'; fi
+  if pgrep -f "^\.venv/bin/python angel\.py" >/dev/null 2>&1; then
+    stop 'Angel is open. Right-click her, choose "Close Angel", then run this again.'
+  fi
+  # Settings, chats, her apps and files the user added are left alone.
+  mkdir -p "$folder" || stop "I could not write to $folder."
+  if "$py" -c "" 2>/dev/null; then "$py" "$temp/new/update.py" put "$temp/new" "$folder"; else cp -R "$temp/new/." "$folder/"; fi || stop "I could not write to $folder."
   chmod +x "$folder/ANGEL.sh"
 
   if [ -z "$mac" ] && ! { PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null | grep -q libportaudio; }; then
     say "She needs one small Linux package to hear you (PortAudio). Linux may ask for your password."
-    if command -v apt-get >/dev/null; then sudo apt-get install -y -q libportaudio2 >/dev/null 2>&1 || { sudo apt-get update -q && sudo apt-get install -y -q libportaudio2; } >/dev/null
-    elif command -v dnf >/dev/null; then sudo dnf install -y -q portaudio
-    elif command -v pacman >/dev/null; then sudo pacman -S --noconfirm --needed portaudio
-    elif command -v zypper >/dev/null; then sudo zypper -n install libportaudio2
-    fi || say "That did not work. She can still talk, and you can type to her."
+    bring libportaudio2 portaudio portaudio libportaudio2 || say "That did not work. She can still talk, and you can type to her."
   fi
 
   if [ -z "$mac" ] && [ ! -e /usr/libexec/at-spi-bus-launcher ] && [ ! -e /usr/lib/at-spi-bus-launcher ] && [ ! -e /usr/lib/at-spi2-core/at-spi-bus-launcher ] && [ ! -e /usr/libexec/at-spi2/at-spi-bus-launcher ]; then
     say "To see buttons and text boxes she needs one more small Linux package (at-spi2-core)."
-    if command -v apt-get >/dev/null; then sudo apt-get install -y -q at-spi2-core >/dev/null
-    elif command -v dnf >/dev/null; then sudo dnf install -y -q at-spi2-core
-    elif command -v pacman >/dev/null; then sudo pacman -S --noconfirm --needed at-spi2-core
-    elif command -v zypper >/dev/null; then sudo zypper -n install at-spi2-core
-    fi || say "That did not work. Everything except using the mouse for you still works."
+    bring at-spi2-core at-spi2-core at-spi2-core at-spi2-core || say "That did not work. Everything except using the mouse for you still works."
   fi
 
-  say "Setting her up. The first time takes a few minutes..."
-  sh "$folder/ANGEL.sh" setup </dev/null || stop "Setup did not finish. Check your internet and run this again."
+  if [ -n "$first" ]; then say "Setting her up. The first time this takes 3 to 10 minutes, longer with a slow internet."; else say "Setting her up..."; fi
+  sh "$folder/ANGEL.sh" setup </dev/null || stop "Setup did not finish. Check your internet and run this again: it goes on where it stopped."
+  "$py" "$temp/new/update.py" put "$temp/new" "$folder" || stop "I could not write to $folder."      # writes the list of her files
 
-  if [ -z "$mac" ] && ! (cd "$folder" && .venv/bin/python desk.py boxed); then
-    say "To run her desktop window safely, Linux wants your permission once (your password)."
-    box="$folder/overlay/node_modules/electron/dist/chrome-sandbox"
-    { sudo chown root:root "$box" && sudo chmod 4755 "$box"; } || say "Without it she opens in your browser."
-  fi
-
-  if [ -n "$mac" ]; then
-    mkdir -p "$HOME/Desktop"
-    printf '#!/bin/sh\nexec sh "%s/ANGEL.sh"\n' "$folder" >"$HOME/Desktop/Angel.command"
-    chmod +x "$HOME/Desktop/Angel.command"
-  else
-    menu="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-    mkdir -p "$menu"
-    printf '[Desktop Entry]\nType=Application\nName=Angel\nComment=Your desktop companion\nExec=sh "%s/ANGEL.sh"\nIcon=face-smile\nTerminal=false\nCategories=Utility;\n' "$folder" >"$menu/angel.desktop"
-    chmod +x "$menu/angel.desktop"
-    desk=$(xdg-user-dir DESKTOP 2>/dev/null) || desk="$HOME/Desktop"
-    if [ -d "$desk" ] && [ "$desk" != "$HOME" ]; then
-      cp "$menu/angel.desktop" "$desk/" && gio set "$desk/angel.desktop" metadata::trusted true 2>/dev/null
+  if [ -z "$mac" ] && [ -x "$folder/overlay/node_modules/electron/dist/electron" ]; then
+    if command -v ldd >/dev/null && ldd "$folder/overlay/node_modules/electron/dist/electron" 2>/dev/null | grep -q "not found"; then
+      say "Her desktop window needs a few Linux packages that most desktops already have. Linux may ask for your password."
+      { bring "libgtk-3-0t64 libnss3 libgbm1 libasound2t64" "gtk3 nss mesa-libgbm alsa-lib" "gtk3 nss alsa-lib mesa" "libgtk-3-0 mozilla-nss libgbm1 libasound2" ||
+        bring "libgtk-3-0 libnss3 libgbm1 libasound2" "gtk3 nss mesa-libgbm alsa-lib" "gtk3 nss alsa-lib mesa" "gtk3 mozilla-nss libgbm1 alsa"; } 2>/dev/null || say "That did not work. She opens in your browser for now."
+    fi
+    if ! (cd "$folder" && "$py" desk.py boxed); then
+      say "To run her desktop window safely, Linux wants your permission once (your password)."
+      box="$folder/overlay/node_modules/electron/dist/chrome-sandbox"
+      { command -v sudo >/dev/null && sudo chown root:root "$box" && sudo chmod 4755 "$box"; } || say "Without it she opens in your browser."
     fi
   fi
 
+  "$py" "$folder/starting.py" settle || say "Her menu entry did not work. You can open her with: sh $folder/ANGEL.sh"
+
   if [ ! -e "$HOME/.ollama/models/manifests/registry.ollama.ai/library/gemma3/4b" ]; then
     answer=${ANGEL_BRAIN:-}
-    [ -n "$answer" ] || ask "Give her a free brain too, so she can chat? About 4 GB to download. (Y/n)"
+    [ -n "$answer" ] || ask "Give her a free brain too, so she can chat? About 5 GB to download. (Y/n)"
     case "$answer" in
       [nN]*) ;;
       *) command -v ollama >/dev/null || { say "Installing Ollama. It may ask for your password."; curl -fsSL https://ollama.com/install.sh | sh; }
@@ -94,10 +116,12 @@ install_angel() {
     esac
   fi
 
-  if [ -n "$mac" ]; then printf '\n  \033[32mDone! Next time, open Angel on your desktop.\033[0m\n\n'
-  else printf '\n  \033[32mDone! Next time, open Angel from your app menu.\033[0m\n\n'; fi
+  app="$HOME/Applications/Angel.app"
+  if [ -n "$mac" ]; then printf '\n  \033[32mDone! Next time, open Angel on your desktop or with Spotlight.\033[0m\n'
+  else printf '\n  \033[32mDone! Next time, open Angel from your app menu.\033[0m\n'; fi
+  printf '  To remove her: sh "%s/uninstall.sh"\n\n' "$folder"
   if [ -z "${ANGEL_NO_START:-}" ]; then
-    if [ -n "$mac" ]; then open "$HOME/Desktop/Angel.command"
+    if [ -n "$mac" ]; then if [ -d "$app" ]; then open "$app"; else open "$HOME/Desktop/Angel.command"; fi
     else (nohup sh "$folder/ANGEL.sh" >/dev/null 2>&1 &); fi
   fi
 }

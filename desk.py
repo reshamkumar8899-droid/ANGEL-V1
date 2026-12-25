@@ -502,6 +502,9 @@ def get_electron(say=print):
                     os.symlink(to, path)
                 elif mode and not item.is_dir():
                     os.chmod(path, mode & 0o755)
+        box = os.path.join(dist, "chrome-sandbox")
+        if os.name != "nt" and os.path.exists(box) and os.stat(box).st_uid == 0 and os.stat(box).st_mode & stat.S_ISUID:
+            os.replace(box, os.path.join(new, "chrome-sandbox"))        # Linux allowed this one already: no password for an update
         shutil.rmtree(dist, ignore_errors=True)
         os.replace(new, dist)
     finally:

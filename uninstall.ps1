@@ -3,6 +3,8 @@
 param([switch]$Quiet, [switch]$Everything)
 $ErrorActionPreference = 'Continue'
 $folder = $PSScriptRoot
+# Opened from PowerShell 7, the older one that is part of Windows would find the wrong tools
+if ($PSVersionTable.PSVersion.Major -lt 6) { $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine') }
 Set-Location ([IO.Path]::GetTempPath())                 # a folder that somebody is in can't be removed
 Add-Type -AssemblyName System.Windows.Forms
 

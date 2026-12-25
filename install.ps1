@@ -7,6 +7,8 @@ function Install-Angel {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'            # downloads are much faster without the bar
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
+    # Opened from PowerShell 7, the older one that is part of Windows would find the wrong tools
+    if ($PSVersionTable.PSVersion.Major -lt 6) { $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine') }
     $repo = 'https://github.com/reshamkumar8899-droid/ANGEL-V1'
     $folder = if ($env:ANGEL_HOME) { $env:ANGEL_HOME.TrimEnd('\') } else { Join-Path $env:LOCALAPPDATA 'Programs\Angel' }
     # The versions of Python all her parts exist for, 64-bit, and not the one from the Store: that one can't put files in her folder
@@ -116,7 +118,8 @@ function Install-Angel {
                 -not (Select-String -LiteralPath $sums -Pattern "^$have [ *]angel\.zip\s*$" -Quiet)) { throw 'The download was damaged. Run this again.' }
         }
         elseif (-not (Get-File "$repo/archive/refs/heads/master.zip" $zip)) { throw 'The download did not work. Run this again later.' }
-        Expand-Archive -LiteralPath $zip (Join-Path $temp 'new')
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip, (Join-Path $temp 'new'))
         $new = (Get-ChildItem -LiteralPath (Join-Path $temp 'new') -Directory | Select-Object -First 1).FullName
         if (-not (Test-Path -LiteralPath (Join-Path $new 'angel.py'))) { throw 'The download was not complete. Run this again.' }
         Close-Angel
