@@ -123,6 +123,18 @@ HINGLISH = re.compile(r"\b(?:kar(?:o|do|na|ke|ein)?|krd?o?|kijiye|dabaa?o?|likh(
                       r"bana(?:o|na)?|laga(?:o|na)?|roko|sunao|batao|dikhao|padho|gaa?na|wal[aei]|chahiye|mujhe|nahi)\b", re.I)
 
 
+_SHORT = {"whats": "what's", "wats": "what's", "hows": "how's", "wheres": "where's", "whos": "who's", "whens": "when's", "dont": "don't", "im": "I'm", "ive": "I've", "lets": "let's", "pls": "please", "plz": "please", "plse": "please", "u": "you", "ur": "your"}
+
+
+def spelled(text: str) -> str:
+    """'whats the time pls', the way many people type -> "what's the time please". Only the beginning and a please at the end: the rest can be words to keep or to type."""
+    word = lambda m: _SHORT[m[0].lower()]  # noqa: E731
+    text = re.sub(r"(?<=\w)([ ,]+)(?:pls|plz|plse)(?=[ .!?]*$)", r"\1please", text, flags=re.I)
+    m = re.match(r"\s*(?:(?:hey|hi|ok|okay|and|so|angel|pls|plz|plse|please)[ ,.!]+)*(?:(?:whats|wats|hows|wheres|whos|whens|dont|im|ive|lets)\b|(?:can|could|will|would|do|did|are|who are|what are|what can|what do|how are|where are|how do) (?:u|ur)\b)?", text, re.I)
+    meant = re.sub(rf"\b(?:{'|'.join(_SHORT)})\b", word, m[0], flags=re.I) + text[m.end():] if m[0] else text
+    return text if re.match(r"\s*im\b", text, re.I) and not english(meant) else meant           # "im Haus" is German
+
+
 def english(text: str) -> bool:
     if foreign(text) or re.search(r"\b(?:ka|ki|ke|ko|hai|hain|kya|mera|meri|mere|mein|bhi)\b", text, re.I):
         return False

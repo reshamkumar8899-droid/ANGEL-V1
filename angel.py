@@ -605,6 +605,7 @@ class AngelReminders:
 
     def _in_digits(self, text: str) -> str:
         """'half an hour' -> '30 minutes', 'five minutes' -> '5 minutes', '1 hour and 30 minutes' -> '90 minutes'"""
+        text = re.sub(r"\bmin(?:uts?|uets?|iutes?|uites?|tues?|ites?|nutes?)\b", "minutes", text, flags=re.I)
         text = re.sub(r"\b(?:an?|one) (hour|minute) and a half\b", lambda m: "90 minutes" if m[1].lower() == "hour" else "90 seconds", text, flags=re.I)
         text = re.sub(r"\bthree[- ]quarters of an hour\b", "45 minutes", re.sub(r"\b(?:a )?quarter of an hour\b", "15 minutes", text, flags=re.I), flags=re.I)
         text = re.sub(r"\b(?:a )?half (?:an |a )?hour\b", "30 minutes", text, flags=re.I)
@@ -3065,6 +3066,7 @@ class AngelEngine:
 
     def _process(self, message: str):
         self._emit("status", {"state": "THINKING"})
+        message = languages.spelled(message)
         self._said, self._private = message, False
         takes_back, undo, self._undo = self._takes_back(message), self._undo, None
         said = undo[0]() if takes_back else None

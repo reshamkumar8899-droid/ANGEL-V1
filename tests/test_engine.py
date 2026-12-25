@@ -208,3 +208,23 @@ def test_yes_please_puts_it_on_the_list(her, yes):
     assert "Should I add it" in her("is bread on my shopping list")
     her(yes)
     assert her.list() == ["milk", "bread"]
+
+
+@pytest.mark.parametrize("typed, meant", [
+    ("whats the time", "what's the time"), ("pls open youtube", "please open youtube"), ("Angel, can u open youtube plz", "Angel, can you open youtube please"), ("dont shut down", "don't shut down"),
+    ("im allergic to nuts, remember that", "I'm allergic to nuts, remember that"), ("who are u", "who are you"), ("type whats up", "type whats up"), ("take a note: dont call u", "take a note: dont call u"),
+    ("U2 is a band", "U2 is a band"), ("im Haus ist es kalt", "im Haus ist es kalt"), ("what's up", "what's up"), ("  ", "  "), ("", "")])
+def test_words_without_an_apostrophe(typed, meant):
+    assert angel.languages.spelled(typed) == meant
+
+
+def test_an_order_typed_in_a_hurry_is_the_same_order(her):
+    her("add milk to my shopping list")
+    assert "milk" in her("whats on my shopping list") and not her.talk
+    her("pls open youtube", "can u open youtube")
+    assert her.did == [("open", "youtube")] * 2
+
+
+def test_misspelled_minutes_are_minutes(her):
+    her("remind me to drink water in ten minuets", "set a timer for 5 minuts")
+    assert her.reminders() == [angel.NO_LABEL, "drink water"]
