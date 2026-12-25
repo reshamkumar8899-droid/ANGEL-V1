@@ -1053,6 +1053,10 @@ class Hands:
             why = risk(step, None, w.label, asked)
             if not why and not asked and presses_a_button(step):
                 name, role = writing_in()
+                until = time.time() + 1.5
+                while kind == "press" and role in ("", "item") and time.time() < until:     # a browser only begins to tell when it is asked for the first time
+                    time.sleep(0.1)
+                    name, role = writing_in()
                 if kind == "press" and role in ("", "item", "document"):    # it does not say more than that
                     now = focused()
                     there = now and name_at((now[1][0] + now[1][2]) // 2, (now[1][1] + now[1][3]) // 2)

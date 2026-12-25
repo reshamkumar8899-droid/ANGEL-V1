@@ -207,3 +207,10 @@ def test_her_quick_answers_are_not_kept_where_other_people_can_write(engine, tmp
     for system, place in (("linux", "home"), ("darwin", "tmp"), ("win32", "tmp")):      # the other two have a temp folder for each user
         monkeypatch.setattr(angel.sys, "platform", system)
         assert os.path.relpath(engine._kept_line(line), tmp_path).split(os.sep)[0] == place, system
+
+
+@pytestmark_hands
+def test_a_browser_that_needs_a_moment_to_tell_what_has_the_keyboard(desk, monkeypatch):  # noqa: F811
+    told = [("", ""), ("", ""), ("Delete all", "button")]
+    monkeypatch.setattr(hands, "writing_in", lambda: told.pop(0) if len(told) > 1 else told[0])
+    assert desk.h.do({"do": "press", "keys": "space"}).startswith("Okay, I") and desk.asked == ['press "Delete all"']
