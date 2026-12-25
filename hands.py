@@ -601,6 +601,11 @@ if MAC:         # move to the Trash, empty it, send a mail, force a program to q
 _FILES = re.compile(r"file explorer|recycle bin|outlook|gmail" + ("" if os.name == "nt" else r"|\btrash\b|\b(?:finder|files|file manager|thunar|dolphin|nemo|caja|pcmanfm)$"), re.I)
 
 
+def starts_a_program(name: str) -> bool:
+    import files
+    return files.risky(name.strip())
+
+
 def presses_a_button(step: dict) -> bool:
     """Space presses the button the keyboard is on, also with ctrl or shift, or in the middle of a text. So does shift+enter."""
     if step["do"] == "type":
@@ -616,6 +621,8 @@ def risk(step: dict, target=None, window_title="", asked="") -> str:
         named = re.search(rf"(?<!\S){re.escape(_plain(target.name))}(?!\S)", _plain(asked))
         if risky(target.name, target.role) and not named and (target.role, target.name.strip()) != ("menu item", "Format"):        # that menu is about letters
             return f"press \"{target.name}\""
+        if not named and (step.get("double") and starts_a_program(target.name) or re.fullmatch(r"run|open", _plain(target.name)) and re.search(r"security warning", window_title, re.I)):
+            return f"open \"{target.name}\"" + ("" if step.get("double") else f" in \"{window_title[:50]}\"")
         if _GO_ON.fullmatch(_plain(target.name)) and risky(window_title) and not named:
             return f"press \"{target.name}\" in \"{window_title[:50]}\""
     if step["do"] == "click_at":            # the AI's own words, and what Windows says is there

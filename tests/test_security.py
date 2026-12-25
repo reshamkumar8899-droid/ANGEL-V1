@@ -139,3 +139,16 @@ def test_every_kind_of_enter_needs_a_yes():
         assert hands.risk({"do": "press", "keys": keys}, None, "Shop"), keys
         assert not hands.risk({"do": "press", "keys": keys}, None, "Shop", asked="press " + keys), keys
     assert hands.risk({"do": "press", "keys": "shift+enter"}, None, "Windows PowerShell") and not hands.risk({"do": "press", "keys": "shift+enter"}, None, "Chat")
+
+
+@pytestmark_hands
+def test_a_program_file_is_not_started_without_a_question():
+    double = {"do": "click", "what": "", "button": "left", "double": True}
+    for name in ("setup.exe", "invoice.pdf.bat", "game.jar", "photo.scr"):
+        file = hands.Element(name, "item", (0, 0, 9, 9))
+        assert hands.risk(double, file, "Downloads - File Explorer") == f'open "{name}"'
+        assert not hands.risk({**double, "double": False}, file, "Downloads - File Explorer") and not hands.risk(double, file, "Downloads", asked="open " + name)
+    for name in ("letter.pdf", "photo.jpg", "Homework"):
+        assert not hands.risk(double, hands.Element(name, "item", (0, 0, 9, 9)), "Downloads - File Explorer")
+    run = hands.Element("Run", "button", (0, 0, 9, 9))
+    assert hands.risk({**double, "double": False}, run, "Open File - Security Warning") and not hands.risk({**double, "double": False}, run, "main.py - Editor")
