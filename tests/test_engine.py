@@ -402,3 +402,15 @@ def test_undo_answers_her_question(her, monkeypatch, words):
         her.engine._busy.release()
     time.sleep(0.05)
     assert her.engine._answer == "no" and not started
+
+
+@pytest.mark.parametrize("way", ["_steer", "_send_thread"])
+def test_a_timer_starts_at_once_while_she_works(her, monkeypatch, way):
+    her.engine._working = her.engine._steering = True
+    her.engine._busy.acquire()
+    try:
+        getattr(her.engine, way)("Angel, set a timer for 5 minutes")
+        assert her.reminders() == [angel.NO_LABEL]
+    finally:
+        her.engine._working = her.engine._steering = False
+        her.engine._busy.release()

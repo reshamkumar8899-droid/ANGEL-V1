@@ -2912,6 +2912,14 @@ class AngelEngine:
 
     def _send_thread(self, message: str, queued=False):
         queued = queued or self._working or skills.busy(self)        # her hands are busy: this one is next
+        plain = TAIL_RE.sub(r"\1", LEAD_RE.sub("", message.strip()))
+        plan = queued and self._reminders.plan(plain)
+        if plan and not self._one_by_one(plain):        # a timer runs from now on, not from when she is done
+            line = self._remind(*plan)
+            self._memory.save("user", message)
+            self._memory.save("assistant", line)
+            self._reply_aside(line)
+            return
         self._newest += 1
         mine, waited = self._newest, time.time() + 12
         if queued:
