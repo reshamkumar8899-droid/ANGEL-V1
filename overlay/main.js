@@ -290,10 +290,11 @@ function news() {
   drawTray();
 }
 const HEARD = {
-  config: m => { listens = m.wake_on !== false; talks = m.settings?.SPEAK !== 'off'; drawTray(); },
+  config: m => { listens = m.wake_on !== false; talks = m.settings?.SPEAK !== 'off'; holds = m.settings?.TALK_KEY !== 'off'; talkKey(!playing); drawTray(); },
   setting: m => {
     if (m.name === 'LISTEN') listens = m.value === 'on';
     if (m.name === 'SPEAK') talks = m.value === 'on';
+    if (m.name === 'TALK_KEY') { holds = m.value === 'on'; talkKey(!playing); }
     if (m.name === 'PRIVATE_WINDOW') { secret = m.value === 'on'; for (const w of BrowserWindow.getAllWindows()) w.setContentProtection(secret); }
     drawTray();
   },
@@ -301,7 +302,7 @@ const HEARD = {
   come_back: () => { if (hidden) comeBack(); else win?.moveTop(); },       // her page waves by itself
   hide, quit,
   open_settings: m => openSettings(m.page),
-  game: m => talkKey(!m.on),
+  game: m => { playing = m.on; talkKey(!playing); },
   confirm: () => { if (hidden) comeBack(); },
   message: m => { if (hidden && m.role === 'assistant') notice(m.content); },
   reminder: m => { if (hidden) notice(m.content, 'reminder'); },
@@ -321,9 +322,10 @@ function connect() {
 
 // Hold to talk: angel.py watches the keys, this only keeps them from reaching other programs.
 // Not from games: there Ctrl+Space is "sprint and jump".
-let taken = false;
+let taken = false, playing = false, holds = chosen('TALK_KEY', 'on');
 function talkKey(on) {
-  if (MAC || on === taken || (process.env.TALK_KEY || 'on').toLowerCase() === 'off') return;
+  on = on && holds;                       // the user can switch it off in the settings
+  if (MAC || on === taken) return;
   taken = on;
   if (on) globalShortcut.register('Control+Space', () => {}); else globalShortcut.unregister('Control+Space');
 }

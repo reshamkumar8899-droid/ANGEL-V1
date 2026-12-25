@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <!-- Only her own files, and she talks to nobody but angel.py -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' ws://127.0.0.1:7772; base-uri 'none'; form-action 'none'"/>
+  <meta name="color-scheme" content="light dark"/>
+  <title>Angel settings</title>
+  <link rel="icon" href="icon.svg"/>
+  <link rel="stylesheet" href="settings.css"/>
+</head>
+<body>
+  <a class="jump" href="#page">Go to the settings</a>
+
+  <aside id="side">
+    <div class="find" role="search">
+      <label class="hidden" for="find">Search settings and help</label>
+      <input id="find" type="search" placeholder="Search" autocomplete="off" spellcheck="false"/>
+    </div>
+    <button id="menu" type="button" class="button" aria-expanded="false" aria-controls="list">Pages</button>
+    <nav id="list" aria-label="Pages"><ul id="pages"></ul></nav>
+  </aside>
+
+  <main id="page" tabindex="-1">
+    <header id="top">
+      <h1 id="title">Settings</h1>
+      <p id="bubble" hidden></p>
+      <img id="her" src="her.webp" alt="" width="120" height="120"/>
+    </header>
+    <div id="body"></div>
+  </main>
+
+  <div id="bars">
+    <div id="away" class="bar" role="status" hidden></div>
+    <div id="again" class="bar" role="status" hidden></div>
+    <div id="toast" class="bar" role="status" hidden></div>
+  </div>
+  <div id="told" class="hidden" role="status" aria-live="polite"></div>
+  <dialog id="ask" aria-labelledby="ask-title"></dialog>
+  <noscript>This page needs JavaScript.</noscript>
+  <script src="settings.js"></script>
+</body>
+</html>

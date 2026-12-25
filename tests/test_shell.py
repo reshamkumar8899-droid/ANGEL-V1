@@ -65,7 +65,7 @@ def test_the_files_of_others_are_small_and_have_their_licences():
     for folder, _, files in os.walk(os.path.join(HOME, "web", "vendor")):
         size += sum(os.path.getsize(os.path.join(folder, f)) for f in files)
         licences += [f for f in files if f.startswith("LICENSE")]
-    assert size < 2.5e6 and len(licences) == 5
+    assert size < 2.5e6 and len(licences) == 6
 
 
 def test_the_page_gets_the_right_kinds_of_files():
@@ -328,6 +328,7 @@ const away = (w, url) => { let stopped = false; w.webContents.emit('will-navigat
 r.safe = [away(book, 'https://example.com/'), away(book, 'http://127.0.0.1:7771/settings.html?page=you'), away(windows[0], 'http://127.0.0.1:7771/settings.html'), book.link({ url: 'https://example.com/' }).action, book.link({ url: 'file:///etc/x' }).action, links, windows.every(w => w.how.webPreferences.sandbox && w.how.webPreferences.contextIsolation && !w.how.webPreferences.nodeIntegration)];
 hears({ type: 'setting', name: 'PRIVATE_WINDOW', value: 'on' }); r.secret = windows.map(w => w.secret);
 said(); row('Type').click(); r.type = seen(); said(); row('Check').click(); r.updates = [seen(), said().pop()];
+for (const m of [{ type: 'setting', name: 'TALK_KEY', value: 'off' }, { type: 'game', on: true }, { type: 'game', on: false }, { type: 'setting', name: 'TALK_KEY', value: 'on' }]) { hears(m); (r.key ||= []).push(seen()); }
 hears({ type: 'nonsense' }); hears({ type: 'constructor' }); line.onmessage({ data: 'not json' }); r.odd = seen();
 row('Close').click(); r.close = seen();
 console.log(JSON.stringify(r));
@@ -354,6 +355,10 @@ def test_next_to_the_clock(program):
     assert program["listening"] == [[{"type": "set", "name": "LISTEN", "value": "off"}], False, "Angel · not listening · quiet"]
     assert program["type"] == "angel gets type" and program["updates"] == ["settings shows /settings.html?page=about", {"type": "check_updates"}]
     assert program["odd"] == "" and program["close"] == "quit"
+
+
+def test_a_game_does_not_bring_back_a_talk_key_that_is_switched_off(program):
+    assert program["key"] == ["leaves key", "", "", "takes key"]
 
 
 def test_hidden_she_shows_notices_and_comes_back_to_ask(program):

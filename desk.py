@@ -246,24 +246,26 @@ def _until(args, stop, text=None) -> bool:
     return p.returncode == 0
 
 
-def _voice() -> list:
+def _voice(speed=1.0, loud=1.0) -> list:
     if MAC:
-        return ["say", "-f", "-"]
+        return ["say", "-r", str(round(180 * speed)), "-f", "-"]
     exe = shutil.which("espeak-ng") or shutil.which("espeak")
-    return [exe, "-v", "en+f3", "-s", "165", "--stdin"] if exe else []
+    return [exe, "-v", "en+f3", "-s", str(round(165 * speed)), "-a", str(round(100 * loud)), "--stdin"] if exe else []
 
 
 def has_voice() -> bool:
     return bool(_voice())
 
 
-def say(text: str, stop) -> bool:
+def say(text: str, stop, speed=1.0, loud=1.0) -> bool:
     """The voice of the computer itself: works without internet."""
-    return _until(_voice(), stop, text)
+    return _until(_voice(speed, loud), stop, (f"[[volm {loud:.2f}]] " if MAC and loud < 1 else "") + text)
 
 
-def play(path: str, stop):
-    for way in (["afplay"], ["mpg123", "-q"], ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet"], ["mpv", "--no-video", "--really-quiet"], ["gst-play-1.0", "-q"]):
+def play(path: str, stop, loud=1.0):
+    percent = str(round(100 * loud))
+    for way in (["afplay", "-v", f"{loud:.2f}"], ["mpg123", "-q", "-f", str(round(32768 * loud))], ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", "-volume", percent],
+                ["mpv", "--no-video", "--really-quiet", f"--volume={percent}"], ["gst-play-1.0", "-q", f"--volume={loud:.2f}"]):
         if shutil.which(way[0]):
             if _until([*way, path], stop):
                 return
