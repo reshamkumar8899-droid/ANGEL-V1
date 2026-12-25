@@ -301,6 +301,22 @@ def test_waiting_for_the_one_before():
     assert starting.wait_gone(p.pid, 5) and starting.alive(os.getpid())
 
 
+def test_reminders_are_there_before_anything_slow(monkeypatch, tmp_path):
+    e = angel.AngelEngine(db_path=str(tmp_path / "t.db"), autostart=False)
+    e._memory.add_reminder(time.time() + 3600, "call mom")
+    seen = []
+
+    def slow():
+        seen.append([t.label for t in e._reminders.pending()])
+        raise SystemExit
+    monkeypatch.setattr(e, "_init_gemini", slow)
+    monkeypatch.setattr(e, "_wake_local_ai", lambda: None)
+    with pytest.raises(SystemExit):
+        e._init_all()
+    e._reminders.cancel_all()
+    assert seen == [["call mom"]]
+
+
 # ── Is everything there, shortcuts, start with the computer ──
 def test_setup_only_when_something_is_missing(home):
     lock = home / "overlay" / "package-lock.json"

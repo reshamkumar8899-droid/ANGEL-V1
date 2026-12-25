@@ -852,7 +852,7 @@ class AngelReminders:
                 if repeat:
                     self.schedule(remaining, label, emit_fn, speak_fn, memory, rid, repeat)
                 elif remaining <= 0:
-                    self.schedule(5, f"(missed while Angel was off) {label}", emit_fn, speak_fn, memory, rid)
+                    self.schedule(8, f"(missed while Angel was off) {label}", emit_fn, speak_fn, memory, rid)
                 else:
                     self.schedule(int(remaining) + 1, label, emit_fn, speak_fn, memory, rid)
 
@@ -1092,6 +1092,7 @@ class AngelEngine:
             threading.Thread(target=self._init_all, daemon=True).start()
 
     def _init_all(self):
+        self._reminders.restore(self._memory, self._emit, self._speak_surely)      # first of all: she may be asked about them right away
         if LLM_BACKEND == "local":
             threading.Thread(target=self._wake_local_ai, daemon=True).start()
         self._init_gemini()
@@ -1104,7 +1105,6 @@ class AngelEngine:
         if sys.platform.startswith("linux"):    # browsers only tell what is in them when they start after somebody has asked
             threading.Thread(target=self._no_hands, daemon=True).start()
         threading.Thread(target=installed_apps, daemon=True).start()        # takes a second or two, so not at the first "open ..."
-        self._reminders.restore(self._memory, self._emit, self._speak_surely)
         self._emit("status", {"state": "LISTENING"})
         threading.Thread(target=self._keep_company, daemon=True).start()
         threading.Thread(target=self._battery_monitor, daemon=True).start()
