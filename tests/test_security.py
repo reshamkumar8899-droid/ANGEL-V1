@@ -178,3 +178,13 @@ def test_the_privacy_page_names_every_place_she_asks():
     assert {"api.open-meteo.com", "open.er-api.com", "api.ipify.org"} <= asked
     for host in asked:
         assert any(part in told for part in (host, ".".join(host.split(".")[-2:]))), host
+
+
+def test_the_credits_name_every_font_and_library_that_comes_along():
+    folder = os.path.dirname(os.path.abspath(angel.__file__))
+    credits = open(os.path.join(folder, "CREDITS.md"), encoding="utf-8").read().lower()
+    fonts = [f for f in os.listdir(os.path.join(folder, "web", "vendor", "fonts")) if f.endswith(".woff2")]
+    for font in fonts:
+        family = re.sub(r"-(?:latin|cyrillic|vietnamese).*", "", font)
+        assert family.replace("-", " ") in credits and os.path.isfile(os.path.join(folder, "web", "vendor", "fonts", f"LICENSE-{family}.txt")), font
+    assert all(name in credits for name in ("three.js", "three-vrm", "silero", "darkness shibu"))
