@@ -51,3 +51,6 @@ FILES.txt
 
 # Her lines in other languages
 my_languages.json
+
+# Avatars the user added
+avatars/

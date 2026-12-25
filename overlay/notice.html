@@ -13,7 +13,8 @@ html, body { background:transparent; overflow:hidden; user-select:none; -webkit-
 #card:hover { border-color:#4a7391; }
 img { width:36px; height:36px; flex:none; }
 #words { flex:1; min-width:0; max-height:210px; overflow-y:auto; white-space:pre-line; overflow-wrap:anywhere; scrollbar-width:thin; scrollbar-color:#2b4a63 transparent; align-self:center; }
-.reminder { border-color:#5fe0a8; }
+#card.light { background:#fbfdff; color:#10202f; border-color:#b9cbd9; } #card.light:hover { border-color:#6d8ba3; } .light #words { scrollbar-color:#b9cbd9 transparent; }
+#card.reminder { border-color:#5fe0a8; } #card.light.reminder { border-color:#1c8a56; }
 button { position:absolute; top:6px; right:6px; width:24px; height:24px; display:grid; place-items:center; border:0; border-radius:50%; background:none; color:inherit; opacity:.7; cursor:pointer; }
 button:hover { opacity:1; background:rgba(127,127,160,.28); }
 @keyframes come { from { opacity:0; transform:translateY(10px); } }

@@ -57,7 +57,7 @@ def test_every_import_is_there():
             place = os.path.normpath(place).replace("\\", "/")
             assert os.path.exists(os.path.join(HOME, place)), f"{file} asks for {name}"
             todo.append(place)
-    assert len(seen) == 8
+    assert len(seen) == 11
 
 
 def test_the_files_of_others_are_small_and_have_their_licences():

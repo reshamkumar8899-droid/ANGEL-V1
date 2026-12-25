@@ -4,6 +4,8 @@ window.angelWindow.onText(m => {
   words.textContent = m.text;
   words.scrollTop = 0;
   card.classList.toggle('reminder', m.kind === 'reminder');
+  card.classList.toggle('light', !!m.light);
+  card.style.fontSize = `${14 * (m.big || 1)}px`;
   document.fonts.ready.then(() => window.angelWindow.size(card.offsetHeight + 16));
 });
 card.onmouseenter = window.angelWindow.stay;

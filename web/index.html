@@ -8,7 +8,7 @@
   <title>Angel</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml"/>
   <link rel="stylesheet" href="vendor/fonts.css"/>
-  <link rel="stylesheet" href="style.css?v=25"/>
+  <link rel="stylesheet" href="style.css?v=27"/>
   <script type="importmap">
   {
     "imports": {
@@ -132,6 +132,11 @@
     <header><span id="boardTitle" dir="auto"></span><span id="boardState" role="status"></span>
       <button class="mate-x" id="boardX" aria-label="Close">✕</button></header>
     <div class="board-body" id="boardBody" dir="ltr"></div>
+    <div class="board-buttons" id="boardButtons"></div>
+  </section>
+  <section class="mate-sign" id="mateSign" aria-label="What Angel does with what you say">
+    <i aria-hidden="true"></i><div><b id="signTitle" role="status"></b><p id="signWords" dir="auto"></p><small id="signHint"></small></div>
+    <button id="signStop">Stop</button>
   </section>
   <div class="mate-doing" id="mateDoing" role="status" dir="auto"></div>
   <div class="mate-clock" id="mateClock" aria-label="Time that runs"></div>
@@ -139,6 +144,6 @@
   <div class="mate-seat" id="mateSeat" aria-hidden="true"></div>
   <div id="mateFx"></div>
 
-  <script src="app.js?v=25"></script>
+  <script src="app.js?v=27"></script>
 </body>
 </html>

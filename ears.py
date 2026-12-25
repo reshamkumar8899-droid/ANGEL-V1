@@ -228,6 +228,7 @@ class Sentences:
 
 class Writer:
     """Whisper: sound in, words out, in any language."""
+    every_word = False                      # see Ears
     _listened, _short, _window = None, False, 30
     look_for_name = False                   # listen twice when her name seems to be missing
     TURBO = "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
@@ -389,7 +390,7 @@ class Writer:
                 else:
                     self.score, self.clear = score, clear
         words = re.sub(r"\s+", " ", words).strip()
-        return "" if _NOTHING.fullmatch(words) else words
+        return "" if _NOTHING.fullmatch(words) and not (self.every_word and self.clear and re.search("thank|bye", words, re.I)) else words
 
 
 class Ears:
@@ -403,6 +404,7 @@ class Ears:
         self.awake = lambda: False          # is she in a talk, so that her name isn't needed?
         self.hint = lambda text, began, clear: None      # what was said so far, in a pause: maybe more is coming
         self.spoke = lambda: 0.0            # when she herself last stopped talking
+        self.every_word = False             # dictation: nothing is too late, and "thank you" can be the end of a letter
         self.holding = False                # the talk key is down: take everything until it is released
         self.ready = threading.Event()
         self.meter = None                   # meter(level): how loud it is right now, 0 to 1, about ten times a second
@@ -540,11 +542,11 @@ class Ears:
             if not finished and early:                  # it went on in the meantime
                 continue
             late = time.time() - began - len(sound) / RATE
-            if not held and late > TOO_LATE:            # an order that comes true a minute later only surprises
+            if not held and late > TOO_LATE and not self.every_word:            # an order that comes true a minute later only surprises
                 print(f"[Angel] Too slow: dropped a sentence from {late:.0f} seconds ago.")
                 continue
             try:
-                self.write.look_for_name = not held and not self.awake()
+                self.write.look_for_name, self.write.every_word = not held and not self.awake(), self.every_word
                 text, clear = early[0] if finished and early else (self.write(sound), self.write.clear)
                 if not finished:
                     early.append((text, clear))

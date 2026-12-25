@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('angelOverlay', {
   hide: () => ipcRenderer.send('hide'),
   openSettings: page => ipcRenderer.send('open-settings', page),
   place: () => ipcRenderer.invoke('place'),
-  onHint: on('hint'), onPlace: on('place'), onHello: on('hello'), onLeave: on('leave'), onType: on('type'),
+  onHint: on('hint'), onPlace: on('place'), onHello: on('hello'), onLeave: on('leave'), onType: on('type'), onAside: on('aside'),
   shape: process.env.ANGEL_SHAPE === '1' && (parts => ipcRenderer.send('shape', parts)),
   onCursor: process.env.ANGEL_SHAPE === '1' ? fn => addEventListener('mousemove', e => fn(e.clientX, e.clientY)) : on('cursor'),
 });
