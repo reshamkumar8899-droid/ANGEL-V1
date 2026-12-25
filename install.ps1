@@ -144,7 +144,7 @@ function Install-Angel {
     if ($there) { Say 'Setting her up...' }
     else { Say 'Setting her up. The first time this takes 3 to 10 minutes, longer with a slow internet.' }
     $start = Join-Path $folder 'ANGEL.bat'
-    $setup = Start-Process $env:ComSpec "/d /c call `"$start`" setup" -WorkingDirectory $folder -NoNewWindow -Wait -PassThru
+    $setup = Start-Process $env:ComSpec "/d /c call `"$start`" setup" -NoNewWindow -Wait -PassThru
     if ($setup.ExitCode -ne 0) { throw 'Setup did not finish. Check your internet and run this again: it goes on where it stopped.' }
 
     & (Join-Path $folder '.venv\Scripts\python.exe') (Join-Path $folder 'starting.py') settle
@@ -170,7 +170,10 @@ function Install-Angel {
     Write-Host "`n  Done! Next time, open the Angel shortcut on your desktop." -ForegroundColor Green
     Write-Host "  To remove her: Windows Settings, Apps, Installed apps, Angel.`n"
     if (-not $env:ANGEL_NO_START) {
-        Start-Process (Join-Path $folder '.venv\Scripts\pythonw.exe') "`"$(Join-Path $folder 'start.pyw')`"" -WorkingDirectory $folder
+        # Not Start-Process: in the PowerShell of Windows it takes [ and ] in a folder's name for a pattern
+        $open = New-Object Diagnostics.ProcessStartInfo (Join-Path $folder '.venv\Scripts\pythonw.exe'), "`"$(Join-Path $folder 'start.pyw')`""
+        $open.WorkingDirectory = $folder
+        [Diagnostics.Process]::Start($open) | Out-Null
     }
 }
 
