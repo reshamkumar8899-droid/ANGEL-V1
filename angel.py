@@ -1678,10 +1678,13 @@ class AngelEngine:
             print(f"[Angel] Failed to fetch models: {e}")
             return []
 
-    def switch_model(self, model_id: str):
+    def switch_model(self, model_id: str) -> bool:
         """Switch to a different model at runtime."""
+        if not isinstance(model_id, str) or not re.fullmatch(r"[^\s\x00-\x1f][^\r\n\x00-\x1f]{0,199}", model_id):
+            return False
         self._current_model = model_id
         print(f"[Angel] Switched to model: {model_id}")
+        return True
 
     # ── Edge TTS (natural sounding female voice) ────────
     # Voice options:  en-US-AvaMultilingualNeural  (warm, natural)
@@ -3903,8 +3906,7 @@ async def ws_handler(websocket):
                     }), daemon=True).start()
                 elif t == "switch_model":
                     model_id = msg.get("model", "")
-                    if model_id:
-                        engine.switch_model(model_id)
+                    if engine.switch_model(model_id):
                         # Broadcast model change to all clients
                         for client in [*engine._clients]:
                             try:

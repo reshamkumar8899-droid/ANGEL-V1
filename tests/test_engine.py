@@ -651,3 +651,10 @@ def test_a_late_click_doesnt_count_for_the_next_question(her, asks):
     assert "shut the computer down" not in asks.answers
     her.engine.answer(True, asks.sent[1]["id"])
     asks.until(lambda: asks.answers.get("shut the computer down"))
+
+
+@pytest.mark.parametrize("model", [None, "", 5, ["a"], {"a": 1}, True, " ", "a\nb", "x" * 5000])
+def test_only_the_name_of_a_model_is_a_model(her, model):
+    before = her.engine._current_model
+    assert not her.engine.switch_model(model) and her.engine._current_model == before
+    assert her.engine.switch_model("gemma3:4b") and her.engine._current_model == "gemma3:4b"
