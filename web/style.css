@@ -526,6 +526,7 @@ body.overlay-mode .mate-board.steps .mate-x { display:none; }
 .board-step.now::before { content:'▸'; color:var(--accent); } .board-step.now b { font-weight:600; }
 .board-step.said { color:#f0c274; }
 .board-step p { margin:2px 0 0; font-size:13px; color:#a9c0d1; white-space:pre-wrap; overflow-wrap:anywhere; }
+.mate-board.secret .board-item { font:18px/1.5 Consolas, 'Cascadia Mono', Menlo, monospace; user-select:text; }
 /* A list of the user: every line has a box to tick */
 body.overlay-mode .mate-board.list { width:min(340px, 40vw); }
 body.overlay-mode .mate-board.corner { max-height:min(300px, 42vh); pointer-events:none; opacity:.95; } body.overlay-mode .mate-board.corner .mate-x { display:none; }

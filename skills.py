@@ -4,7 +4,9 @@ import sqlite3
 import time
 
 import clocks
+import day
 import keeping
+import little
 import routines
 
 for_prompt = keeping.for_prompt
@@ -34,15 +36,18 @@ def before(angel, message: str):
 @_safely
 def first(angel, message: str):
     """Clear orders whose words can be anything, so they come before the reminders and the sums."""
-    said = clocks.first(angel, message)
-    said = routines.first(angel, message) if said is None else said
-    return keeping.first(angel, message) if said is None else said
+    for part in (clocks, routines, day, little, keeping):
+        said = part.first(angel, message)
+        if said is not None:
+            return said
+    return None
 
 
 @_safely
 def answer(angel, message: str):
     """What only counts because of what is on a list, after all other parts had a look."""
-    return keeping.loose(angel, message)
+    said = little.days_until(message)
+    return keeping.loose(angel, message) if said is None else said
 
 
 def knows(message: str) -> bool:
@@ -52,7 +57,7 @@ def knows(message: str) -> bool:
 
 def known_order(message: str) -> bool:
     """The same without the routines: such an order can't be the name of one."""
-    return keeping.knows(message) or clocks.knows(message)
+    return any(part.knows(message) for part in (keeping, clocks, day, little))
 
 
 busy = routines.running

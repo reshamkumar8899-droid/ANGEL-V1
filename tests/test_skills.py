@@ -614,3 +614,87 @@ def test_no_remarks_of_her_own_while_the_user_works(her, monkeypatch):
         her._last_seen = her._last_spoke = -1e9
         her._keep_company()
     assert remarks
+
+
+# ── The day, and the little helpers ───────────────────────
+def test_the_day(her, monkeypatch):
+    import types
+    monkeypatch.setattr(angel, "controls", types.SimpleNamespace(answer=lambda *a: None))
+    assert "all yours" in her.tell("what's my day like?")
+    her.tell("add call the bank, wash the car, pay the rent, water the plants and mop the floor to my to-do list")
+    for i, what in enumerate(("call mom", "stretch", "eat", "lock the door")):
+        her._reminders.schedule(60 + i, what, her._emit, her._speak_surely, her._memory)
+    late = __import__("datetime").datetime.now().hour == 23 and __import__("datetime").datetime.now().minute > 55
+    monkeypatch.setattr(angel.controls, "weather_line", lambda e: "It's 21 degrees and sunny in Paris.", raising=False)
+    for said in ("what's my day like?", "good morning briefing", "Give me my morning briefing", "what do I have to do today?", "brief me"):
+        text = her.tell(said)
+        assert "sunny in Paris" in text and "call the bank, wash the car, pay the rent and 2 more" in text and (late or "4 reminders: call mom at" in text), said
+        assert len(text.split()) < 60                                                # less than 20 seconds
+    assert any("id" in i for i in her.board()["items"])
+    monkeypatch.setattr(angel.controls, "weather_line", lambda e: 1 / 0)
+    assert "to-do list" in her.tell("what's my day like?") and "Paris" not in her.tell("what do I have tomorrow?")
+
+
+def test_chance(her):
+    import re
+    assert her.tell("flip a coin") in ("Heads!", "Tails!") and her.tell("heads or tails?") in ("Heads!", "Tails!")
+    for _ in range(20):
+        a, b, both = map(int, re.findall(r"\d+", her.tell("roll 2d6")))
+        assert a + b == both and 1 <= a <= 6 and 1 <= b <= 6
+        assert 5 <= int(re.findall(r"\d+", her.tell("give me a random number between 5 and 10"))[0]) <= 10
+    assert her.tell("choose between pizza and pasta").removeprefix("Hmm... ") in ("pizza!", "pasta!")
+    assert her.tell("pick one: tea, coffee or fish and chips").removeprefix("Hmm... ") in ("tea!", "coffee!", "fish and chips!")
+    her.tell("add Heat to my movies list")
+    assert "Heat" in her.tell("pick something from my movies list")
+
+
+def test_a_password_is_never_spoken_or_kept(her, monkeypatch):
+    import little
+    copied = []
+    monkeypatch.setattr(little, "copy", lambda text: copied.append(text) or True)
+    her.tell("make me a safe password with 20 characters")
+    word = copied[0]
+    assert len(word) == 20 and her.board()["items"][0]["text"] == word and her.board()["secret"]
+    assert word not in str(her.spoken) and word not in str(her._memory.load_recent(50)) and word not in str([d for k, d in her.sent if k == "message"])
+    monkeypatch.setattr(little, "copy", lambda text: False)
+    assert "from the board" in her.tell("generate a password")
+    her._mate = None
+    assert "threw" in her.tell("generate a password") and not her.board()
+    many = [little.new_password() for _ in range(300)]
+    assert len(set(many)) == 300 and all(any(c.isdigit() for c in w) and any(c.isupper() for c in w) and any(c.islower() for c in w) and any(not c.isalnum() for c in w) for w in many)
+
+
+def test_dates(her):
+    import datetime
+    import little
+    day = datetime.date(2026, 12, 25)
+    until = lambda text: little.days_until(text, day)  # noqa: E731
+    assert until("how many days until 14 February?") == "51 days until 14 February. It's a Sunday."
+    assert until("How many days till Christmas") == "[gesture:excited] That's today!" and "7 weeks and 2 days" in until("how many weeks until February 14th")
+    assert "tomorrow" in until("days until 26 december") and "431 days" in until("how many days until 29 february") and "calendar" in until("how many days until 31 february") and "3 days until Monday" in until("how long until monday")
+    assert until("how many days until my birthday") is None and until("how long until the movie") is None
+    tell = lambda text: next(little.date_in(None, p.fullmatch(text), day) for p, do in little.ORDERS if do is little.date_in)  # noqa: E731
+    assert tell("tell me the date in 3 weeks") == "3 weeks from now is Friday, 15 January 2027." and "25 October" in tell("what was the date 2 months ago") and "28 February 2027" not in tell("what day is it in 100 days")
+    assert tell("what's the date in 2 months") == "2 months from now is Thursday, 25 February 2027."
+    assert her.tell("count down from five") == "5, 4, 3, 2, 1... go!"
+
+
+@pytest.mark.parametrize("said", ["number", "pick up the phone", "choose a color", "pick the lock", "decide what to wear", "what's a strong password?", "make me a password app", "change my password", "roll the window down", "what's the date?", "I flipped a coin",
+                                  "what day is it?", "count the words on this page", "my day was long", "how was your day?", "what's on today at the cinema?", "is it a good day to run?", "what number am I thinking of?", "random facts about cats", "tell me about today's news",
+                                  "I have two dogs", "good night", "the coin fell down"])
+def test_no_little_helper(her, said):
+    text = her.tell(said)
+    assert text in ("CHAT", "PC", "hands", "make") and not her.board()
+
+
+def test_every_example_in_the_help_is_understood(her, monkeypatch):
+    import json
+    import little
+    monkeypatch.setattr(little, "copy", lambda text: True)
+    monkeypatch.setattr(angel, "find_installed", lambda name, again=True: "")
+    with open(os.path.join(os.path.dirname(keeping.__file__), "web", "help.json"), encoding="utf-8") as f:
+        groups = {g["title"]: g["things"] for g in json.load(f)["groups"]}
+    for title in ("Remembering things for you", "Routines", "Your day and your time", "Little helpers"):
+        for thing in groups[title]:
+            for said in thing["say"]:
+                assert her.tell(said) not in ("CHAT", "PC", "hands", "make", ""), said

@@ -51,7 +51,11 @@ function say(state) {
   $('boardState').textContent = state === 'Writing' && lines.length > 1 ? `Writing line ${lines.length}` : state;
   box().dataset.state = state === 'Done' ? 'done' : state === 'Stopped' ? 'stopped' : 'busy';
 }
-function close() { box().classList.remove('open'); kind = ''; }
+function close() {
+  box().classList.remove('open');
+  if (box().classList.contains('secret')) body().replaceChildren();
+  kind = '';
+}
 /** A list of the user: a click on a line ticks it (mate.js sends that). It stays where it is while somebody reads or clicks. */
 function listed(msg) {
   const top = msg.quiet ? body().scrollTop : 0, on = body().contains(document.activeElement) ? document.activeElement.dataset.id : '';
@@ -67,9 +71,10 @@ function listed(msg) {
   body().scrollTop = top;
   body().querySelector('.now')?.scrollIntoView({ block: 'nearest' });
   if (on) body().querySelector(`[data-id="${CSS.escape(on)}"]`)?.focus();
-  which = msg.list || ''; hideIn = msg.last ? 6 : msg.corner ? 1200 : Math.min(60, 20 + msg.items.length); if (!msg.quiet) side = 0;
+  which = msg.list || ''; hideIn = msg.secret ? 25 : msg.last ? 6 : msg.corner ? 1200 : Math.min(60, 20 + msg.items.length); if (!msg.quiet) side = 0;
   $('boardTitle').textContent = msg.title;
   $('boardState').textContent = msg.state;
+  box().classList.toggle('secret', !!msg.secret);
   box().classList.toggle('corner', !!msg.corner);          // a routine that runs: away from the work, and clicks go through it
   box().dataset.state = ['All done', 'Done'].includes(msg.state) ? 'done' : msg.state === 'Stopped' ? 'stopped' : 'busy';
 }
