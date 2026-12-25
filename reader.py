@@ -98,8 +98,8 @@ class Reader:
         self.angel, self.on = angel, False          # is she reading right now?
         self.pieces, self.at, self.when, self.serving = [], 0, 0.0, 0
         self.speed, self.tongue = 0, None           # percent faster than she talks, and the language while she reads
-        self.wish = ""
-        self.sign, self._ahead, self._lock = {"on": False}, {}, threading.Lock()
+        self.wish, self.hushed = "", False
+        self.sign, self._ahead, self._lock = {"on": False, "kind": "reading"}, {}, threading.Lock()
 
     def begin(self, text: str) -> str:
         """Reads all of it. Gives what she says when that isn't possible."""
@@ -129,7 +129,7 @@ class Reader:
         a._by_voice = False                         # she listens for an answer after the last sentence, not after every one
         try:
             while self.at < len(self.pieces) and not a._interrupt.is_set() and not a._cancelled:
-                piece = self.pieces[self.at]
+                piece, self.hushed = self.pieces[self.at], False
                 self._show(piece)
                 if self.at + 1 < len(self.pieces):
                     threading.Thread(target=self._fetch, args=(self.pieces[self.at + 1], self.speed), daemon=True).start()
@@ -139,7 +139,8 @@ class Reader:
                     while a._interrupt.is_set() and a._serving == a._newest and time.time() < until:
                         time.sleep(0.02)
                     self.wish, self.at = "", max(0, self.at - 1)
-                elif a._interrupt.is_set() or a._cancelled:
+                elif a._interrupt.is_set() or a._cancelled or self.hushed:      # hushed: the user calls her or holds the talk key
+                    self.wish = self.wish or ("pause" if self.hushed and not a._cancelled else "")
                     break
                 else:
                     self.at += 1
@@ -154,12 +155,15 @@ class Reader:
 
     def _show(self, piece: str, paused=False):
         self.sign = ({"on": True, "kind": "reading", "title": "Reading to you", "hint": "Say pause, slower, faster or stop", "words": piece} if piece else
-                     {"on": True, "kind": "reading", "title": "Reading paused", "hint": "Say “go on” when you're ready", "waits": True, "words": ""} if paused else {"on": False})
+                     {"on": True, "kind": "reading", "title": "Reading paused", "hint": "Say “go on” when you're ready", "waits": True, "words": ""} if paused else {"on": False, "kind": "reading"})
         self.angel._emit("sign", self.sign)
 
     def hears(self, text: str) -> bool:
         """"pause", "faster" and the like while she reads, also without her name. True: it was for this."""
+        import angel as home
         what = order(text) if self.on else ""
+        if what == "stop" and home.is_stop(text):       # this one is for everything she does
+            return False
         if what:
             self.control(what)
         return bool(what)

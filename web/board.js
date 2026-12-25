@@ -9,7 +9,7 @@ const KINDS = ['note', 'text', 'number', 'word'];
 let kind = '', goal = '', shown = 0, lines = [], final = '', hideIn = 0, step = null, stepShown = 0, which = '', side = 0, under = 0;
 const box = () => $('mateBoard'), body = () => $('boardBody');
 export const board = { get open() { return box().classList.contains('open'); }, get writing() { return kind === 'code' && !final && this.open; }, get kind() { return kind; },
-  get reading() { return kind === 'list' && this.open && !box().classList.contains('corner'); } };        // a list to click on: she stays with it
+  get reading() { return ['list', 'text'].includes(kind) && this.open && !box().classList.contains('corner'); } };        // a list to click on, or a text: she stays with it
 
 /** Up to where the text is shown: whole words only. */
 function wordEnd(text, n) {
@@ -54,7 +54,7 @@ function say(state) {
 }
 function close() {
   box().classList.remove('open');
-  if (box().classList.contains('secret')) body().replaceChildren();
+  if (box().classList.contains('secret') || kind === 'text') body().replaceChildren();
   kind = '';
 }
 /** A list of the user: a click on a line ticks it (mate.js sends that). It stays where it is while somebody reads or clicks. */
@@ -79,6 +79,23 @@ function listed(msg) {
   box().classList.toggle('corner', !!msg.corner);          // a routine that runs: away from the work, and clicks go through it
   box().dataset.state = ['All done', 'Done'].includes(msg.state) ? 'done' : msg.state === 'Stopped' ? 'stopped' : 'busy';
 }
+/** A text of the user that she changed or explains. The buttons are what can be done with it. */
+const NAMES = { replace: 'Replace', undo: 'Undo', copy: 'Copy', close: 'Close' };
+function textBoard(msg) {
+  if (msg.text !== undefined) {
+    if (!msg.text.startsWith(goal.slice(0, Math.floor(shown)))) shown = 0;
+    goal = msg.text;
+  }
+  $('boardState').textContent = { Thinking: 'Thinking', Writing: 'Writing', Stopped: 'Stopped' }[msg.state] || '';
+  box().dataset.state = msg.state === 'Done' ? 'done' : msg.state === 'Stopped' ? 'stopped' : 'busy';
+  final = ['Done', 'Stopped'].includes(msg.state) ? msg.state : '';
+  if (final) hideIn = msg.state === 'Stopped' ? 5 : 25 + goal.length / 12;           // time to read it
+  $('boardButtons').replaceChildren(...(msg.state === 'Done' ? [...(msg.buttons || []), 'close'] : []).map(what => {
+    const b = document.createElement('button');
+    b.textContent = NAMES[what]; b.dataset.do = what;
+    return b;
+  }));
+}
 /** Files to choose from: a click on one says its number. */
 function list(items) {
   items.forEach((item, i) => {
@@ -102,8 +119,10 @@ export function boardEvent(msg) {
       $('boardTitle').textContent = msg.title || '';
       if (kind === 'list') listed(msg);
       if (kind === 'found') list(msg.items);
+      if (kind === 'text') { const row = document.createElement('div'); row.className = 'board-text'; row.dir = 'auto'; body().append(row); }
     }
     if (kind === 'list') return;
+    if (kind === 'text') return textBoard(msg);
     if (!kind || final) return;
     if (msg.text !== undefined) {
       if (!msg.text.startsWith(goal.slice(0, Math.floor(shown)))) shown = 0;      // she starts again
@@ -143,6 +162,14 @@ export function boardEvent(msg) {
 /** Every frame. at: where she stands, so the board can stand next to her. */
 export function boardFrame(dt, at) {
   if (!kind) return;
+  if (kind === 'text') {
+    const row = body().firstChild, end = body().scrollHeight - body().scrollTop - body().clientHeight < 30;
+    if (shown < goal.length) shown = calm.matches ? goal.length : Math.min(goal.length, shown + dt * pace(goal.length - shown) * 2);
+    const text = goal.slice(0, final && shown >= goal.length ? goal.length : wordEnd(goal, Math.floor(shown)));
+    if (row.textContent !== text) { row.textContent = text; if (end) body().scrollTop = body().scrollHeight; }      // unless the user scrolled back to read
+    if (final && shown >= goal.length) hideIn -= box().matches(':hover, :focus-within') ? 0 : dt;
+    if (final && hideIn < 0) return close();
+  }
   if (kind === 'list') {
     hideIn -= box().matches(':hover, :focus-within') ? 0 : dt;
     if (hideIn < 0) return close();
@@ -151,7 +178,7 @@ export function boardFrame(dt, at) {
     shown = calm.matches ? goal.length : Math.min(goal.length, shown + dt * pace(goal.length - shown));
     const text = goal.slice(0, wordEnd(goal, Math.floor(shown)));
     if (text !== lines.join('\n')) { write(text); if (state === 'Writing') say(state); }
-  } else if (final || kind === 'found') {
+  } else if (kind !== 'text' && (final || kind === 'found')) {
     if (final && box().dataset.state === 'busy') { say(final); body().querySelector('.now')?.classList.remove('now'); }
     hideIn -= box().matches(':hover') && !(final && kind === 'found') ? 0 : dt;                    // reading it? then it stays
     if (hideIn < 0) return close();
@@ -161,12 +188,12 @@ export function boardFrame(dt, at) {
     step.words.textContent = step.text.slice(0, wordEnd(step.text, Math.floor(stepShown)));
     body().scrollTop = body().scrollHeight;
   }
-  const w = box().offsetWidth, h = box().offsetHeight;
+  const w = box().offsetWidth, sign = $('mateSign'), h = box().offsetHeight + (sign?.classList.contains('open') ? sign.offsetHeight + 14 : 0);     // above the sign at the bottom
   let left = innerWidth - w - 16, top = innerHeight - h - 16;      // steps: in the corner, away from the work
   if (kind === 'code') {
     left = at.x + at.room + w + 8 < innerWidth ? at.x + at.room : at.x - at.room - w;
     top = at.y - h * 0.55;
-  } else if (kind === 'list' && !box().classList.contains('corner')) {
+  } else if (kind === 'text' || kind === 'list' && !box().classList.contains('corner')) {
     side ||= at.x + at.room + w + 8 < innerWidth ? 1 : -1;
     left = side > 0 ? at.x + at.room : at.x - at.room - w;
     top = at.y - h * 0.55;

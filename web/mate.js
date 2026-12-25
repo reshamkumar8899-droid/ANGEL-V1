@@ -464,7 +464,7 @@ function onHer(px, py) {
   if (near(top, y + H * 0.1, H * 0.13)) return 'body';
   return mode === 'sit' ? near(y, y + H * 0.33, H * 0.12) && 'body' : near(y, y + hipH(), H * 0.1) && 'body';
 }
-const ui = '.composer.open, .mate-board.open.code, .mate-board.open.found, .mate-board.open.list:not(.corner), .mate-bubble.open, .mate-menu.open, .chat-overlay.open';
+const ui = '.composer.open, .mate-board.open.code, .mate-board.open.found, .mate-board.open.text, .mate-board.open.list:not(.corner), .mate-sign.open, .mate-bubble.open, .mate-menu.open, .chat-overlay.open';
 const overUi = (px, py) => document.elementFromPoint(px, py)?.closest(ui);
 let part = false, heardUntil = 0, tick = 0;
 /** Linux with Wayland: the places where her window exists. Around her there is room for her hair and the signs next to her head. */
@@ -474,7 +474,7 @@ function showParts() {
     return x1 > x0 && y1 > y0 ? [{ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }] : [];
   };
   const parts = box(x - H * 0.42, headY() - H * 0.32, x + H * 0.42, y + H * 0.62);
-  for (const el of document.querySelectorAll('.composer.open, .mate-board.open, .mate-bubble.open, .mate-menu.open, .chat-overlay.open, .mate-seat.open, #mateHeard.open, #mateDoing.open')) {
+  for (const el of document.querySelectorAll('.composer.open, .mate-board.open, .mate-bubble.open, .mate-menu.open, .chat-overlay.open, .mate-seat.open, #mateHeard.open, #mateDoing.open, .mate-sign.open')) {
     const r = el.getBoundingClientRect();
     parts.push(...box(r.left - 12, r.top - 12, r.right + 12, r.bottom + 12));
   }
@@ -571,6 +571,13 @@ $('boardBody').addEventListener('click', e => {        // a file to choose
   const row = e.target.closest('.board-found');
   if (row) { send({ type: 'message', content: `open number ${row.dataset.number}` }); api.blur(); }
 });
+$('boardButtons').addEventListener('click', e => {     // below a text
+  const what = e.target.dataset.do;
+  if (!what) return;
+  if (what === 'close') boardClose(); else send({ type: 'writing', do: what });
+  api.blur();
+});
+$('signStop').addEventListener('click', () => api.blur());
 $('bubbleX').onclick = () => { bubble.classList.remove('open'); api.blur(); };    // give the keyboard back
 // Clicking anywhere else closes the empty box too
 addEventListener('blur', () => {

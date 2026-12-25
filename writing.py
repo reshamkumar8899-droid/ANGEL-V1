@@ -83,7 +83,7 @@ PATTERNS = [(kind, _whole(pattern)) for kind, pattern in (
 )]
 
 # The most useful ones in other languages, so that they work at once and without any AI. The rest is turned into English by the brain.
-_ELSEWHERE = {words: order for order, some in {
+_ELSEWHERE = {languages.flat(words).lower(): order for order, some in {
     "start dictation": """डिक्टेशन शुरू करो|डिक्टेशन शुरू कर दो|डिक्टेशन चालू करो|मैं जो बोलूं वो लिखो|मैं जो बोलूँ वो लिखो|जो मैं बोलूं वो लिखो|जो मैं बोलूँ वो लिखो|जो मैं बोलूं लिखो|जो मैं बोलता हूं वो लिखो|जो मैं बोलता हूँ वो लिखो|जो मैं बोल रहा हूं वो लिखो|जो मैं कहूं वो लिखो|dictation shuru karo|dictation chalu karo|jo main bolu wo likho|jo main bolun woh likho|main jo bolu wo likho
                           |ڈکٹیشن شروع کرو|ڈکٹیشن شروع کر دو|جو میں بولوں وہ لکھو|میں جو بولوں وہ لکھو|جو میں کہوں وہ لکھو|املا شروع کرو
                           |empieza el dictado|empezar dictado|iniciar dictado|inicia el dictado|escribe lo que digo|escribe lo que diga|toma dictado
@@ -164,10 +164,24 @@ def _order(kind: str, m) -> Order:
 _NOT_ABOUT_TEXT = re.compile(r"\b(?:bugs?|program|script|function|app|game|website|compile\w*|python|java(?:script)?|html|c\+\+)\b", re.I)
 
 
+def elsewhere(message: str):
+    """(the order in English, the language) for the most useful ones, or None"""
+    words = re.sub(r"^\W*(?:angel|एंजल|एंजेल|اینجل|انجل)\b[ ,.!]*", "", message.strip(), flags=re.I)
+    words = re.sub(r"[ ,]*(?:please|bitte|por favor|s'il te plaît|s'il vous plaît|प्लीज़?|پلیز)?[ .!?।۔,]*$", "", re.sub(r"[, ]+", " ", words.replace("’", "'")), flags=re.I)
+    order = _ELSEWHERE.get(languages.flat(words).lower())
+    if not order:
+        return None
+    script, low = languages.alphabet(words), languages.flat(words).lower()
+    return order, "Hindi" if script == "DEVANAGARI" else "Urdu" if script == "ARABIC" else next((name for name, some in _TELLS.items() if re.search(rf"\b(?:{some})\b", low)), "")
+
+
+_TELLS = {"Hindi": "karo|likho|padho|sunao|do", "German": "das|diktat|was", "French": "ceci|ca|dictee|ce|moi", "Portuguese": "ditado|eu|isto|isso|lingles", "Italian": "dettatura|quello", "Spanish": "dictado|esto|leelo|leeme|lo|digo|diga"}
+
+
 def parse(message: str):
     """What the user wants with a text, or None. Nothing is looked at yet."""
-    known = _ELSEWHERE.get(languages.flat(message).lower().strip(" .!?।۔,")) or _ELSEWHERE.get(message.lower().strip(" .!?।۔,"))
-    text = clean(known or message)
+    known = elsewhere(message)
+    text = clean(known[0] if known else message)
     if not text or len(text) > 220:
         return None
     for kind, pattern in PATTERNS:
@@ -257,11 +271,11 @@ def task(order: Order, text: str, tongue="", other="") -> str:
         free = f"The user wants it like this: {free}." if free else ""
     sign = 'its number, like "1."' if "number" in detail or "steps" in detail else '"- "'
     asked = _TASKS[order.kind].format(detail=detail, much=much, free=free, sign=sign)
+    named = order.kind != "translate" and re.search(rf"\b(?:in|to|into) {_LANG}", order.detail, re.I)
     if order.kind in ("explain", "define"):
-        named = re.search(rf"\b(?:in|to|into) {_LANG}".replace("?P<lang>", ""), order.detail, re.I)
         rules = ("" if named else f"Answer in {tongue or 'English'}. ") + "Only the explanation, in plain text without stars or headings."
     else:
-        rules = _KEEP.format(language=f"Write only in {order.detail}, in the letters people use for it." if order.kind == "translate" else _SAME)
+        rules = _KEEP.format(language=f"Write only in {order.detail}, in the letters people use for it." if order.kind == "translate" else f"Write in {named['lang'].title()}." if named else _SAME)
     if other:
         rules += f"\nThe user didn't like this version, so write a different one:\n{other[:3000]}"
     return _SYSTEM.format(task=re.sub(r" +", " ", asked).replace(" .", "."), rules=rules)
@@ -368,6 +382,10 @@ class Writer:
         import dictation
         self.angel, self.work, self.clicked = angel, None, 0.0
         self.dictation, self.reader = dictation.Dictation(angel), reader.Reader(angel)
+
+    def signs(self) -> list:
+        """What her window has to show when it is opened anew"""
+        return [s for s in (self.dictation.sign, self.reader.sign) if s["on"]]
 
     # ── what she was asked ──
     def fresh(self, more=1) -> bool:

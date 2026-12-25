@@ -234,7 +234,7 @@ class Dictation:
 
     def __init__(self, angel):
         self.angel, self.on, self.turn, self.lock = angel, False, 0, threading.Lock()
-        self.sign = {"on": False}           # what the page shows about it
+        self.sign = {"on": False, "kind": "dictation"}           # what the page shows about it
         self._clean()
 
     def _clean(self):
@@ -256,6 +256,8 @@ class Dictation:
         if problem:
             return "[gesture:sad] " + problem
         self._clean()
+        import herself
+        herself.appear(a)                   # the sign has to be seen
         self.on, self.turn = True, self.turn + 1
         self._hear_all(True)
         self._forget_escape()
@@ -272,7 +274,7 @@ class Dictation:
         self._hear_all(False)
         if line and "".join(self.pending).strip():
             line += " Your last words had no place to go."
-        self.sign = {"on": False}
+        self.sign = {"on": False, "kind": "dictation"}
         self.angel._emit("sign", self.sign)
         self._clean()
         if line:
@@ -352,6 +354,8 @@ class Dictation:
             self.stop("I stopped writing, Daddy. It was quiet for two minutes.")
         elif a._locked():
             self.stop("")
+        elif a._hidden:                     # nobody would see the sign any more
+            self.stop()
         return self.on
 
     def carry_out(self, text: str):

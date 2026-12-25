@@ -544,6 +544,24 @@ body.overlay-mode .mate-board.corner { max-height:min(300px, 42vh); pointer-even
 .board-found:hover, .board-found:focus-visible { background:#1a3a56; outline:none; }
 .board-found::before { content:attr(data-number); position:absolute; left:12px; top:9px; width:20px; height:20px; border-radius:50%; background:#1f4563; color:#8fd8f0; font-size:12px; line-height:20px; text-align:center; }
 .board-found b { display:block; font-weight:500; overflow-wrap:anywhere; } .board-found small { display:block; font-size:12.5px; color:#a9c0d1; }
+/* A text she changed or explains, with buttons */
+body.overlay-mode .mate-board.text { max-height:min(460px, 60vh); }
+.board-text { padding:2px 16px 6px; font-size:15px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
+.board-buttons { display:none; } .mate-board.text .board-buttons:not(:empty) { display:flex; gap:8px; padding:9px 12px; border-top:1px solid #1f3a52; }
+.board-buttons button { padding:6px 14px; border:1px solid #2b4a63; border-radius:9px; background:#14283c; color:inherit; font:inherit; font-size:14px; cursor:pointer; }
+.board-buttons button:hover, .board-buttons button:focus-visible { background:#1b3650; outline:none; border-color:var(--accent); }
+.board-buttons button[data-do=replace] { background:var(--accent); border-color:var(--accent); color:#06121d; font-weight:600; } .board-buttons button[data-do=close] { margin-inline-start:auto; background:none; }
+/* The sign while she writes down what is said, or reads: always at the same place */
+.mate-sign { display:none; position:fixed; z-index:41; left:50%; bottom:14px; transform:translateX(-50%); align-items:center; gap:12px; width:max-content; max-width:min(560px, 92vw); padding:9px 10px 9px 16px;
+  border:1px solid #e0565b; border-radius:14px; background:#0b1726; color:#e6f1f8; font-size:14px; line-height:1.4; box-shadow:0 6px 20px rgba(0,0,0,.35); }
+.mate-sign.open { display:flex; } body:not(.overlay-mode) .mate-sign { top:64px; bottom:auto; }
+.mate-sign[data-kind=reading], .mate-sign.waits { border-color:var(--accent); }
+.mate-sign i { flex:none; width:12px; height:12px; border-radius:50%; background:#ff5a60; animation:sign-on 1.6s ease-in-out infinite; } .mate-sign[data-kind=reading] i { background:var(--accent); } .mate-sign.waits i { background:#f0c274; animation:none; }
+.mate-sign div { min-width:0; } .mate-sign b { display:block; font-weight:600; } .mate-sign small { font-size:12.5px; color:#a9c0d1; }
+.mate-sign p { margin:1px 0; max-height:4.2em; overflow:hidden; color:#8fe3b0; overflow-wrap:anywhere; } .mate-sign p:empty { display:none; }
+.mate-sign button { flex:none; padding:6px 14px; border:1px solid #2b4a63; border-radius:9px; background:#14283c; color:inherit; font:inherit; font-size:14px; cursor:pointer; } .mate-sign button:hover, .mate-sign button:focus-visible { background:#1b3650; outline:none; border-color:var(--accent); }
+@keyframes sign-on { 50% { opacity:.35; } }
+@media (prefers-reduced-motion:reduce) { .mate-sign i { animation:none; } }
 @keyframes board-blink { to { opacity:0; } }
 @media (prefers-reduced-motion:reduce) { .board-line.now::after { animation:none; } }
 
