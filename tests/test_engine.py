@@ -24,6 +24,7 @@ def her(tmp_path, monkeypatch):
     monkeypatch.setattr(engine, "_emit", lambda kind, data: said.append(data["content"]) if kind == "message" and data["role"] == "assistant" else None)
     monkeypatch.setattr(engine, "_speak", lambda *a, **k: None)
     monkeypatch.setattr(engine, "_client", object())
+    monkeypatch.setitem(angel.APP_MAP, "notepad", "notepad")           # a bare Linux has no text editor
     monkeypatch.setattr(engine, "_ask", lambda *a, **k: "NONE")
     monkeypatch.setattr(engine, "_think", lambda system, messages, *a, **k: talk.append(messages[-1]["content"]) or "Mhm.")
     monkeypatch.setattr(engine, "_openai_mode", True, raising=False)
