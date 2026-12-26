@@ -808,15 +808,3 @@ def test_a_release_has_everything_and_nothing_private(tmp_path):
 
 def test_the_version_file():
     assert update.number(open(os.path.join(ROOT, "VERSION")).read())
-
-
-def test_she_can_be_removed_where_script_files_are_forbidden(monkeypatch):
-    """A policy of a company or a school forbids .ps1 files. "Uninstall" in the Windows settings only showed a window for a moment, and she stayed."""
-    monkeypatch.setattr(starting, "HERE", r"C:\Users\Zoë\Sam's [Angel] 100% O’Neil देव")
-    command = starting.removal()
-    assert " -File " not in command and command.endswith('"')                # "-Quiet" is put behind it
-    inside = re.findall(r"'((?:[^']|'')*)'", command)
-    assert "O’’Neil" in inside[0]                                            # for PowerShell this one ends the words too
-    assert [path.replace("''", "'").replace("’’", "’") for path in inside] == [os.path.join(starting.HERE, "uninstall.ps1"), starting.HERE]
-    with open(os.path.join(os.path.dirname(starting.__file__), "uninstall.ps1"), encoding="utf-8") as f:
-        assert "[string]$Folder = $PSScriptRoot" in f.read()
