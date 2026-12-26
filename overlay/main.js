@@ -298,6 +298,13 @@ let link = null;
 const tell = message => { if (link) link.send(JSON.stringify(message)); };
 /** On Linux Electron can't keep a window out of the taskbar and out of Alt+Tab. angel.py can. */
 function noTaskbar() { if (process.platform === 'linux' && win?.isVisible()) tell({ type: 'no_taskbar', id: win.getNativeWindowHandle().readUInt32LE(0) }); }
+/** XFCE and its like have no dark mode, only themes, and Electron looks at a new one before it is there: her windows were dark on a light desktop and light on a dark one.
+    So she looks again. Nothing changes on the screen while it is right. */
+setInterval(() => {
+  if (process.platform !== 'linux' || !/xfce|mate|lxde|lxqt/i.test(process.env.XDG_CURRENT_DESKTOP)) return;
+  nativeTheme.themeSource = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+  nativeTheme.themeSource = 'system';
+}, 3000);
 function news() {
   tell({ type: 'shell', hidden });
   noTaskbar();

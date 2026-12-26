@@ -298,7 +298,7 @@ const out = [], timers = new Set(), windows = [], ipc = new EventEmitter(), app 
 let line, labels, tray;
 global.setTimeout = (fn, ms) => { const t = { fn, ms }; timers.add(t); return t; };
 global.clearTimeout = t => timers.delete(t);
-global.setInterval = () => 0;
+const ticks = [], looks = []; global.setInterval = fn => ticks.push(fn);
 const run = () => { for (const t of [...timers]) { timers.delete(t); t.fn(); } };
 require('fs').appendFileSync = () => {}; require('fs').writeFileSync = () => {};
 global.WebSocket = class { constructor(url, how) { line = this; out.push(url + ' ' + how.headers.origin); } send(t) { sent.push(JSON.parse(t)); } };
@@ -317,7 +317,7 @@ class Tray extends EventEmitter { constructor() { super(); tray = this; } isDest
 const area = { x: 0, y: 0, width: 1920, height: 1040 }, links = [];
 const screen = Object.assign(new EventEmitter(), { getPrimaryDisplay: () => ({ workArea: area, workAreaSize: area, scaleFactor: 1 }), getAllDisplays: () => [{ workArea: area }] });
 Object.assign(app, { whenReady: () => ({ then: fn => fn() }), setPath() {}, getPath: () => '/nowhere', setName: n => { app.name = n; }, setAppUserModelId() {}, quit: () => out.push('quit'), exit: () => out.push('exit') });
-const electron = { app, BrowserWindow, screen, Tray, shell: { openExternal: async url => links.push(url) }, ipcMain: Object.assign(ipc, { handle: (n, fn) => ipc.on('ask ' + n, fn) }), nativeImage: { createFromPath: () => ({}) }, nativeTheme: {}, powerMonitor: new EventEmitter(),
+const electron = { app, BrowserWindow, screen, Tray, shell: { openExternal: async url => links.push(url) }, ipcMain: Object.assign(ipc, { handle: (n, fn) => ipc.on('ask ' + n, fn) }), nativeImage: { createFromPath: () => ({}) }, nativeTheme: { shouldUseDarkColors: true, set themeSource(to) { looks.push(to); } }, powerMonitor: new EventEmitter(),
   Menu: { buildFromTemplate: rows => rows, setApplicationMenu() {} }, session: { defaultSession: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} } }, globalShortcut: { register() { out.push('takes key'); }, unregister() { out.push('leaves key'); } } };
 const load = Module._load;
 Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
@@ -347,6 +347,7 @@ for (const m of [{ type: 'setting', name: 'TALK_KEY', value: 'off' }, { type: 'g
 hears({ type: 'nonsense' }); hears({ type: 'constructor' }); line.onmessage({ data: 'not json' }); r.odd = seen();
 said(); windows.find(w => w.name === 'angel').emit('show'); run(); r.taskbar = [said()]; Object.defineProperty(process, 'platform', { value: 'linux' }); windows.find(w => w.name === 'angel').emit('show'); run(); r.taskbar.push(said()); seen();
 windows.find(w => w.name === 'settings').emit('move'); run(); r.aside = seen();
+for (const desktop of ['ubuntu:GNOME', 'XFCE']) { process.env.XDG_CURRENT_DESKTOP = desktop; ticks.filter(fn => String(fn).includes('themeSource')).forEach(fn => fn()); (r.looks ||= []).push(looks.splice(0)); }
 row('Close').click(); r.close = seen();
 console.log(JSON.stringify(r));
 """
@@ -394,6 +395,10 @@ def test_not_in_the_taskbar_of_linux(program):
 
 def test_she_hears_where_her_settings_are(program):
     assert program["aside"] == "angel gets aside"
+
+
+def test_dark_and_light_on_a_desktop_with_themes(program):
+    assert program["looks"] == [[], ["dark", "system"]]                                 # first what it already is, so nothing flickers
 
 
 def test_no_function_replaces_another():
