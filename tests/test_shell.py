@@ -256,6 +256,20 @@ def test_the_keyboard_only_goes_where_it_should(girl, monkeypatch):
     assert got == [11, 11]                          # not while her hands are busy
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="not on a Mac")
+def test_only_her_own_window_gets_the_keyboard(girl, monkeypatch):
+    import collections
+    import hands
+    W, got = collections.namedtuple("W", "hwnd pid"), []
+    girl._own_pids = {5}
+    monkeypatch.setattr(herself.time, "sleep", lambda s: None)
+    monkeypatch.setattr(hands, "windows", lambda skip=(): [w for w in (W(11, 5), W(12, 9)) if w.pid not in skip])
+    monkeypatch.setattr(hands, "focus", got.append)
+    for hwnd in (11, 12, 13):
+        herself.to_front(girl, hwnd)
+    assert got == [11]
+
+
 def test_games_are_noticed_while_she_is_hidden(girl, monkeypatch):
     games = [False, True, True, False]
     monkeypatch.setattr(girl, "_in_game", lambda: games.pop(0) if len(games) > 1 else setattr(girl, "_hidden", False) or games[0])
@@ -284,7 +298,7 @@ const out = [], timers = new Set(), windows = [], ipc = new EventEmitter(), app 
 let line, labels, tray;
 global.setTimeout = (fn, ms) => { const t = { fn, ms }; timers.add(t); return t; };
 global.clearTimeout = t => timers.delete(t);
-global.setInterval = () => 0;
+const ticks = [], looks = []; global.setInterval = fn => ticks.push(fn);
 const run = () => { for (const t of [...timers]) { timers.delete(t); t.fn(); } };
 require('fs').appendFileSync = () => {}; require('fs').writeFileSync = () => {};
 global.WebSocket = class { constructor(url, how) { line = this; out.push(url + ' ' + how.headers.origin); } send(t) { sent.push(JSON.parse(t)); } };
@@ -297,16 +311,16 @@ class BrowserWindow extends EventEmitter {
   loadURL(url) { this.url = url; out.push(this.name + ' shows ' + url.replace('http://127.0.0.1:7771', '')); } loadFile() {}
   destroy() { windows.splice(windows.indexOf(this), 1); out.push(this.name + ' is gone'); this.emit('closed'); if (!windows.length) app.emit('window-all-closed'); }
   isFocused() { return this.focused; } blur() { this.focused = false; out.push('blur'); } setContentProtection(on) { this.secret = on; }
-  isMinimized() {} isMaximized() {} getNormalBounds() { return {}; } setIgnoreMouseEvents() {} setMenu() {} moveTop() {} show() {} focus() { this.focused = true; } getNativeWindowHandle() { return Buffer.from([7, 1, 0, 0]); } showInactive() {} setBounds(b) { this.at = b; } setAlwaysOnTop() {} isVisible() { return true; } isDestroyed() { return false; }
+  isMinimized() {} isMaximized() {} getBounds() { return area; } getNormalBounds() { return {}; } setIgnoreMouseEvents() {} setMenu() {} moveTop() {} show() {} focus() { this.focused = true; } getNativeWindowHandle() { return Buffer.from([7, 1, 0, 0]); } showInactive() {} setBounds(b) { this.at = b; } setAlwaysOnTop() {} isVisible() { return true; } isDestroyed() { return false; }
 }
 class Tray extends EventEmitter { constructor() { super(); tray = this; } isDestroyed() { return false; } setContextMenu(m) { labels = m; } setToolTip(t) { this.tip = t; } }
 const area = { x: 0, y: 0, width: 1920, height: 1040 }, links = [];
 const screen = Object.assign(new EventEmitter(), { getPrimaryDisplay: () => ({ workArea: area, workAreaSize: area, scaleFactor: 1 }), getAllDisplays: () => [{ workArea: area }] });
 Object.assign(app, { whenReady: () => ({ then: fn => fn() }), setPath() {}, getPath: () => '/nowhere', setName: n => { app.name = n; }, setAppUserModelId() {}, quit: () => out.push('quit'), exit: () => out.push('exit') });
-const electron = { app, BrowserWindow, screen, Tray, shell: { openExternal: async url => links.push(url) }, ipcMain: Object.assign(ipc, { handle: (n, fn) => ipc.on('ask ' + n, fn) }), nativeImage: { createFromPath: () => ({}) }, nativeTheme: {}, powerMonitor: new EventEmitter(),
+const electron = { app, BrowserWindow, screen, Tray, shell: { openExternal: async url => links.push(url) }, ipcMain: Object.assign(ipc, { handle: (n, fn) => ipc.on('ask ' + n, fn) }), nativeImage: { createFromPath: () => ({}) }, nativeTheme: { shouldUseDarkColors: true, set themeSource(to) { looks.push(to); } }, powerMonitor: new EventEmitter(),
   Menu: { buildFromTemplate: rows => rows, setApplicationMenu() {} }, session: { defaultSession: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} } }, globalShortcut: { register() { out.push('takes key'); }, unregister() { out.push('leaves key'); } } };
 const load = Module._load;
-Object.defineProperty(process, 'platform', { value: 'win32' });
+Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
 Module._load = (name, ...rest) => name === 'electron' ? electron : load(name, ...rest);
 require(path.resolve(process.argv[2]));
 const seen = () => out.splice(0).join(', '), said = () => sent.splice(0), hears = m => line.onmessage({ data: JSON.stringify(m) }), row = name => labels.find(r => r.label?.startsWith(name));
@@ -322,6 +336,7 @@ const card = windows[0]; card.webContents.emit('did-finish-load'); ipc.emit('not
 hears({ type: 'reminder', content: 'Tea!' }); r.reminder = seen();
 hears({ type: 'confirm', text: 'Should I?' }); r.asked = [seen(), said()];
 hears({ type: 'hide' }); hears({ type: 'come_back' }); r.quick = seen(); run(); r.stays = [seen(), windows.map(w => w.name)];
+row('Settings').click(); hears({ type: 'open_settings' }); r.plain = seen(); windows.find(w => w.name === 'settings').destroy(); seen();
 said(); hears({ type: 'open_settings', page: 'voice' }); windows.find(w => w.name === 'settings').emit('ready-to-show'); r.front = said(); hears({ type: 'open_settings', page: 'voice' }); hears({ type: 'open_settings', page: '../../x' }); hears({ type: 'open_settings', page: 'help' }); r.settings = seen();
 const book = windows.find(w => w.name === 'settings');
 const away = (w, url) => { let stopped = false; w.webContents.emit('will-navigate', { preventDefault() { stopped = true; } }, url); return stopped; };
@@ -330,6 +345,9 @@ hears({ type: 'setting', name: 'PRIVATE_WINDOW', value: 'on' }); r.secret = wind
 said(); row('Type').click(); r.type = seen(); said(); row('Check').click(); r.updates = [seen(), said().pop()];
 for (const m of [{ type: 'setting', name: 'TALK_KEY', value: 'off' }, { type: 'game', on: true }, { type: 'game', on: false }, { type: 'setting', name: 'TALK_KEY', value: 'on' }]) { hears(m); (r.key ||= []).push(seen()); }
 hears({ type: 'nonsense' }); hears({ type: 'constructor' }); line.onmessage({ data: 'not json' }); r.odd = seen();
+said(); windows.find(w => w.name === 'angel').emit('show'); run(); r.taskbar = [said()]; Object.defineProperty(process, 'platform', { value: 'linux' }); windows.find(w => w.name === 'angel').emit('show'); run(); r.taskbar.push(said()); seen();
+windows.find(w => w.name === 'settings').emit('move'); run(); r.aside = seen();
+for (const desktop of ['ubuntu:GNOME', 'XFCE']) { process.env.XDG_CURRENT_DESKTOP = desktop; ticks.filter(fn => String(fn).includes('themeSource')).forEach(fn => fn()); (r.looks ||= []).push(looks.splice(0)); }
 row('Close').click(); r.close = seen();
 console.log(JSON.stringify(r));
 """
@@ -371,11 +389,38 @@ def test_hidden_she_shows_notices_and_comes_back_to_ask(program):
     assert program["quick"] == "angel gets leave, angel gets hello" and program["stays"] == ["", ["angel"]]      # called back before she was gone
 
 
+def test_not_in_the_taskbar_of_linux(program):
+    assert program["taskbar"] == [[], [{"type": "no_taskbar", "id": 263}]]             # Windows and Mac do it by themselves
+
+
+def test_she_hears_where_her_settings_are(program):
+    assert program["aside"] == "angel gets aside"
+
+
+def test_dark_and_light_on_a_desktop_with_themes(program):
+    assert program["looks"] == [[], ["dark", "system"]]                                 # first what it already is, so nothing flickers
+
+
+def test_no_function_replaces_another():
+    """JavaScript says nothing when a name is given twice: the first one is simply gone."""
+    for folder in ("overlay", "web"):
+        for name in os.listdir(os.path.join(HOME, folder)):
+            if name.endswith(".js"):
+                with open(os.path.join(HOME, folder, name), encoding="utf-8") as f:
+                    names = re.findall(r"^(?:export )?(?:async )?function\*? *([\w$]+)", f.read(), re.M)
+                assert len(names) == len(set(names)), (name, sorted(n for n in set(names) if names.count(n) > 1))
+
+
 def test_her_settings_window(program):
+    assert program["plain"] == "new settings, settings shows /settings.html"           # from her menu, without the name of a page
     assert program["settings"] == "new settings, settings shows /settings.html?page=voice, settings shows /settings.html?page=help"
     assert program["front"] == [{"type": "to_front", "id": 263}]
     assert program["safe"] == [True, False, True, "deny", "deny", ["https://example.com/"], True]
     assert program["secret"] == [True, True]
+
+
+def test_the_end_of_an_update_does_not_look_busy():
+    assert "state(m.busy ? 'busy' : '', m.state)" in read("web", "settings.js")         # "You have the newest version." stood there with a turning wheel
 
 
 # ── Her menu ──────────────────────────────────────────────

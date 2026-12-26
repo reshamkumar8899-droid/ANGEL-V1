@@ -233,9 +233,8 @@ class _Linux:
         self.wake, self._out = os.pipe()
         ready = threading.Event()
         threading.Thread(target=self._run, args=(ready,), daemon=True).start()
-        ready.wait(5)
-        if self.failed:
-            raise OSError(self.failed)
+        if not ready.wait(5) or self.failed:
+            raise OSError(self.failed or "the screen doesn't answer")
 
     # ── the thread ──
     def _run(self, ready):
@@ -255,7 +254,7 @@ class _Linux:
             self.failed = f"no clipboard: {type(e).__name__}"
             ready.set()
             return
-        self.waiting, self.parts = [], None         # a question that somebody else has to answer
+        self.waiting, self.parts, self.number = [], None, 0         # a question that somebody else has to answer
         ready.set()
         while True:
             try:
@@ -278,7 +277,7 @@ class _Linux:
             self._hand_over(e)
         elif e.type == X.SelectionClear and e.window.id == self.window.id:
             self.mine = None
-        elif e.type == X.SelectionNotify and self.waiting:
+        elif e.type == X.SelectionNotify and self.waiting and e.target == self.wanted and e.property in (0, None, self.place):      # not a late answer to an older question
             self._arrived(e)
         elif e.type == X.PropertyNotify and self.parts is not None and e.state == X.PropertyNewValue and e.window.id == self.window.id and e.atom == self.place:
             part = self._take()                     # a big thing comes in pieces, the last one is empty
@@ -346,8 +345,9 @@ class _Linux:
             return mine.get(target)
 
         def go(box, done):
-            self.waiting, self.parts, self.place = [(box, done)], None, self.atom("ANGEL_CLIPBOARD")
-            self.window.convert_selection(self.board, self.atom(target), self.place, self.X.CurrentTime)
+            self.number = (self.number + 1) % 16
+            self.waiting, self.parts, self.place, self.wanted = [(box, done)], None, self.atom(f"ANGEL_CLIPBOARD_{self.number}"), self.atom(target)
+            self.window.convert_selection(self.board, self.wanted, self.place, self.X.CurrentTime)
             self.d.flush()
         return self._do(go, wait)
 

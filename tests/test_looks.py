@@ -388,3 +388,9 @@ def test_the_sign_and_the_text_follow_her_looks():
         if re.match(r"\.(mate-sign|board-text|board-buttons)\b", line):
             assert not re.search(r"(?<!-)color:#|font-size:[\d.]+px", line), line
     assert "$('mateSign')" in open(os.path.join(ROOT, "web", "mate.js"), encoding="utf-8").read()
+
+
+def test_lines_under_her_do_not_cover_the_message_box():
+    code = open(os.path.join(ROOT, "web", "mate.js"), encoding="utf-8").read()
+    for one in ("said", "doing", "time"):                       # what she heard, "Waiting for your answer" and the clock of a timer
+        assert f"{one}.style.top = line({one}, " in code

@@ -824,9 +824,9 @@ def _home_of(angel):
 
 
 def _is_app(angel, want) -> bool:
-    """"Open my minecraft" is about a program."""
+    """"Open my minecraft" is about a program, and so is "open the file manager"."""
     here, name = _home_of(angel), " ".join(want.words).lower()
-    return name in here.APP_MAP or bool(here.find_installed(name, again=False))
+    return any(n in here.APP_MAP or here.find_installed(n, again=False) for n in (name, "file " + name))
 
 
 def _named(want) -> str:

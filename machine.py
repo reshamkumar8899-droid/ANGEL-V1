@@ -42,8 +42,9 @@ def _run(*args, timeout=8) -> tuple:
     """(did it work, what it said) for a small system program, without a window."""
     if not shutil.which(args[0]):
         return False, ""
+    english = None if WINDOWS or MAC else {**os.environ, "LC_ALL": "C.UTF-8"}       # "Mute: yes" is "Mute: ja" on a German computer
     try:
-        r = subprocess.run(args, capture_output=True, stdin=subprocess.DEVNULL, timeout=timeout, creationflags=0x08000000 if WINDOWS else 0)
+        r = subprocess.run(args, capture_output=True, stdin=subprocess.DEVNULL, timeout=timeout, creationflags=0x08000000 if WINDOWS else 0, env=english)
         return r.returncode == 0, r.stdout.decode("utf-8", "replace").strip()
     except (OSError, subprocess.SubprocessError):
         return False, ""

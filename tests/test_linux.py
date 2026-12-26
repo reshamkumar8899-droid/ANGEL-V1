@@ -98,7 +98,7 @@ class Tree:
             return [(":1", p) for p, t in self.things.items() if len(t) > 6] if method == "GetChildren" else None
         role, name, place, bits, children, *more = self.things[path]
         more = more[0] if more else {}
-        bits |= SHOWN
+        bits |= SHOWN if not more.get("hidden") else SHOWN ^ 1 << 25
         got = {"GetRole": role, "GetState": [bits & 0xFFFFFFFF, bits >> 32], "GetExtents": place, "GetChildren": [(":1", c) for c in children]}
         if method == "Get":
             value = {"Name": name, "ChildCount": len(children), "Description": more.get("help", ""), "CharacterCount": len(more.get("text", "")), "NActions": len(more.get("actions", ()))}.get(args[1])
@@ -137,6 +137,12 @@ def test_what_is_in_a_window(monkeypatch):
     assert h.quiet_way(5, h.things(5)[1]) == ("", None)                                  # there is text in it: a click decides where the typing goes
 
 
+def test_a_switch_says_whether_it_is_on(monkeypatch):
+    Tree(monkeypatch, {"/w": (23, "Settings", (100, 100, 400, 300), 2, ["/a", "/b", "/ok"], {}, "top"), "/a": (62, "Dark mode", (120, 120, 60, 20), 1 << 20, []),
+                       "/b": (62, "Wi-Fi", (120, 160, 60, 20), 0, []), "/ok": (43, "OK", (120, 200, 60, 20), 0, [])}, window())
+    assert [(e.name, e.role, e.state) for e in h.things(5)] == [("Dark mode", "button", "on"), ("Wi-Fi", "button", "off"), ("OK", "button", "")]
+
+
 def test_gtk4_counts_from_the_window(monkeypatch):
     Tree(monkeypatch, {
         "/w": (23, "Letter", (0, 0, 400, 300), 2, ["/b"], {}, "top"), "/b": (43, "Main menu", (300, 5, 30, 30), 0, ["/in", "/menu"]),
@@ -159,6 +165,16 @@ def test_menus_that_only_tell_their_lines(monkeypatch):
         "/copy": (35, "Copy   ", (100, 380, 200, 40), 0, [], {"actions": ["click"]})}, window(), menus=[(9, (100, 120, 300, 430))])
     assert [e.name for e in h.things(5)] == ["Edit"]
     assert [(e.name, e.rect) for e in h.things(9)] == [("Copy", (100, 380, 300, 420))]                                  # it goes on below the window
+
+
+def test_a_web_menu_whose_lines_say_that_they_are_hidden(monkeypatch):
+    """VS Code draws its menu itself: only the first line says that it can be seen."""
+    Tree(monkeypatch, {
+        "/w": (95, "Code", (100, 100, 400, 300), 2, ["/bar", "/gone"], {}, "top"), "/bar": (34, "", (100, 100, 400, 20), 0, ["/file"]), "/file": (35, "File", (100, 100, 40, 20), 0, ["/menu"]),
+        "/menu": (33, "File", (100, 120, 200, 100), 0, ["/new", "/open", "/below"]), "/new": (35, "New", (100, 120, 200, 40), 0, []),
+        "/open": (35, "Open", (100, 160, 200, 40), 0, [], {"hidden": True}), "/below": (35, "Exit", (100, 230, 200, 40), 0, [], {"hidden": True}),
+        "/gone": (43, "Gone", (300, 300, 50, 20), 0, [], {"hidden": True})}, window(), "chromium")
+    assert [e.name for e in h.things(5) if e.role == "menu item"] == ["File", "New", "Open"]
 
 
 def test_a_password_that_only_shows_dots(monkeypatch):
@@ -206,6 +222,18 @@ def test_nothing_breaks_without_a_screen(monkeypatch):
     h.key(13)
 
 
+def test_no_typing_while_something_else_takes_every_key(monkeypatch):
+    """The window that asks for the password of the keyring isn't in front, but every key goes there: dictation ended up in it"""
+    import textbox
+    monkeypatch.setattr(h, "_grabbed", lambda: True)
+    monkeypatch.setattr(h, "_see", lambda hwnd: pytest.fail("nobody needs to look"))
+    assert h.focused()[0] and h.writing_in() == ("", "text box")
+    monkeypatch.setattr(h, "in_front", lambda: 7)
+    assert not h.focus(7)                                       # "Another window is in the way", and no key is pressed
+    if textbox.system is h:                                     # on Linux
+        assert textbox.here().password
+
+
 # ── On a real screen ──────────────────────────────────────
 @pytest.fixture
 def entry():
@@ -218,6 +246,36 @@ def entry():
     yield next(w for w in h.windows() if w.title.startswith("Angel test"))
     p.kill()
     p.wait()
+
+
+@real
+def test_out_of_the_taskbar(entry):
+    pytest.importorskip("Xlib")
+    import desk
+    state = lambda: subprocess.run(["xprop", "-id", str(entry.hwnd), "_NET_WM_STATE"], capture_output=True, text=True).stdout  # noqa: E731
+    desk.no_taskbar(entry.hwnd, {1})                            # another program: hands off
+    assert "SKIP_TASKBAR" not in state()
+    desk.no_taskbar(entry.hwnd, {entry.pid})
+    assert "SKIP_TASKBAR" in state() or not h.focus(entry.hwnd)  # without a window manager there is no taskbar either
+
+
+@real
+def test_somebody_takes_the_keyboard():
+    pytest.importorskip("Xlib")
+    from Xlib import X, display
+    if h._grabbed():
+        pytest.skip("something here has the keyboard already")
+    d = display.Display()
+    w = d.screen().root.create_window(0, 0, 9, 9, 0, X.CopyFromParent, override_redirect=True)
+    w.map()
+    d.sync()
+    time.sleep(0.3)
+    assert w.grab_keyboard(False, X.GrabModeAsync, X.GrabModeAsync, X.CurrentTime) == 0
+    assert h._grabbed() and h.focused()[0]
+    d.ungrab_keyboard(X.CurrentTime)
+    d.sync()
+    assert not h._grabbed()
+    d.close()
 
 
 @real
@@ -246,3 +304,14 @@ def test_a_real_window(entry):
     assert next(e.state for e in h.things(entry.hwnd) if e.name == "Name") == text
     picture, corner, dense = h.snapshot(entry)
     assert picture.width >= entry.rect[2] - entry.rect[0] and dense == 1 and len(picture.getcolors(1 << 24)) > 5
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="only on Linux")
+def test_small_programs_answer_in_english(monkeypatch, tmp_path):
+    """She looks for "yes" in "Mute: yes". A German computer says "Mute: ja"."""
+    import machine
+    (tmp_path / "pactl").write_text('#!/bin/sh\ncase "$1$LC_ALL" in\nget-sink-volume*) echo "Volume: 50%";;\nget-sink-muteC*) echo "Mute: yes";;\nget-sink-mute*) echo "Mute: ja";;\nesac\n', encoding="utf-8")
+    (tmp_path / "pactl").chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setenv("LC_ALL", "de_DE.UTF-8")
+    assert machine._linux_volume() == (50, True)

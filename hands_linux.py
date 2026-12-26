@@ -365,13 +365,14 @@ def as_admin(pid) -> bool:
 
 
 def focus(hwnd) -> bool:
+    """Bring it to the front. False when the keys would go somewhere else."""
     if in_front() == hwnd:
-        return True
+        return not _grabbed()
     _ask_x(lambda d: _tell(d, hwnd, "_NET_ACTIVE_WINDOW", 2), None)
     for _ in range(30):
         if in_front() == hwnd:
             time.sleep(0.05)                                # the keys follow a moment later
-            return True
+            return not _grabbed()
         time.sleep(0.03)
     return False
 
@@ -593,8 +594,11 @@ def _see(hwnd, limit=6000) -> tuple:
         for i, (node, above, area, base, menu) in enumerate(floor):
             kind, state, name, place, count = got[5 * i:5 * i + 5]
             bits, box, count = _bits(state), _box(place), _plain(count) or 0
-            if kind is None or not bits >> _SHOWING & 1 and above:
+            hidden = above and not bits >> _SHOWING & 1
+            if kind is None or hidden and not (chrome and box and above.kind == _MENU and above.rect and above.is_(_SHOWING)):
                 continue
+            if hidden:                                      # VS Code: its open menu can be seen, but the lines in it say no
+                area = above.rect
             if box and not menu:
                 wide, high = (round((box[2] - box[0]) * scale), round((box[3] - box[1]) * scale))
                 n, r = next((m for m in menus if abs(m[1][2] - m[1][0] - wide) < 3 and abs(m[1][3] - m[1][1] - high) < 3 and
@@ -677,7 +681,7 @@ def _details(found, gtk4):
         bare[i].name = _words(_plain(got[2 * n])) or _words(got[2 * n + 1]) or bare[i].name
     for t in found:
         t.name = re.sub(r" [-–—] Memory usage [-–—] .*$", "", t.name)[:90]                  # Chrome adds that to its tabs
-        if t.role in ("checkbox", "menu item") and (t.kind not in (35, _MENU) or t.is_(_CHECKED)):
+        if t.role in ("checkbox", "menu item") and (t.kind not in (35, _MENU) or t.is_(_CHECKED)) or t.role == "button" and t.kind == 62:       # 62: a switch, or a button like Bold
             t.state = "on" if t.is_(_CHECKED) or t.is_(_PRESSED) else "off"
         elif t.role in ("tab", "option", "item") and (t.is_(_SELECTED) or t.role == "option" and t.is_(_CHECKED)):
             t.state = "selected"
@@ -768,8 +772,34 @@ def quiet_way(hwnd, element) -> tuple:
     return way, act
 
 
+# They show other computers, and take every key for them
+_REMOTE = re.compile(r"virt|vmware|remmina|vnc|rdp|vinagre|boxes|qemu|anydesk|teamviewer|citrix|nomachine|moonlight|parsec", re.I)
+
+
+def _grabbed() -> bool:
+    """Does something take every key for itself? The window that asks for the password of the keyring does, without being the one in front:
+    what is typed for the program in front would end up in there. A menu does that too, and there it is fine."""
+    def ask(d):
+        from Xlib import X
+        root = d.screen().root
+        probe = root.create_window(0, 0, 1, 1, 0, X.CopyFromParent)         # never shown, so asking can't really take the keyboard
+        try:
+            if probe.grab_keyboard(False, X.GrabModeAsync, X.GrabModeAsync, X.CurrentTime) != X.AlreadyGrabbed:
+                return False
+        finally:
+            probe.destroy()
+        n = (_value(d, root, "_NET_ACTIVE_WINDOW") or [0])[0]
+        w = next((w for w in _all(d) if w.number == n), None)
+        return not w or not _REMOTE.search(w.app) and not any(pid in (w.pid, 0) for _, pid, _ in _popups(d))
+    return _ask_x(ask, False)
+
+
 def _focused():
     """What has the keyboard. A box to type in counts more than what is around it."""
+    if _grabbed():
+        t = _Thing(None, _PASSWORD, "", 0, (0, 0, 1, 1), 0, None, "")
+        t.role = "text box"
+        return t
     found = [t for t in _see(in_front())[0] if t.is_(_FOCUSED) and t.rect]
     return next((t for t in found[::-1] if t.role == "text box"), None) or next((t for t in found[::-1] if t.kind != _PAGE), None)
 

@@ -29,7 +29,9 @@ ALSO = {
     "my files": ("finder",), "task manager": ("activity monitor",), "cmd": ("terminal",), "command prompt": ("terminal",),
     "settings": ("system settings", "system preferences"), "word": ("microsoft word",), "ms word": ("microsoft word",), "excel": ("microsoft excel",),
 } if MAC else {
-    "notepad": ("text editor", "gnome-text-editor", "gedit", "kate", "mousepad", "xed"), "calculator": ("gnome calculator", "gnome-calculator", "kcalc", "galculator"),
+    "notepad": ("text editor", "gnome-text-editor", "gedit", "kate", "kwrite", "mousepad", "xed", "pluma", "featherpad"),
+    "text editor": ("gnome-text-editor", "gedit", "kate", "kwrite", "mousepad", "xed", "pluma", "featherpad"),
+    "file manager": ("files", "nautilus", "dolphin", "thunar", "nemo", "caja", "pcmanfm", "pcmanfm qt"), "calculator": ("gnome calculator", "gnome-calculator", "kcalc", "galculator"),
     "calc": ("calculator", "gnome calculator", "gnome-calculator", "kcalc", "galculator"), "file explorer": ("files", "nautilus", "dolphin", "thunar", "nemo"),
     "explorer": ("files", "nautilus", "dolphin", "thunar", "nemo"), "my files": ("files", "nautilus", "dolphin", "thunar", "nemo"),
     "files": ("nautilus", "dolphin", "thunar", "thunar file manager", "nemo"), "task manager": ("system monitor", "ksysguard", "plasma system monitor"),
@@ -38,7 +40,21 @@ ALSO = {
     "word": ("libreoffice writer",), "excel": ("libreoffice calc",), "paint": ("drawing", "kolourpaint", "pinta"),
     "chrome": ("google chrome", "chromium", "chromium web browser"),
 }
-PLACES = {"downloads": os.path.join(HOME, "Downloads"), "documents": os.path.join(HOME, "Documents"), "pictures": os.path.join(HOME, "Pictures"),
+
+
+def folder(name: str) -> str:
+    """"Desktop", "Downloads"...: where it is. On Linux it has a name in the language of the user ("Schreibtisch"), and this file says which."""
+    try:
+        with open(os.path.join(os.getenv("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "user-dirs.dirs"), encoding="utf-8") as f:
+            said = re.search(rf'^XDG_{name.removesuffix("s").upper()}S?_DIR="([^"]+)"', f.read(), re.M)
+        if said and os.path.isdir(path := said[1].replace("$HOME", HOME)):
+            return path.rstrip("/")
+    except (OSError, UnicodeDecodeError):
+        pass
+    return os.path.join(HOME, name)
+
+
+PLACES = {"downloads": folder("Downloads"), "documents": folder("Documents"), "pictures": folder("Pictures"),
           "recycle bin": os.path.join(HOME, ".Trash") if MAC else "trash:///", "trash": os.path.join(HOME, ".Trash") if MAC else "trash:///"}
 
 
@@ -58,7 +74,7 @@ def _start(args, **more):
 # ── Apps ──────────────────────────────────────────────────
 def app_map(windows: dict) -> dict:
     """Websites are the same everywhere. Programs are looked up among the installed ones."""
-    return {**{n: t for n, t in windows.items() if t.startswith("http")}, **PLACES}
+    return {**{n: t for n, t in windows.items() if t.startswith("http")}, **PLACES, "spotify": "https://open.spotify.com", "discord": "https://discord.com/app"}
 
 
 def _desktop_file(path: str) -> dict:
@@ -142,6 +158,9 @@ def launch(target: str):
         opener = _settings(target[9:])
     elif re.match(r"(?:https?|spotify|discord|trash):", target):
         opener = ["open", target] if MAC else ["xdg-open", target]
+        kind = target.split(":")[0]
+        if not MAC and kind in ("spotify", "discord") and not _run("xdg-mime", "query", "default", "x-scheme-handler/" + kind):       # xdg-open would say nothing
+            raise OSError("it isn't on this computer")
     elif target.endswith(".desktop"):
         entry = _desktop_file(target)
         opener = [re.sub("%%", "%", a) for a in shlex.split(entry.get("Exec", "")) if not re.fullmatch(r"%[a-zA-Z]", a)]
@@ -356,6 +375,26 @@ def _all_windows() -> list:
 def windows(skip=()) -> list:
     """The windows that can be seen, the front one first."""
     return [w for w, pid, *_ in _all_windows() if pid not in skip and w.rect[2] - w.rect[0] > 120 and w.rect[3] - w.rect[1] > 80]
+
+
+def no_taskbar(number: int, own=()):
+    """Linux: her window is as big as the screen, and has no place in the taskbar, in Alt+Tab or among the windows of an overview."""
+    def ask(d):
+        from Xlib import X
+        from Xlib.protocol import event
+        w, root = d.create_resource_object("window", number), d.screen().root
+        if not set(_value(d, w, "_NET_WM_PID")) & set(own):
+            return True
+        state = {d.get_atom_name(a) for a in _value(d, w, "_NET_WM_STATE")}
+        for add, one, two in ((1, "_NET_WM_STATE_SKIP_TASKBAR", "_NET_WM_STATE_SKIP_PAGER"), (1, "_KDE_NET_WM_STATE_SKIP_SWITCHER", ""), (0, "_NET_WM_STATE_DEMANDS_ATTENTION", "")):
+            wish = event.ClientMessage(window=w, client_type=d.intern_atom("_NET_WM_STATE"), data=(32, [add, d.intern_atom(one), d.intern_atom(two) if two else 0, 2, 0]))
+            root.send_event(wish, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+        d.flush()
+        return "_NET_WM_STATE_SKIP_TASKBAR" in state and "_NET_WM_STATE_DEMANDS_ATTENTION" not in state
+    for _ in range(8):                          # the window manager may not know the window yet
+        if _ask_x(ask, True):
+            return
+        time.sleep(0.4)
 
 
 def keyboard_back(skip=()):

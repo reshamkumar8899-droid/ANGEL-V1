@@ -5,6 +5,7 @@ import sys
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import angel  # noqa: E402
 import desk  # noqa: E402
 
 linux = pytest.mark.skipif(desk.MAC, reason="about Linux")
@@ -33,6 +34,15 @@ def test_finds_installed_programs(tmp_path):
     assert desk.installed([str(tmp_path)]) == {"text editor": text, "gedit": text}
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="only Linux has these files")
+@pytest.mark.parametrize("said, file, name", [("text editor", "org.xfce.mousepad", "Mousepad"), ("text editor", "org.kde.kate", "Kate"), ("notepad", "org.kde.kwrite", "KWrite"),
+                                              ("text editor", "org.gnome.TextEditor", "Text Editor"), ("file manager", "org.kde.dolphin", "Dolphin"), ("file manager", "thunar", "Thunar File Manager")])
+def test_every_desktop_has_its_own_text_editor(tmp_path, monkeypatch, said, file, name):
+    path = program(tmp_path, file + ".desktop", Name=name, Exec="x")
+    monkeypatch.setattr(angel, "installed_apps", lambda fresh=False: desk.installed([str(tmp_path)]))
+    assert angel.find_installed(said) == path
+
+
 @linux
 def test_starts_a_program_without_a_shell(tmp_path, started):
     desk.launch(program(tmp_path, "a.desktop", Name="A", Exec='env X=1 "/opt/my app/run" --name "a;rm -rf b" %U'))
@@ -45,6 +55,28 @@ def test_never_opens_anything_else(target, started):
     with pytest.raises(OSError):
         desk.launch(target)
     assert started == []
+
+
+@linux
+def test_folders_have_their_name_in_the_language_of_the_user(tmp_path, monkeypatch):
+    monkeypatch.setattr(desk, "HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert desk.folder("Desktop") == os.path.join(str(tmp_path), "Desktop")
+    for name in ("Schreibtisch", "Téléchargements"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "user-dirs.dirs").write_text('# a line\nXDG_DESKTOP_DIR="$HOME/Schreibtisch"\nXDG_DOWNLOAD_DIR="$HOME/Téléchargements"\nXDG_PICTURES_DIR="$HOME/gone"\n', encoding="utf-8")
+    assert [os.path.basename(desk.folder(n)) for n in ("Desktop", "Downloads", "Pictures")] == ["Schreibtisch", "Téléchargements", "Pictures"]
+
+
+@linux
+def test_says_when_spotify_is_not_here(started, monkeypatch):
+    monkeypatch.setattr(desk, "_run", lambda *a, **_: "")
+    with pytest.raises(OSError):                                # then her answer is the website; xdg-open alone did nothing, and she said "Searching Spotify"
+        desk.launch("spotify:search:coldplay")
+    monkeypatch.setattr(desk, "_run", lambda *a, **_: "spotify.desktop")
+    desk.launch("spotify:search:coldplay")
+    assert started == [["xdg-open", "spotify:search:coldplay"]]
+    assert desk.app_map({"spotify": "spotify:"})["spotify"].startswith("https")        # an installed app still goes first
 
 
 def test_websites_stay_and_windows_programs_go():

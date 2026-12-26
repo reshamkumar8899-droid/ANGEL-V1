@@ -672,7 +672,7 @@ function about() {
   const paint = m => {
     start.set(m);
     if (!m) return;
-    box.replaceChildren(m.state ? state('busy', m.state) : m.newer ? state('good', `Angel ${m.newer} is here. You have ${m.version}. Your settings, chats and lists stay.`, button('Update now', () => send('update'), 'main'))
+    box.replaceChildren(m.state ? state(m.busy ? 'busy' : '', m.state) : m.newer ? state('good', `Angel ${m.newer} is here. You have ${m.version}. Your settings, chats and lists stay.`, button('Update now', () => send('update'), 'main'))
       : state('good', `Angel ${m.version}.${m.developer ? ' This is a developer copy, so she doesn\'t update it by herself.' : ''}`, !m.developer && button('Look for a new version', () => { send('check_updates'); toast('Looking...'); })), m.notes ? [el('h3', {}, 'What is new'), el('div', { class: 'paper', tabindex: 0 }, m.notes)] : '');
   };
   waiting.about = paint;

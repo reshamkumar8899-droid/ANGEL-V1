@@ -427,8 +427,8 @@ def test_what_is_never_found(me, home):
 
 def test_apps_stay_apps(me, home, monkeypatch):
     home("Documents/blender notes.txt")
-    monkeypatch.setattr(angel, "find_installed", lambda name, again=True: "Blender" if name == "blender" else "")
-    assert me("open my blender") is None
+    monkeypatch.setattr(angel, "find_installed", lambda name, again=True: "Blender" if name == "blender" else "Dolphin" if name == "file manager" else "")
+    assert me("open my blender") is None and me("open the file manager") is None
 
 
 def test_misspelled_names_and_folders(me, home):

@@ -2200,7 +2200,8 @@ class AngelEngine:
     def _take_screenshot(self) -> str:
         try:
             import machine
-            folder = machine.folders().get("desktop") or os.path.join(os.path.expanduser("~"), "Desktop")       # OneDrive may have moved it, and an old empty one is still there
+            folder = machine.folders().get("desktop") if os.name == "nt" else desk.folder("Desktop")       # OneDrive or another language may call it something else
+            folder = folder or os.path.join(os.path.expanduser("~"), "Desktop")
             if not os.path.isdir(folder):
                 folder = os.path.expanduser("~")
             ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -3887,6 +3888,9 @@ async def ws_handler(websocket):
                 elif t == "to_front":
                     if isinstance(msg.get("id"), int):
                         threading.Thread(target=herself.to_front, args=(engine, msg["id"]), daemon=True).start()
+                elif t == "no_taskbar":
+                    if isinstance(msg.get("id"), int) and sys.platform.startswith("linux"):
+                        threading.Thread(target=desk.no_taskbar, args=(msg["id"], engine._own_pids), daemon=True).start()
                 elif t == "hand_at":
                     if isinstance(msg.get("x"), int) and isinstance(msg.get("y"), int):
                         engine.hand_at(msg["x"], msg["y"])
