@@ -733,6 +733,16 @@ def test_close_the_browser_closes_only_the_browser(desk):
 
 
 @pytestmark_hands
+def test_a_question_of_the_mac_comes_first(desk):
+    """While "Angel would like to access the microphone" was open, every click only got "I can't see that in this window"."""
+    click = {"do": "click", "what": "report", "button": "left", "double": False}
+    assert "can't see" in desk.h.do(click, asked="click report")
+    for title in ("Message from your Mac", "Password for your Mac"):
+        desk.open.insert(0, hands.Window(4, title, 4, (300, 100, 560, 350)))
+        assert "Your Mac is asking you something first" in desk.h.do(click, asked="click report")
+
+
+@pytestmark_hands
 def test_the_ai_cannot_press_x_on_window_after_window(desk):
     x = hands.Element("Close", "button", (860, 5, 890, 30))
     press_x = {"do": "click", "what": "Close", "button": "left", "double": False}

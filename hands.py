@@ -969,6 +969,8 @@ class Hands:
             focus(w.hwnd)
             element = element or find(step["what"], self._things(w))
             if not element:
+                if w.title.endswith(" your Mac"):           # its own question lies over everything: see _PEOPLE_SAY in hands_mac.py
+                    return "Your Mac is asking you something first, Daddy. Answer that, then tell me again."
                 return f"I can't see \"{step['what']}\" in this window, Daddy."
             why = risk(step, element, w.label, asked)
             if why and not self.confirm(why):
