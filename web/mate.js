@@ -707,9 +707,13 @@ function showParts() {
 }
 if (api.shape) setInterval(showParts, 50);
 let ignores = null, cursor = '';
+/** Her bubble closes at the first click on it. The second one of a double click stays with her, and doesn't press what was behind. */
+let clicked = { until: 0 };
+addEventListener('click', e => { if (e.target.closest?.(ui)) clicked = { x: e.clientX, y: e.clientY, until: performance.now() + 500 }; }, true);
+const secondClick = () => performance.now() < clicked.until && hypot(mouse.x - clicked.x, mouse.y - clicked.y) < 12;
 function hover() {
   part = onHer(mouse.x, mouse.y);
-  const ignore = !(grab || board.held || part || overUi(mouse.x, mouse.y)), c = grab ? 'grabbing' : part ? 'grab' : '';
+  const ignore = !(grab || board.held || part || overUi(mouse.x, mouse.y) || secondClick()), c = grab ? 'grabbing' : part ? 'grab' : '';
   if (ignore !== ignores) api.setIgnoreMouse(ignores = ignore);                    // only news goes to the program around her
   if (c !== cursor) canvas.style.cursor = document.body.style.cursor = cursor = c;
 }

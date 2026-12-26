@@ -388,3 +388,25 @@ def test_the_sign_and_the_text_follow_her_looks():
         if re.match(r"\.(mate-sign|board-text|board-buttons)\b", line):
             assert not re.search(r"(?<!-)color:#|font-size:[\d.]+px", line), line
     assert "$('mateSign')" in open(os.path.join(ROOT, "web", "mate.js"), encoding="utf-8").read()
+
+
+@pytest.mark.skipif(not NODE, reason="needs Node.js")
+def test_the_second_click_on_yes_stays_with_her(tmp_path):
+    """The bubble is gone after the first one: the second one pressed what was behind it. On a Mac that was the wallpaper, and all windows moved away."""
+    code = open(os.path.join(ROOT, "web", "mate.js"), encoding="utf-8").read()
+    piece = re.search(r"let ignores = null, cursor = '';\n.*?\n}\n", code, re.S).group(0)
+    (tmp_path / "hover.js").write_text("""
+let now = 1000, open = true, on = {}, sent = [], mouse = { x: 50, y: 60 }, part = false, grab = null;
+const performance = { now: () => now }, hypot = Math.hypot, ui = '.mate-bubble.open', board = {}, canvas = { style: {} }, document = { body: { style: {} } };
+const addEventListener = (what, f) => { on[what] = f; }, onHer = () => false, overUi = () => open, api = { setIgnoreMouse: v => sent.push(v), setWorking() {} };
+""" + piece + """
+hover();
+on.click?.({ target: { closest: () => true }, clientX: 50, clientY: 60 }); open = false;
+hover(); now += 300; hover(); const second = [...sent];
+now += 300; hover(); const later = [...sent];
+open = true; hover(); on.click?.({ target: { closest: () => true }, clientX: 50, clientY: 60 }); open = false; mouse = { x: 90, y: 60 }; hover();
+console.log(JSON.stringify([second, later, sent]));""", encoding="utf-8")
+    second, later, elsewhere = json.loads(subprocess.run([NODE, str(tmp_path / "hover.js")], capture_output=True, text=True, timeout=30).stdout)
+    assert second == [False]                        # still hers
+    assert later == [False, True]                   # half a second later the mouse belongs to the program behind again
+    assert elsewhere == [False, True, False, True]  # and at once when it goes somewhere else
