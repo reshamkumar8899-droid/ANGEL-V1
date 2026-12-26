@@ -9,7 +9,7 @@ contextBridge.exposeInMainWorld('angelOverlay', {
   setGame: on => ipcRenderer.send('game', on),
   close: () => ipcRenderer.send('close-overlay'),
   hide: () => ipcRenderer.send('hide'),
-  cantDraw: () => ipcRenderer.send('cant-draw'),
+  cantDraw: why => ipcRenderer.send('cant-draw', why),
   openSettings: page => ipcRenderer.send('open-settings', page),
   place: () => ipcRenderer.invoke('place'),
   onHint: on('hint'), onPlace: on('place'), onHello: on('hello'), onLeave: on('leave'), onType: on('type'), onAside: on('aside'),

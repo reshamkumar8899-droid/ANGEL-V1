@@ -66,6 +66,18 @@ def open_her():
     return wait(here)
 
 
+def settled():
+    """Until her window stays. A test Mac without a graphics chip can't draw her: there it closes, and she opens in the browser."""
+    def closed():
+        with open(os.path.join(FOLDER, "angel.log"), encoding="utf-8", errors="replace") as f:
+            return f.read().count("window closed")
+    for _ in range(6):
+        before = closed()
+        time.sleep(6)
+        if closed() == before:
+            return
+
+
 def close_her():
     starting.knock("close")
     return wait(lambda: not starting.taken(starting.PORT) and not processes(), 25)
@@ -157,6 +169,7 @@ def main():
 
     publish("99.0.1", **{"brand_new.py": "x = 1\n"})
     expect("she opens", open_her())
+    settled()
     seen = []
     threading.Thread(target=lambda: seen.append(talk("about", lambda m: m.get("type") == "come_back", 15)), daemon=True).start()
     time.sleep(1.5)

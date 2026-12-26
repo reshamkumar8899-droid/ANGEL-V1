@@ -3987,7 +3987,7 @@ def open_browser():
     electron = os.path.join(BASE_DIR, "overlay", "node_modules", "electron", "dist", "electron.exe")
     command, env = (None, None) if in_browser() else ([electron, os.path.join(BASE_DIR, "overlay")], None) if os.name == "nt" else desk.overlay()
     if command:
-        crashes = []
+        crashes, blind = [], 0
         while True:
             began = time.time()
             shell = engine._window = subprocess.Popen(command, env=env)
@@ -3997,8 +3997,9 @@ def open_browser():
             note(f"window closed, code {code}")
             if engine._leaving:
                 return
-            if not come_back(code, crashes, time.time()):
-                if code and time.time() - began < 15:
+            blind += code == 3                      # she can't be drawn here: once more, because a graphics chip can be busy, and then the browser
+            if not come_back(code, crashes, time.time()) or blind > 1:
+                if code and time.time() - began < 15 or blind > 1:
                     engine._window = None
                     print("[Angel] Her desktop window can't start here. She opens in the browser.")
                     break

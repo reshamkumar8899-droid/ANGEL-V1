@@ -195,6 +195,7 @@ def window_of_her(monkeypatch, code, seconds):
 
 def test_a_window_that_cannot_start_becomes_a_page(monkeypatch):
     assert window_of_her(monkeypatch, 127, 0.5) == ["window"] * 4 + ["page"]
+    assert window_of_her(monkeypatch, 3, 3) == ["window"] * 2 + ["page"]    # no graphics here: one more try is enough
     assert window_of_her(monkeypatch, 0, 0.5) == ["window", "end"]          # closed by the user
     assert window_of_her(monkeypatch, 5, 100) == ["window"] * 4 + ["end"]   # it worked for a while
 
