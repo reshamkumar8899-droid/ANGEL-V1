@@ -770,14 +770,14 @@ def test_firefox_tells_about_the_box_that_was_already_open(monkeypatch):
         went.append(hwnd)
         now["front"] = hwnd
         return True
-    auto = types.SimpleNamespace(GetFocusedElement=lambda: now["box"] if went[-1:] == [5] else page)
+    auto = types.SimpleNamespace(GetFocusedElement=lambda: now["box"] if went == [9, 5, 9, 5] else page)       # the first time was too early
     monkeypatch.setattr(w, "focus", focus)
     monkeypatch.setattr(w, "in_front", lambda: now["front"])
     monkeypatch.setattr(w, "user32", types.SimpleNamespace(FindWindowW=lambda *a: 9))
     monkeypatch.setattr(w, "_told", set())
     monkeypatch.setattr(w.time, "sleep", lambda s: None)
-    assert w.keyboard_in(auto) is box and went == [9, 5] and now["front"] == 5
+    assert w.keyboard_in(auto) is box and went == [9, 5, 9, 5] and now["front"] == 5
     now["box"] = page                               # nothing has the keyboard there: she doesn't do it again and again
-    assert w.keyboard_in(auto) is page and went == [9, 5]
+    assert w.keyboard_in(auto) is page and went == [9, 5, 9, 5]
     page.CurrentFrameworkId, now["front"] = "Chrome", 6
-    assert w.keyboard_in(auto) is page and went == [9, 5]
+    assert w.keyboard_in(auto) is page and went == [9, 5, 9, 5]

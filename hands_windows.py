@@ -351,14 +351,18 @@ def keyboard_in(auto):
     e, hwnd = auto.GetFocusedElement(), in_front()
     if hwnd and hwnd not in _told and e.CurrentControlType == 50030 and e.CurrentFrameworkId == "Gecko":
         _told.add(hwnd)
-        desktop = user32.FindWindowW("Progman", None)
-        if desktop and focus(desktop):
+        for wait in (0.2, 0.5):                 # the first question only wakes it up: too early, and it misses this too
+            time.sleep(wait)
+            desktop = user32.FindWindowW("Progman", None)
+            if in_front() != hwnd or not desktop or not focus(desktop):
+                break
+            time.sleep(0.1)                     # Firefox doesn't notice a shorter while
             focus(hwnd) or focus(hwnd)
-            for _ in range(10):
+            for _ in range(6):
                 time.sleep(0.05)
                 e = auto.GetFocusedElement()
                 if e.CurrentControlType != 50030:
-                    break
+                    return e
     return e
 
 
