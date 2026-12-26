@@ -2,27 +2,33 @@
 
 # A.N.G.E.L — Variant I
 
-**A 3D companion who lives on your desktop, talks out loud, and on Windows even uses the mouse for you.**
+**A 3D companion who lives on your desktop, talks with you in your language, and uses the mouse and keyboard for you.**
 
-<img src="docs/desktop.png" alt="Angel sitting on a window on the desktop" width="760"/>
+Windows, Mac and Linux. Free and open source.
+
+<img src="docs/desktop.jpg" alt="Angel sitting on a Notepad window on a Windows desktop" width="800"/>
 
 </div>
 
-She skydives in when you start her, walks along the taskbar, sits on your windows and enjoys head pats. Ask her to do something and she flies to the button and presses it with her own hand.
+She skydives in when you start her, walks around, sits on your windows and enjoys head pats. Ask her for something and she flies to the button and presses it with her own hand:
+
+<div align="center">
+<img src="docs/click.gif" alt="Angel flies to 'Bluetooth and devices' in the Windows settings and presses it" width="640"/>
+
+*"Angel, click Bluetooth & devices"*
+</div>
 
 ## Install
 
-### Windows
+### Windows 10 and 11
 
-Open **PowerShell** (press Start, type `powershell`, press Enter), paste this and press Enter:
+**One click:** download [Install-Angel.bat](https://github.com/reshamkumar8899-droid/ANGEL-V1/releases/latest/download/Install-Angel.bat) and double-click it. Windows may warn you because the file isn't signed: choose **More info**, then **Run anyway**.
+
+**Or one line:** open **PowerShell** (press Start, type `powershell`, press Enter) and paste this:
 
 ```powershell
 irm https://raw.githubusercontent.com/reshamkumar8899-droid/ANGEL-V1/master/install.ps1 | iex
 ```
-
-**Prefer one click?** Download [Install-Angel.bat](https://github.com/reshamkumar8899-droid/ANGEL-V1/releases/latest/download/Install-Angel.bat) and double-click it. Windows may warn you because the file isn't signed: choose **More info**, then **Run anyway**.
-
-Both do the same: they install Python and Node.js if you don't have them, put Angel in one folder (`%LOCALAPPDATA%\Programs\Angel`), add an **Angel** shortcut to your desktop and start her. You need Windows 10 or 11. The first time takes a few minutes. Run it again to update her; your settings and chats stay.
 
 ### Mac and Linux
 
@@ -32,161 +38,166 @@ Open **Terminal**, paste this and press Enter:
 curl -fsSL https://raw.githubusercontent.com/reshamkumar8899-droid/ANGEL-V1/master/install.sh | sh
 ```
 
-It brings its own Python, puts Angel in one folder (`~/.angel`) and starts her. Next time, open **Angel** on your Mac's desktop or in the app menu of Linux. Run it again to update her. Linux may ask for your password once or twice, for the microphone package and the safe window she runs in.
+The first time takes 3 to 10 minutes. She brings everything she needs, lives in one folder, and says hello with a short welcome. She needs internet for the installation; after that she also appears without it.
 
-<img src="docs/mac.png" alt="Angel on a Mac, next to the calculator she just opened" width="560"/>
+**Updating:** she tells you when there is a new version. Say *"update yourself"*. Your settings, lists and chats stay. You can switch this off in her settings.
 
-| | Windows | Mac and Linux |
-|---|---|---|
-| Lives on your desktop, sits on windows, moods | ✅ | ✅ |
-| Hears you, talks, every language | ✅ | ✅ |
-| Opens apps and websites, volume, music, screenshots | ✅ | ✅ |
-| Reminders, chatting, writing programs | ✅ | ✅ |
-| Uses the mouse and keyboard for you, sees the screen | ✅ | Not yet. She tells you so |
-| Hold to talk | Ctrl+Space | Control+Option on a Mac, Ctrl+Space on Linux with X11 |
-
-- **Mac:** allow the microphone when your Mac asks. Keep the small Terminal window open: she lives in there. For screenshots, allow Terminal under Privacy & Security, Screen Recording.
-- **Linux with Wayland** (most new versions): she can't see where most of your windows are, so she sits on fewer of them, and there is no hold-to-talk key. Say her name instead.
-- **To remove her:** close Angel, then delete `~/.angel` and the shortcut.
+<table>
+<tr>
+<td><img src="docs/mac.jpg" alt="Angel on a Mac, next to a text she typed in TextEdit"/></td>
+<td><img src="docs/linux.jpg" alt="Angel on Linux, sitting on a text editor"/></td>
+</tr>
+<tr>
+<td align="center">On a Mac: <i>"open TextEdit and type Hello from your Mac, Sam!"</i></td>
+<td align="center">On Linux: <i>"open text editor and type Hello from Linux, Sam!"</i></td>
+</tr>
+</table>
 
 <details>
-<summary>Install by hand (Windows)</summary>
+<summary><b>What to allow on a Mac, and what works on Linux</b></summary>
 
-1. Install [Python 3.12](https://www.python.org/downloads/) (tick **Add Python to PATH**) and [Node.js](https://nodejs.org/).
-2. [Download Angel](https://github.com/reshamkumar8899-droid/ANGEL-V1/archive/refs/heads/master.zip) and unzip it.
-3. Double-click **ANGEL.bat**. For a normal window instead of the desktop, run `ANGEL.bat window`.
+- **Mac:** your Mac asks before she may do things. Allow the **microphone** to talk to her. To let her click and type, switch on **Angel** in System Settings, Privacy & Security, **Accessibility**. For screenshots and "what's on my screen?" also in **Screen Recording**. Her settings window shows what is still missing.
+- **Linux with X11:** everything works.
+- **Linux with Wayland** (the newest Ubuntu, Fedora and KDE versions have nothing else): Wayland lets no program use the mouse and keyboard for you, so she can't click or type there, and she tells you so. She also can't see most windows to sit on, and there is no key to hold for talking. Talking, apps, websites, music, reminders, lists and chatting work.
 
 </details>
 
-**To remove her from Windows:** close Angel, then delete that folder and the shortcut.
+## Talk to her
+
+- Say it in one go: **"Angel, open YouTube"**. No shouting and no waiting. After she replies you can go on for a few seconds without her name.
+- Or hold **Ctrl+Space** (on a Mac **Control+Option**), talk, and let go. While a game is in front, these keys belong to the game.
+- Or click her and type.
+- **Talk in your own language.** "एंजल, यूट्यूब खोलो", "Angel, abre YouTube", "エンジェル、元気？": she does it and answers in that language. You can also ask for two things at once: *"what's the weather in Lahore, and then open Notepad"*.
+
+Other languages need Luna to work well (see [Her brain](#her-brain)), and she hears them best with an NVIDIA graphics card with 6 GB. If she keeps mixing languages up, choose yours in her settings.
+
+## What she can do
+
+You don't have to learn any of these words. They are only examples.
+
+### Use your computer
+
+| Say or type | What happens |
+|---|---|
+| "click sign in", "scroll down", "new tab", "press ctrl+s" | Flies there and does it |
+| "open notepad and type hello" | Does several steps in a row |
+| "turn on dark mode", "make a folder on my desktop called homework" | Works out the steps herself |
+| "where's the save button?" | Flies there and points. You do the click |
+| "what's on my screen?" | Looks at the window and tells you |
+| "open WhatsApp", "open YouTube and play lofi", "next song" | Apps, websites and music |
+| "volume to 40", "make the screen darker", "how much battery is left?" | Sound, screen and computer |
+| "find my file called tax" | Shows what she found, and opens the one you choose |
+| "take a screenshot", "lock the computer" | Does it |
+
+### Write and translate
+
+<img src="docs/polite.jpg" alt="Angel made the text in a Notepad window more polite and offers to undo it" width="640"/>
+
+- Select a text anywhere and say *"make this more polite"*, *"fix the spelling"*, *"translate this into Hindi"*, *"explain this"* or *"read this out loud"*. *"Undo"* brings the old text back.
+- Say *"write down what I say"* and she types every sentence where you clicked, until you say *"stop dictation"*.
+
+### Remember things for you
+
+<img src="docs/list.jpg" alt="Angel sitting on a window with a shopping list on the board next to her" width="640"/>
+
+- **Lists and notes:** *"add milk and eggs to my shopping list"*, *"note: the door code changes on Friday"*. Click a line to tick it.
+- **Reminders and timers:** *"remind me tomorrow at 5 pm to call mom"*, *"wake me every day at 7 am"*, *"set a timer for 10 minutes"*, *"help me focus for 25 minutes"*.
+- **Facts:** *"remember that my sister's birthday is on 4 May"*. Ask *"what do you know about me?"* and delete whatever you like.
+- **Your day:** *"what's my day like?"* tells you the weather, reminders and lists.
+- **Routines:** *"when I say good night, pause the music and lock the computer"*.
+
+### Make programs
+
+*"Make me a calculator"*, then *"make it pink"*: she writes a small app, tests it and opens it. *"Make a calculator in C in VS Code"* gives you a real program in C, C++, Python, Java, JavaScript, C# and more. A board next to her shows the code while she writes. This needs Luna.
+
+## Play with her
+
+<img src="docs/gestures.png" alt="Eight of Angel's movements: wave, heart, think, salute, clap, excited, shy and sad" width="760"/>
+
+- Pick her up with the mouse: she is cross for a moment, then she likes it. Put her down on a window and she sits there, also when you move it.
+- Rub her head for head pats. Say *"dance"*, *"sleep"*, *"sit on the window"* or *"I love you"*.
+- *"Make yourself bigger"*, *"go left"*. Drop any `.vrm` avatar on her, for example one from [VRoid Studio](https://vroid.com/en/studio), and she can wear it.
+- She lives next to the clock too: click her picture there to call her, right-click it for the menu. Say *"hide"* and she is gone but still listens and reminds you. *"Angel, come back"* brings her back.
+
+## Make her yours
+
+<img src="docs/settings.jpg" alt="Angel's settings window" width="640"/>
+
+Say *"open your settings"*. No files to edit: her name for you, three manners (playful, calm, professional), voices with speed and pitch, languages, her brain, size, colours and text size. You can also see everything she remembers and did, and delete it.
 
 ## Her brain
 
-She can open apps, set reminders, control music and move without any brain. For chatting and bigger jobs, pick one. Neither needs a key.
+Apps, reminders, lists, music and clicks work without any AI. For chatting and bigger jobs, pick one. Neither needs a key.
 
 | | Free brain (Gemma) | Smart brain (Luna) |
 |---|---|---|
 | What it is | [Ollama](https://ollama.com/download) with `gemma3:4b`, on your own computer | OpenAI's GPT-6 Luna, through your own ChatGPT app login |
-| Good at | Chatting, simple jobs | Longer jobs, drawing, making small apps |
-| Private | Your questions stay on your computer | Your questions go to OpenAI, and for jobs on the screen also the words in that window (see below) |
+| Good at | Chatting, simple jobs | Longer jobs, every language, writing, making programs |
+| Private | Your questions stay on your computer | Your questions go to OpenAI (see below) |
 | Costs | Free, about 4 GB to download | Uses your ChatGPT plan's allowance |
-| Turn it on | Say yes in the installer, or run `ollama pull gemma3:4b` | Install the ChatGPT desktop app and sign in, then write `LUNA=on` in the `.env` file in Angel's folder |
+| Turn it on | Say yes in the installer | Install the ChatGPT desktop app and sign in, then her settings, **Brain**, **Use Luna** |
 
-With both, she uses Luna and **switches to Gemma by herself** when Luna can't answer, then back again. Ask her "which brain are you using?" any time.
+With both, she uses Luna and **switches to Gemma by herself** when Luna can't answer, then back again. LM Studio and other OpenAI-compatible services work too.
 
-**What Luna gets:** what you ask, and the last few messages. When you give her a job or a question about the screen, also the title of the window, the names of its buttons, links and list entries, and what is written in its text boxes. Never what is in password boxes, and nothing from password managers and private browser windows. When she writes or changes a program for you, its code too.
+## Private and careful
 
-**Eyes (optional):** add `LUNA_EYES=on` too, and Luna also gets a picture of the window Angel is working in. She can then use things without normal buttons, move sliders, drag and draw. A picture is only taken during a job you give her, only of that window, with password boxes blacked out. She takes none of password managers and private browser windows.
+- **Her hearing runs on your computer.** No sound is saved or sent anywhere, and talk that isn't for her is dropped. She ignores everyone while the computer is locked.
+- **What Luna gets, if you switch it on:** what you ask and the last few messages, and texts you ask her to change. For jobs on the screen also the title of that window, its buttons and lists, and what is written in its text boxes. Never password boxes, password managers or private browser windows.
+- **Luna may see** is a separate switch. With it she also gets a picture of the one window Angel works in, only during a job.
+- **Other addresses:** Microsoft or ElevenLabs for her voice, open-meteo.com for the weather (only the name of your city), open.er-api.com for money rates, a web search when a question needs one, and GitHub for updates.
+- **She asks first** before pressing things like Send, Delete, Buy or Install, unless you named that button yourself. She never types into password boxes.
+- **You are in charge.** Say or type *"stop"*, press **Esc**, or just grab the mouse.
+- Everything she remembers is in files in her own folder. On Windows and Mac you can hide her from screen sharing.
 
-## Talking to her
-
-<img src="docs/message.png" alt="Angel sitting on a window with her message box open" width="760"/>
-
-- Say it in one go: **"Angel, open YouTube"**. No shouting and no waiting. If you only say "Angel?", she answers and then listens.
-- After she replies you can keep talking for a few seconds without saying her name.
-- Or hold **Ctrl+Space** in any program, talk, and let go. While a game is in front these keys belong to the game (in Minecraft they are sprint and jump), so say her name there.
-- Green bars next to her head mean she hears a voice. Below her you see what she understood.
-
-### In your language
-
-Talk or type in your own language, and she does it and answers in that language: "एंजल, यूट्यूब खोलो", "Angel, abre YouTube", "エンジェル、元気？". You can switch at any time.
-
-- This needs Luna to work well. Gemma only manages simple requests.
-- It works best with an NVIDIA graphics card with 6 GB. Without one she uses a smaller model, which is much weaker outside English.
-- If she keeps mishearing your language, say "listen in Marathi" (or your language). "Listen in every language" goes back. Tamil, Telugu and Bengali are still hard for her.
-
-Her hearing runs on your computer: no sound is saved or sent anywhere, and talk that isn't for her is dropped. She ignores everyone while Windows is locked. The first start downloads her ears (150 MB, or 1.6 GB with a good graphics card).
-
-## Playing with her
-
-| Do this | What happens |
-|---|---|
-| Click her | Opens the message box. Close it with ✕, Esc or a click somewhere else |
-| Rub her head with the mouse | Head pats |
-| Drag her and let go | She skydives down and lands on whatever is below |
-| Move the mouse near her | She looks at it and reaches for it |
-| Right-click her | Menu: talk, size, sit, chat history, close |
-| Press Alt+F4 twice after clicking her | Closes her too |
-
-## What she can do
-
-| Say or type | What happens |
-|---|---|
-| "click sign in", "double click report", "scroll down" | Flies there and uses the mouse |
-| "open notepad and type hello" | Does several steps in a row |
-| "new tab", "go back", "press ctrl+s", "maximize" | Uses the keyboard and windows |
-| "fill in this form with my name", "turn on dark mode" | Looks at the screen and works out the steps herself |
-| "where's the save button?", "how do I change the font here?" | Flies there and points. You do the click |
-| "what's on my screen?" | Looks at the window and tells you |
-| "draw a house in Paint", "set the slider to the middle" | Uses the mouse on what she sees (needs Luna and eyes) |
-| "no, make it 8 instead" while she works | Changes course and keeps the rest. Say "Angel" first, or type it |
-| "after that, open YouTube" while she works | Does it when the first job is finished |
-| "make me a calculator", then "make it pink" | Writes a small app, tests it, opens it and keeps it in your `Angel apps` folder (needs Luna) |
-| "make a calculator in C in VS Code", then "run it" | Writes a real program in C, C++, Python, Java, JavaScript, C# and more, checks it if your computer can, and opens it in VS Code (needs Luna) |
-| "17 times 23" | Does the sum |
-| "hello", "dance", "I love you", "salute" | She answers and moves |
-| "open spotify", "open youtube and play lofi" | Opens apps from your Start menu, or searches YouTube |
-| "open WhatsApp", "open WhatsApp in the browser" | Opens the app if you have it. The second one opens the website |
-| "volume up", "pause", "next song" | Controls sound and music |
-| "take a screenshot" | Saves one for you |
-| "remind me to drink water in 10 minutes", "remind me tomorrow at 5 pm to call mom", "wake me every day at 7 am" | Reminds you out loud |
-| "what reminders do I have?", "cancel the reminder about water" | Lists or cancels them |
-| Anything else | Answers with AI, and searches the web when it helps |
-
-Every answer is spoken as well as shown.
-
-<img src="docs/make-app.png" alt="Angel next to a calculator she made" width="760"/>
-
-### How she stays careful
-
-**How she works:** she looks at the window, does each step while Luna is still writing the next one, and looks again. A line under her says what she is doing. Most buttons she presses herself, so your mouse stays yours. She borrows it for drawing, dragging, double clicks and buttons Windows can't press for her. Grab it whenever you like: she waits, and goes on when you let go. The window she works in does come to the front.
-
-**The whole computer:** she isn't stuck in one window. She can go to the desktop, open a page of the Windows settings, make and rename folders, use right-click menus and switch between programs. Try *"turn on dark mode"* or *"make a folder on my desktop called homework"*.
-
-**Play with her:** pick her up with the mouse. She is cross for a moment, then she likes it. Put her down on a window or a tab and she sits there, also when you move the window. She makes little faces by herself.
-
-**Watch her work:** when she writes a program, a board next to her shows the code word by word, and a new program also grows in VS Code while she writes it. During a job on the screen, a small list ticks off every step and shows the words she is typing. Her speech bubble writes itself while she talks.
-
-She asks before pressing things like Send, Delete, Buy or Install, unless you named that button yourself. She closes one window per request, and always asks before closing a terminal or code editor. She never types into password boxes. Say or type **stop**, press **Esc**, or just move the mouse to take over.
-
-She isn't perfect: long jobs with many steps can go wrong, and she can't play games for you: she keeps her hands off the mouse while a game is in front. Watch her when it matters.
-
-She remembers your chats between sessions, in a file on your computer. With Luna on, the last few messages go along with each question.
-
-<img src="docs/gestures.png" alt="Eight of Angel's movements: wave, heart, think, salute, clap, excited, shy and sad" width="760"/>
-
-## Make her yours
-
-**Another avatar:** replace `web/angel.vrm` with any VRM model, for example one you make in [VRoid Studio](https://vroid.com/en/studio). The movements adapt to the new body.
-
-**Voice:** she uses a free natural voice that needs internet, and the Windows voice when offline. For other voices:
-- **ElevenLabs:** put your key in `.env` as `ELEVENLABS_API_KEY`.
-- **A cloned voice (needs an NVIDIA graphics card):** install [PyTorch](https://pytorch.org/get-started/locally/) and `coqui-tts`, then add a clean 10 to 30 second recording named `angel_voice.wav`. Only use your own voice, or one you have permission to use.
-
-**Another AI:** set `LLM_BACKEND=openai` in `.env` and `OPENAI_BASE_URL` to use LM Studio or any OpenAI-compatible service.
+**She isn't perfect.** Small jobs on the screen can take 7 to 20 seconds, long jobs with many steps can go wrong, and she can't play games for you. Watch her when it matters.
 
 ## If something goes wrong
 
 | Problem | Fix |
 |---|---|
-| "I'm already here, Daddy!" | Angel is already open. Look for her on your desktop. |
-| "Angel is open" during an update | Right-click her, choose **Close Angel**, and run the installer again. |
-| You can't see her after the first start | She needs internet the first time, to load her 3D parts. She keeps trying and appears when it is back. |
-| She says her brain isn't running | Open Ollama, and check that you ran `ollama pull gemma3:4b`. |
-| She doesn't hear you | Allow the microphone in Windows Settings, under Privacy & security. |
-| Setup stopped halfway | Check your internet and run the installer again. |
+| "I'm already here!" | She is already open. Look for her on your desktop or next to the clock |
+| She doesn't hear you | Allow the microphone in the settings of your computer, and choose the right one in her settings, **Hearing** |
+| She says her brain isn't running | Open Ollama, or run the installer again and say yes to the free brain |
+| She can't click on a Mac | Allow **Angel** under Privacy & Security, Accessibility |
+| Setup stopped halfway | Check your internet and run the installer again |
+| Python was removed or she doesn't start | Run the installer again. Your things stay |
+| Something else | Look at `angel.log` in her folder, and [tell me about it](https://github.com/reshamkumar8899-droid/ANGEL-V1/issues). Read it first: it can contain private things |
+
+### Remove her
+
+- **Windows:** Settings, Apps, Installed apps, **Angel**, Uninstall.
+- **Mac and Linux:** `sh ~/.angel/uninstall.sh`
+
+<details>
+<summary>If your computer doesn't allow scripts</summary>
+
+Close her from her picture next to the clock. Copy `angel_memory.db` and `.env` from her folder if you want to keep her memory and settings. Then delete the folder `%LOCALAPPDATA%\Programs\Angel` and the Angel shortcuts on your desktop, in the Start menu and in Startup.
+
+</details>
 
 ## For developers
 
-`angel.py` is the backend (AI, voice, memory), `hands.py` finds buttons and uses the mouse and keyboard, `ears.py` hears, `languages.py` handles other languages, `soul.py` is her character, `luna.py` talks to Luna and `apps.py` makes small apps. `web/avatar.js` draws her and `web/mate.js` is her life on the desktop. `overlay/` is the see-through window.
-
 ```
+git clone https://github.com/reshamkumar8899-droid/ANGEL-V1
+cd ANGEL-V1
+ANGEL.bat                  # Windows. On Mac and Linux: sh ANGEL.sh
 .venv\Scripts\python -m pip install pytest
 .venv\Scripts\python -m pytest tests
 ```
 
+| Files | What they do |
+|---|---|
+| `angel.py`, `soul.py` | The engine, and her character |
+| `luna.py`, `languages.py`, `ears.py` | Her smart brain, other languages, her hearing |
+| `hands.py` with `hands_windows.py`, `hands_mac.py`, `hands_linux.py` | Finds buttons and uses the mouse and keyboard |
+| `controls.py`, `machine.py`, `desk.py`, `files.py` | Sound, screen, apps and files |
+| `skills.py`, `keeping.py`, `clocks.py`, `routines.py`, `day.py` | Lists, reminders, timers, routines |
+| `writing.py`, `dictation.py`, `apps.py` | Texts, dictation, making programs |
+| `settings.py`, `panel.py`, `update.py` | Her settings window and updates |
+| `web/`, `overlay/` | How she looks and moves, and her see-through window |
+
+More than 2,600 tests run on Windows, Mac and Linux, and every version is installed on clean computers before it is published. Found a security problem? See [SECURITY.md](SECURITY.md).
+
 ## License
 
-The code is [MIT](LICENSE). The included avatar, "Darkness Shibu", is CC0 (free for any use).
-
-Credits and licences: see [CREDITS.md](CREDITS.md).
+The code is [MIT](LICENSE). The included avatar, "Darkness Shibu", is CC0 (free for any use). Thanks to everyone in [CREDITS.md](CREDITS.md), above all to [Freefall](https://github.com/walidboulanouar/freefall).

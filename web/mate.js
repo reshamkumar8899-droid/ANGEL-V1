@@ -538,7 +538,8 @@ function startJob(msg) {
   closeMenu(); closeComposer();
   const tip = fingertip(job?.side || 'right');
   job = { id: msg.id, to, side: job?.side, tip, roll: 0, hold: 0, done: false, point: msg.point, own: msg.own, label: msg.label };
-  flight(!msg.point && !msg.own && hypot(mouse.x - to.x, mouse.y - to.y) > 40 && hypot(mouse.x - tip.x, mouse.y - tip.y) > 40 ? 'fetch' : 'carry');
+  const here = mouse.x >= 0 && mouse.y >= 0 && mouse.x <= innerWidth && mouse.y <= innerHeight;      // not on another screen, and not unknown because it hasn't moved yet: she flew out of sight to get it
+  flight(here && !msg.point && !msg.own && hypot(mouse.x - to.x, mouse.y - to.y) > 40 && hypot(mouse.x - tip.x, mouse.y - tip.y) > 40 ? 'fetch' : 'carry');
   if (seat && mode !== 'fly') seat.x = x;
   wish = null;
   if (mode !== 'fly') go('fly');
