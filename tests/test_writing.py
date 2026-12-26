@@ -757,3 +757,27 @@ def test_buttons_on_her_board(her, monkeypatch):
     writing.message(her, {"do": "replace"})
     writing.message(her, {"do": "nonsense"})
     assert her.board.text() == "Bonjour" and sent == ["replace it"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows")
+def test_firefox_tells_about_the_box_that_was_already_open(monkeypatch):
+    """With the cursor in a box since before she first looked, she only said "Click into the text where I should write", also after a click into it."""
+    import hands_windows as w
+    page, box = (types.SimpleNamespace(CurrentControlType=kind, CurrentFrameworkId="Gecko") for kind in (50030, 50004))
+    now, went = {"front": 5, "box": box}, []
+
+    def focus(hwnd):
+        went.append(hwnd)
+        now["front"] = hwnd
+        return True
+    auto = types.SimpleNamespace(GetFocusedElement=lambda: now["box"] if went[-1:] == [5] else page)
+    monkeypatch.setattr(w, "focus", focus)
+    monkeypatch.setattr(w, "in_front", lambda: now["front"])
+    monkeypatch.setattr(w, "user32", types.SimpleNamespace(FindWindowW=lambda *a: 9))
+    monkeypatch.setattr(w, "_told", set())
+    monkeypatch.setattr(w.time, "sleep", lambda s: None)
+    assert w.keyboard_in(auto) is box and went == [9, 5] and now["front"] == 5
+    now["box"] = page                               # nothing has the keyboard there: she doesn't do it again and again
+    assert w.keyboard_in(auto) is page and went == [9, 5]
+    page.CurrentFrameworkId, now["front"] = "Chrome", 6
+    assert w.keyboard_in(auto) is page and went == [9, 5]

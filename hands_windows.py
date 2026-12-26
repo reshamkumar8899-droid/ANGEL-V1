@@ -342,6 +342,26 @@ def focused():
         return None
 
 
+_told = set()               # Firefox windows that got the keyboard once more
+
+
+def keyboard_in(auto):
+    """The element that has the keyboard. Firefox says nothing about a box that had it before anybody began to read the window,
+    and a click into the same box doesn't help. When the window gets the keyboard once more, it does: that takes a moment, once for every window."""
+    e, hwnd = auto.GetFocusedElement(), in_front()
+    if hwnd and hwnd not in _told and e.CurrentControlType == 50030 and e.CurrentFrameworkId == "Gecko":
+        _told.add(hwnd)
+        desktop = user32.FindWindowW("Progman", None)
+        if desktop and focus(desktop):
+            focus(hwnd) or focus(hwnd)
+            for _ in range(10):
+                time.sleep(0.05)
+                e = auto.GetFocusedElement()
+                if e.CurrentControlType != 50030:
+                    break
+    return e
+
+
 def writing_in():
     """(name, role) of what has the keyboard, or ('', '')."""
     try:

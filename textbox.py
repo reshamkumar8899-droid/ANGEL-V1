@@ -65,7 +65,7 @@ if os.name == "nt":
 
     def _here():
         auto = system._automation()
-        uia, e = system._uia, auto.GetFocusedElement()
+        uia, e = system._uia, system.keyboard_in(auto)
         kind = e.CurrentControlType
         box = Box(" ".join((e.CurrentName or "").split())[:90], system._ROLES.get(kind, "item"))
         box.password = bool(e.CurrentIsPassword) or system.secret(box.name, box.role)
