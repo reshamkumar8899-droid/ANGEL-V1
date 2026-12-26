@@ -607,6 +607,21 @@ def test_drag_lets_go_when_the_user_takes_the_mouse(monkeypatch):
 
 
 @pytestmark_hands
+def test_a_short_drag_has_enough_steps_to_carry_a_file(monkeypatch):
+    """A file onto the folder right above it: with two steps the Explorer didn't notice that it was being carried."""
+    at = []
+    monkeypatch.setattr(hands, "mouse_button", lambda down, button="left", count=1: None)
+    monkeypatch.setattr(hands, "move_mouse", lambda x, y: at.append((x, y)))
+    monkeypatch.setattr(hands, "cursor", lambda: at[-1])
+    monkeypatch.setattr(hands.time, "sleep", lambda s: None)
+    hands.drag([(0, 28), (0, 0)])
+    assert len(at) > 8 and at[-1] == (0, 0)
+    at.clear()
+    hands.drag([(n, n) for n in range(30)])         # a drawing isn't slower than before
+    assert len(at) < 70
+
+
+@pytestmark_hands
 def test_pictures_only_leave_with_permission(engine, monkeypatch):
     brain = TwoBrains(engine)
     monkeypatch.setattr(hands, "picture", lambda w, i: "view")

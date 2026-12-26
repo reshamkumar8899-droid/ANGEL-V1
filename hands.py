@@ -341,7 +341,7 @@ def drag(points, check=lambda: None):
     try:
         time.sleep(0.06)
         for (x0, y0), (x1, y1) in zip(points, points[1:]):
-            n = max(2, int(max(abs(x1 - x0), abs(y1 - y0)) / 14))
+            n = max(10 if len(points) == 2 else 2, int(max(abs(x1 - x0), abs(y1 - y0)) / 14))      # with only two steps the Explorer never begins to carry a file
             for i in range(1, n + 1):
                 check()
                 x, y = cursor()
