@@ -1118,6 +1118,9 @@ class AngelMemory:
             ).fetchall()
 
 
+NEEDS_LUNA = "[gesture:sad] For that I need my big brain, Daddy: Luna. My little one gets the code wrong. You can switch Luna on in my settings, under Brain."
+
+
 # ── AI + Voice engine ─────────────────────────────────────
 def has_speaker() -> bool:
     """Is there anything to play sound on? Without it the voices of Windows wait forever."""
@@ -1515,7 +1518,7 @@ class AngelEngine:
         import apps
         if not self._luna_ready():
             self._reply_local(message, "[gesture:sad] I need Luna to make apps, Daddy, and she isn't available right now. "
-                                       "My little brain gets the code wrong. Ask me again in a bit?")
+                                       "My little brain gets the code wrong. Ask me again in a bit?" if self._luna else NEEDS_LUNA)
             return
         self._reply_aside("Ooh, let me make that! Watch me write it.")
         self._emit("status", {"state": "THINKING"})
@@ -1563,7 +1566,7 @@ class AngelEngine:
         import apps
         if not self._luna_ready():
             self._reply_local(message, "[gesture:sad] I need Luna to write programs, Daddy, and she isn't available right now. "
-                                       "My little brain gets the code wrong. Ask me again in a bit?")
+                                       "My little brain gets the code wrong. Ask me again in a bit?" if self._luna else NEEDS_LUNA)
             return
         self._reply_aside(f"Ooh, a {name} program! Watch me write it.")
         self._emit("status", {"state": "THINKING"})
@@ -3152,6 +3155,9 @@ class AngelEngine:
         mins = secs // 60
         when = (self._reminders.when(time.time() + secs, repeat) if repeat or mins >= 90
                 else f"in {mins} minutes" if mins >= 10 else f"in {skills.spell(secs)}")
+        if label != NO_LABEL and not label.endswith(" timer") and any(
+                old[2] == label and (old[3] or "") == repeat and abs(old[1] - time.time() - secs) < 30 for old in self._memory.pending_reminders()):
+            return f"[gesture:nod] I already have that one, Daddy. I'll tell you {when}: {label}."
         self._reminders.schedule(secs, label, self._emit, self._speak_surely, self._memory, repeat=repeat)
         self.can_undo(self._reminders.last_one(self._memory))
         return f"Got it, Daddy. I'll tell you {when}" + ("." if label == "time's up" else f": {label}.")
@@ -3317,10 +3323,11 @@ class AngelEngine:
         code = other or (apps.language(message) if change or CODE_RE.match(message.strip()) else "")
         if change and made and not code and apps.WEB_PAGE.search(message):
             made = ""                                                    # "make it a website": no longer a program
-        if self._luna and (code or change and made):
+        no_big_brain = not self._luna and LLM_BACKEND == "local"         # _make and _make_code say what is missing
+        if (self._luna or no_big_brain) and (code or change and made):
             self._make_code(message, code or made, change)
             return
-        if self._luna and (change or MAKE_RE.match(message.strip())):
+        if (self._luna or no_big_brain) and (change or MAKE_RE.match(message.strip())):
             before = self._last_app
             self._make(message, change)
             if self._last_app != before and apps.IN_VS_CODE.search(message):

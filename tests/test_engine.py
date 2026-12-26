@@ -683,3 +683,34 @@ print("fine")
     env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY")} | {"GEMINI_API_KEY": "from-windows", "PYTHONIOENCODING": "utf-8"}
     done = subprocess.run([sys.executable, str(tmp_path / "try.py")], capture_output=True, text=True, encoding="utf-8", env=env, cwd=tmp_path, timeout=60)
     assert "fine" in done.stdout, done.stderr[-1500:]
+
+
+@pytest.mark.parametrize("other", ["check for updates", "thank you", "good morning", "tell me a joke", "make me a calculator", "what's on my shopping list", "I feel sad today", "dance"])
+def test_something_else_than_the_city(her, monkeypatch, other):
+    """Everything said after "Which city are you in?" was looked up as a city, at the weather service"""
+    looked = []
+    monkeypatch.setattr(controls.weather, "find", lambda name, home="": looked.append(name) or ("none", []))
+    assert "Which city" in her("what's the weather?")
+    assert "city called" not in her(other) and looked == []
+
+
+def test_a_city_with_a_mistake_in_it(her, monkeypatch):
+    monkeypatch.setattr(controls.weather, "find", lambda name, home="": ("none", []) if name != "New Delhi" else ("one", {"name": "New Delhi"}))
+    monkeypatch.setattr(her.engine, "_ask", lambda *a, **k: "New Delhi")
+    monkeypatch.setattr(controls, "_keep_city", lambda angel, state, place, then: f"You live in {place['name']}.")
+    assert her("what's the weather?", "new dehli") == "You live in New Delhi."
+
+
+@pytest.mark.parametrize("sentence", ["make me a calculator", "make a calculator in C"])
+def test_without_luna_she_says_what_a_program_needs(her, monkeypatch, sentence):
+    monkeypatch.setattr(angel, "LLM_BACKEND", "local")
+    monkeypatch.setattr(her.engine, "_luna", None)
+    assert "Brain" in her(sentence) and not her.talk
+
+
+def test_the_same_reminder_twice_is_one(her):
+    her("remind me tomorrow at 5 pm to call Sam")
+    assert "already" in her("remind me tomorrow at 5 pm to call Sam") and her.reminders() == ["call Sam"]
+    assert "Got it" in her("remind me tomorrow at 6 pm to call Sam") and "Got it" in her("remind me every day at 5 pm to call Sam")
+    her("set a timer for 5 minutes", "set a timer for 5 minutes")
+    assert len(her.reminders()) == 5

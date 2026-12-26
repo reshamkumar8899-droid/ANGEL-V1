@@ -1028,6 +1028,8 @@ def follow_up(angel, message: str):
         return "[gesture:nod] Okay, another time."
     if message.strip().endswith(("?", "؟", "？")) and len(text.split()) > 2 or _something_else(angel, text):
         return None
+    if what in ("city", "place") and re.match(r"(?:angel[, ]+)?(?:(?:can|could|will) you )?(?:please )?(?:tell|give|show|sing|say|read|play|let)\b", message.strip(), re.I):
+        return None                             # "tell me a joke"
     if what == "which place":
         kind, when, places, home = more
         chosen = _place_of(text, places)
@@ -1037,7 +1039,7 @@ def follow_up(angel, message: str):
         more, what = (kind, when), "city" if home else "place"
     name = _LIVE.sub("", text, count=1) if _LIVE.match(text) else text
     name = hindi.place(name) or name
-    if len(name.split()) > 4 or len(name) > 50 or re.search(r"\d", name):
+    if len(name.split()) > (2 if angel._client else 4) or len(name) > 50 or re.search(r"\d", name):       # a whole sentence is nobody's business but hers
         name = _city_in(angel, text)
         if not name:
             return None
@@ -1050,13 +1052,26 @@ def follow_up(angel, message: str):
                 name = _city_in(angel, text) or name
         except (OSError, ValueError):
             pass
+    if len(name.split()) == 2 and angel._client:        # "new dehli", or no city at all
+        try:
+            if weather.find(name, machine.country())[0] == "none":
+                name = _city_in(angel, text)
+                if not name:
+                    return None
+        except (OSError, ValueError):
+            pass
     return _city(angel, state, name, more)
 
 
+_CHAT = re.compile(r"(?:(?:hi|hello|hey|hiya|bye|thanks?|thank you|thx|ok|okay|sorry|please|wow|haha|lol|cool|great|nice|good|good (?:morning|night|evening|afternoon)|i love you|angel|what|why|how|who|help)[ ,.!?]*)+", re.I)
+
+
 def _something_else(angel, text: str) -> bool:
-    """Not an answer but a new order: "open youtube" """
+    """Not an answer but a new order, or only talk: "open youtube", "check for updates", "thank you" """
     here = _home_of(angel)
-    return bool(parse(text) or here.parse_pc_command(text) or here.steps_in(text) or angel._reminders.plan(text) or soul_sum(text))
+    import skills
+    import writing
+    return bool(_CHAT.fullmatch(text) or angel._knows(text) or skills.knows(text) or writing.meant(text) or settings.meant(text) or here.MAKE_RE.match(text) or parse(text) or here.parse_pc_command(text) or here.steps_in(text) or angel._reminders.plan(text) or soul_sum(text))
 
 
 def soul_sum(text: str) -> str:
