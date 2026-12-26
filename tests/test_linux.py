@@ -304,3 +304,14 @@ def test_a_real_window(entry):
     assert next(e.state for e in h.things(entry.hwnd) if e.name == "Name") == text
     picture, corner, dense = h.snapshot(entry)
     assert picture.width >= entry.rect[2] - entry.rect[0] and dense == 1 and len(picture.getcolors(1 << 24)) > 5
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="only on Linux")
+def test_small_programs_answer_in_english(monkeypatch, tmp_path):
+    """She looks for "yes" in "Mute: yes". A German computer says "Mute: ja"."""
+    import machine
+    (tmp_path / "pactl").write_text('#!/bin/sh\ncase "$1$LC_ALL" in\nget-sink-volume*) echo "Volume: 50%";;\nget-sink-muteC*) echo "Mute: yes";;\nget-sink-mute*) echo "Mute: ja";;\nesac\n', encoding="utf-8")
+    (tmp_path / "pactl").chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setenv("LC_ALL", "de_DE.UTF-8")
+    assert machine._linux_volume() == (50, True)
