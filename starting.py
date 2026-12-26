@@ -403,13 +403,37 @@ def _size() -> int:
     return sum(os.path.getsize(os.path.join(at, f)) for at, _, files in os.walk(HERE) for f in files if os.path.exists(os.path.join(at, f))) // 1024
 
 
+def scripts_forbidden() -> bool:
+    """Has whoever manages this computer forbidden scripts like uninstall.ps1? That is respected: she only says so."""
+    import winreg
+    for whose in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):         # the rule for the computer comes before the one for the user
+        try:
+            with winreg.OpenKey(whose, r"Software\Policies\Microsoft\Windows\PowerShell") as key:
+                if not winreg.QueryValueEx(key, "EnableScripts")[0]:
+                    return True
+                return str(winreg.QueryValueEx(key, "ExecutionPolicy")[0]).lower() in ("allsigned", "restricted")
+        except OSError:
+            continue
+    return False
+
+
+def by_hand() -> str:
+    return ("This computer doesn't allow the script that removes Angel. Nothing was removed.\n\n"
+            "Please ask whoever manages this computer, or remove her by hand:\n\n"
+            "1. Close her: right-click her icon next to the clock, then \"Close Angel\".\n"
+            f"2. Delete her folder:\n{HERE}\nYour chats, reminders and settings are in it (angel_memory.db and .env). Copy those two first if you want to keep them.\n"
+            "3. Delete \"Angel\" on the desktop and in the Start menu, and in the Startup folder if she started with the computer.\n\n"
+            "What stays: her line in \"Installed apps\", which does nothing any more, and the folder angel-overlay in %APPDATA%.")
+
+
 def register():
     """Her line in the "Installed apps" of Windows"""
     import winreg
-    remove = f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{os.path.join(HERE, "uninstall.ps1")}"'
+    script = f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{os.path.join(HERE, "uninstall.ps1")}"'
+    remove = f'"{PYTHON[:-4]}w.exe" "{os.path.join(HERE, "starting.py")}" by_hand' if scripts_forbidden() else script
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, UNINSTALL) as key:
         for name, value in {"DisplayName": "Angel", "DisplayVersion": version(), "Publisher": "ANGEL", "InstallLocation": HERE, "DisplayIcon": picture("ico") or PYTHON[:-4] + "w.exe",
-                            "UninstallString": remove, "QuietUninstallString": remove + " -Quiet", "URLInfoAbout": "https://github.com/reshamkumar8899-droid/ANGEL-V1",
+                            "UninstallString": remove, "QuietUninstallString": script + " -Quiet", "URLInfoAbout": "https://github.com/reshamkumar8899-droid/ANGEL-V1",
                             "InstallDate": time.strftime("%Y%m%d")}.items():
             winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
         for name, value in {"NoModify": 1, "NoRepair": 1, "EstimatedSize": min(_size(), 0x7FFFFFFF)}.items():
@@ -676,6 +700,8 @@ def settle(again=False):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["settle"]:
         settle(again="again" in sys.argv)
+    elif sys.argv[1:2] == ["by_hand"]:          # "Uninstall" in Windows, where scripts are forbidden
+        tell(by_hand(), ask_log=False)
     elif sys.argv[1:2] == ["close"]:            # 0: nobody is here any more
         until = time.time() + 15
         if knock("close"):

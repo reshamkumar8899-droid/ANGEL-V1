@@ -808,3 +808,38 @@ def test_a_release_has_everything_and_nothing_private(tmp_path):
 
 def test_the_version_file():
     assert update.number(open(os.path.join(ROOT, "VERSION")).read())
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows")
+@pytest.mark.parametrize("computer, user, forbidden", [
+    (None, None, False), ({"EnableScripts": 0}, None, True), (None, {"EnableScripts": 0}, True),
+    ({"EnableScripts": 1, "ExecutionPolicy": "RemoteSigned"}, {"EnableScripts": 0}, False), ({"EnableScripts": 1, "ExecutionPolicy": "AllSigned"}, None, True)])
+def test_where_scripts_are_forbidden_uninstall_says_so_and_how_to_do_it_by_hand(monkeypatch, computer, user, forbidden):
+    """There "Uninstall" in the Windows settings only showed a window for a moment, and she stayed. The rule is respected, but the user is told."""
+    import contextlib
+    import winreg
+    rules, entry = {winreg.HKEY_LOCAL_MACHINE: computer, winreg.HKEY_CURRENT_USER: user}, {}
+
+    def value(key, name):
+        if name not in key:
+            raise FileNotFoundError(name)
+        return key[name], 1
+
+    def rule(whose, path):
+        assert "Policies" in path
+        if rules[whose] is None:
+            raise FileNotFoundError(path)
+        return contextlib.nullcontext(rules[whose])
+    monkeypatch.setattr(winreg, "OpenKey", rule)
+    monkeypatch.setattr(winreg, "QueryValueEx", value)
+    monkeypatch.setattr(winreg, "CreateKey", lambda *a: contextlib.nullcontext(entry))
+    monkeypatch.setattr(winreg, "SetValueEx", lambda key, name, a, b, value: key.update({name: value}))
+    starting.register()
+    script = os.path.join(starting.HERE, "uninstall.ps1")
+    plain = f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{script}"'
+    assert entry["QuietUninstallString"] == plain + " -Quiet"
+    assert (entry["UninstallString"] == plain) is not forbidden
+    if forbidden:
+        assert entry["UninstallString"].endswith('starting.py" by_hand') and "powershell" not in entry["UninstallString"]
+    told = starting.by_hand()
+    assert starting.HERE in told and "angel_memory.db" in told and "Installed apps" in told
