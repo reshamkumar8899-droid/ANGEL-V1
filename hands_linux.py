@@ -594,8 +594,11 @@ def _see(hwnd, limit=6000) -> tuple:
         for i, (node, above, area, base, menu) in enumerate(floor):
             kind, state, name, place, count = got[5 * i:5 * i + 5]
             bits, box, count = _bits(state), _box(place), _plain(count) or 0
-            if kind is None or not bits >> _SHOWING & 1 and above:
+            hidden = above and not bits >> _SHOWING & 1
+            if kind is None or hidden and not (chrome and box and above.kind == _MENU and above.rect and above.is_(_SHOWING)):
                 continue
+            if hidden:                                      # VS Code: its open menu can be seen, but the lines in it say no
+                area = above.rect
             if box and not menu:
                 wide, high = (round((box[2] - box[0]) * scale), round((box[3] - box[1]) * scale))
                 n, r = next((m for m in menus if abs(m[1][2] - m[1][0] - wide) < 3 and abs(m[1][3] - m[1][1] - high) < 3 and

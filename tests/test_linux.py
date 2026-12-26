@@ -98,7 +98,7 @@ class Tree:
             return [(":1", p) for p, t in self.things.items() if len(t) > 6] if method == "GetChildren" else None
         role, name, place, bits, children, *more = self.things[path]
         more = more[0] if more else {}
-        bits |= SHOWN
+        bits |= SHOWN if not more.get("hidden") else SHOWN ^ 1 << 25
         got = {"GetRole": role, "GetState": [bits & 0xFFFFFFFF, bits >> 32], "GetExtents": place, "GetChildren": [(":1", c) for c in children]}
         if method == "Get":
             value = {"Name": name, "ChildCount": len(children), "Description": more.get("help", ""), "CharacterCount": len(more.get("text", "")), "NActions": len(more.get("actions", ()))}.get(args[1])
@@ -165,6 +165,16 @@ def test_menus_that_only_tell_their_lines(monkeypatch):
         "/copy": (35, "Copy   ", (100, 380, 200, 40), 0, [], {"actions": ["click"]})}, window(), menus=[(9, (100, 120, 300, 430))])
     assert [e.name for e in h.things(5)] == ["Edit"]
     assert [(e.name, e.rect) for e in h.things(9)] == [("Copy", (100, 380, 300, 420))]                                  # it goes on below the window
+
+
+def test_a_web_menu_whose_lines_say_that_they_are_hidden(monkeypatch):
+    """VS Code draws its menu itself: only the first line says that it can be seen."""
+    Tree(monkeypatch, {
+        "/w": (95, "Code", (100, 100, 400, 300), 2, ["/bar", "/gone"], {}, "top"), "/bar": (34, "", (100, 100, 400, 20), 0, ["/file"]), "/file": (35, "File", (100, 100, 40, 20), 0, ["/menu"]),
+        "/menu": (33, "File", (100, 120, 200, 100), 0, ["/new", "/open", "/below"]), "/new": (35, "New", (100, 120, 200, 40), 0, []),
+        "/open": (35, "Open", (100, 160, 200, 40), 0, [], {"hidden": True}), "/below": (35, "Exit", (100, 230, 200, 40), 0, [], {"hidden": True}),
+        "/gone": (43, "Gone", (300, 300, 50, 20), 0, [], {"hidden": True})}, window(), "chromium")
+    assert [e.name for e in h.things(5) if e.role == "menu item"] == ["File", "New", "Open"]
 
 
 def test_a_password_that_only_shows_dots(monkeypatch):
