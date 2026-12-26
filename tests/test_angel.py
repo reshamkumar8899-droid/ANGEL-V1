@@ -1639,6 +1639,22 @@ def test_waits_for_the_right_window_and_says_what_is_missing(desk):
 
 
 @pytestmark_hands
+@pytest.mark.parametrize("lets_her", [True, False])
+def test_a_new_window_that_opens_behind_the_old_one(desk, monkeypatch, lets_her):
+    """A menu was open in the old Notepad: the new one came behind it, and "open notepad and type ..." wrote into the user's file"""
+    old, new = hands.Window(30, "my list.txt - Notepad", 3, (0, 0, 900, 700)), hands.Window(31, "Untitled - Notepad", 3, (0, 0, 900, 700))
+    front = [30]
+    desk.open[:] = [old]
+    monkeypatch.setattr(hands, "in_front", lambda: front[0])
+    monkeypatch.setattr(hands, "focus", lambda hwnd: (front.__setitem__(0, hwnd) if lets_her else None) or front[0] == hwnd)
+    desk.h.open_app = lambda name: desk.open.append(new) or "Opening notepad for you, Daddy~"
+    assert desk.h.do({"do": "open", "what": "notepad"}) == ""
+    assert (desk.h.hwnd == 31) if lets_her else desk.h.lost
+    if not lets_her:
+        assert "didn't come to the front" in desk.h.do({"do": "type", "text": "hello"})
+
+
+@pytestmark_hands
 def test_programs_she_cannot_use(desk, monkeypatch):
     clicks = []
     monkeypatch.setattr(hands, "click", lambda *a: clicks.append(a))

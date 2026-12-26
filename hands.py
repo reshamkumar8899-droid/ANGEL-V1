@@ -850,6 +850,16 @@ class Hands:
         w = self.target()
         return sorted({o.program for o in windows(self.own_pids()) + minimized(self.own_pids()) if o.program and not (w and o.pid == w.pid) and not _PRIVATE.search(o.title)})
 
+    def _new_behind(self, what: str, before: set, front):
+        """The window that just opened, when it stayed behind another one: while a menu is open in front, Windows lets nothing in front of it.
+        What she types next would go into the old window, maybe into a file of the user."""
+        new = next((o for o in called_so(what, windows(self.own_pids())) if o.hwnd not in before), None)
+        if not new or front and new.hwnd == front.hwnd:
+            return None
+        time.sleep(0.3)                             # it may be on its way
+        self.check()
+        return new if in_front() == new.hwnd or focus(new.hwnd) or focus(new.hwnd) else None
+
     def do(self, step: dict, asked="", element=None) -> str:
         """Carry out one step. Returns '' when it worked, or a sentence about what went wrong."""
         self.check()
@@ -869,8 +879,8 @@ class Hands:
                 before = early
             if not said or not said.startswith("Opening"):
                 return said or f"I couldn't find an app called {step['what']}, Daddy."
-            other = 0
-            for _ in range(80):                     # wait for its window
+            other, behind = 0, None
+            for tick in range(80):                  # wait for its window
                 self.check()
                 time.sleep(0.1)
                 now = self.target()
@@ -879,13 +889,23 @@ class Hands:
                     return ""
                 if now and (now.hwnd not in before or (front and now.hwnd != front.hwnd)):
                     other += 1                      # another name: it may be a message that popped up, so wait a little longer
-                    if other < 20 and not called_so(step["what"], [now]):
-                        continue
+                    if other < (20 if not called_so(step["what"], [now]) else 8 if now.hwnd in before else 0):     # an older window of that name: is there a new one?
+                        behind = self._new_behind(step["what"], before, now) or behind
+                        if not behind:
+                            continue
+                        now = behind
                     time.sleep(0.6)
                     self.hwnd = now.hwnd
                     return ""
+                if tick % 5 == 4:
+                    behind = self._new_behind(step["what"], before, now)
+                    if behind:
+                        time.sleep(0.6)
+                        self.hwnd = behind.hwnd
+                        return ""
             now = self.target()
-            if now and called_so(step["what"], [now]):          # it was open and in front already
+            new = any(o.hwnd not in before for o in called_so(step["what"], windows(self.own_pids())))
+            if now and called_so(step["what"], [now]) and not new:          # it was open and in front already
                 self.hwnd = now.hwnd
             else:
                 self.lost = step["what"]                        # nothing may be typed or pressed now
