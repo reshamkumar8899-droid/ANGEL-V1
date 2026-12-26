@@ -233,9 +233,8 @@ class _Linux:
         self.wake, self._out = os.pipe()
         ready = threading.Event()
         threading.Thread(target=self._run, args=(ready,), daemon=True).start()
-        ready.wait(5)
-        if self.failed:
-            raise OSError(self.failed)
+        if not ready.wait(5) or self.failed:
+            raise OSError(self.failed or "the screen doesn't answer")
 
     # ── the thread ──
     def _run(self, ready):
