@@ -55,7 +55,10 @@ install_angel() {
   }
   bring() {                                 # bring <apt names> <dnf names> <pacman names> <zypper names>
     may || return 1
-    if command -v apt-get >/dev/null; then sudo apt-get install -y -q $1 >/dev/null 2>&1 || { sudo apt-get update -q && sudo apt-get install -y -q $1; } >/dev/null
+    if command -v apt-get >/dev/null; then
+      ! pgrep -x "apt|apt-get|dpkg|unattended-upgr" >/dev/null 2>&1 || say "Linux is installing something else right now. I wait until it is done, 3 minutes at most."
+      set -- "$1" "-o DPkg::Lock::Timeout=180"
+      sudo apt-get install -y -q $2 $1 >/dev/null 2>&1 || { sudo apt-get update -q && sudo apt-get install -y -q $2 $1; } >/dev/null
     elif command -v dnf >/dev/null; then sudo dnf install -y -q $2 >/dev/null
     elif command -v pacman >/dev/null; then sudo pacman -S --noconfirm --needed $3 >/dev/null
     elif command -v zypper >/dev/null; then sudo zypper -n install $4 >/dev/null
