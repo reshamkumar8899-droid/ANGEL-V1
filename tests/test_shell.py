@@ -345,7 +345,8 @@ hears({ type: 'setting', name: 'PRIVATE_WINDOW', value: 'on' }); r.secret = wind
 said(); row('Type').click(); r.type = seen(); said(); row('Check').click(); r.updates = [seen(), said().pop()];
 for (const m of [{ type: 'setting', name: 'TALK_KEY', value: 'off' }, { type: 'game', on: true }, { type: 'game', on: false }, { type: 'setting', name: 'TALK_KEY', value: 'on' }]) { hears(m); (r.key ||= []).push(seen()); }
 hears({ type: 'nonsense' }); hears({ type: 'constructor' }); line.onmessage({ data: 'not json' }); r.odd = seen();
-said(); windows.find(w => w.name === 'angel').emit('show'); run(); r.taskbar = [said()]; Object.defineProperty(process, 'platform', { value: 'linux' }); windows.find(w => w.name === 'angel').emit('show'); run(); r.taskbar.push(said());
+said(); windows.find(w => w.name === 'angel').emit('show'); run(); r.taskbar = [said()]; Object.defineProperty(process, 'platform', { value: 'linux' }); windows.find(w => w.name === 'angel').emit('show'); run(); r.taskbar.push(said()); seen();
+windows.find(w => w.name === 'settings').emit('move'); run(); r.aside = seen();
 row('Close').click(); r.close = seen();
 console.log(JSON.stringify(r));
 """
@@ -389,6 +390,20 @@ def test_hidden_she_shows_notices_and_comes_back_to_ask(program):
 
 def test_not_in_the_taskbar_of_linux(program):
     assert program["taskbar"] == [[], [{"type": "no_taskbar", "id": 263}]]             # Windows and Mac do it by themselves
+
+
+def test_she_hears_where_her_settings_are(program):
+    assert program["aside"] == "angel gets aside"
+
+
+def test_no_function_replaces_another():
+    """JavaScript says nothing when a name is given twice: the first one is simply gone."""
+    for folder in ("overlay", "web"):
+        for name in os.listdir(os.path.join(HOME, folder)):
+            if name.endswith(".js"):
+                with open(os.path.join(HOME, folder, name), encoding="utf-8") as f:
+                    names = re.findall(r"^(?:export )?(?:async )?function\*? *([\w$]+)", f.read(), re.M)
+                assert len(names) == len(set(names)), (name, sorted(n for n in set(names) if names.count(n) > 1))
 
 
 def test_her_settings_window(program):
