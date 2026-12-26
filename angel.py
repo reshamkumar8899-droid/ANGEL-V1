@@ -4098,6 +4098,7 @@ def check():
 # ── Main ──────────────────────────────────────────────────
 def main():
     global engine
+    starting.real_output()
     for out in (sys.stdout, sys.stderr):        # Hindi in a log file must not stop her
         if hasattr(out, "reconfigure"):
             out.reconfigure(errors="replace")

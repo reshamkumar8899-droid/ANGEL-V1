@@ -571,9 +571,10 @@ def again(engine, *what):
             command, flags = [os.environ.get("ComSpec", "cmd.exe"), "/d", "/c", "ANGEL.bat", *window], 0x10
         else:
             command, flags = [starting.PYTHON[:-4] + "w.exe", "start.pyw", *what, *window], 0x8
+        nowhere = dict.fromkeys(("stdin", "stdout", "stderr"), subprocess.DEVNULL) if flags == 0x8 else {}      # all three: starting.real_output says why
         for more in (0x01000000, 0):            # out of the job of the program that started her, when that is allowed
             try:
-                subprocess.Popen(command, cwd=HERE, env=env, creationflags=flags | 0x200 | more, stdin=subprocess.DEVNULL if flags == 0x8 else None, close_fds=True)
+                subprocess.Popen(command, cwd=HERE, env=env, creationflags=flags | 0x200 | more, close_fds=True, **nowhere)
                 break
             except OSError as e:
                 if not more:

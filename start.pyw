@@ -166,6 +166,7 @@ if __name__ == "__main__":
     try:
         import starting
         import update
+        starting.real_output()
         main(sys.argv[1:])
     except ImportError as e:                    # files are missing
         import ctypes

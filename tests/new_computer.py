@@ -78,6 +78,11 @@ def settled():
             return
 
 
+def openings() -> int:
+    """How often she has started, from her log"""
+    return sum(open(os.path.join(FOLDER, n), encoding="utf-8", errors="replace").read().count("Starting up...") for n in ("angel.old.log", "angel.log") if os.path.exists(os.path.join(FOLDER, n)))
+
+
 def close_her():
     starting.knock("close")
     return wait(lambda: not starting.taken(starting.PORT) and not processes(), 25)
@@ -185,8 +190,9 @@ def main():
         expect(f"nobody else can read her settings, log and chats {private or ''}", not private)
 
     expect("a reminder", says("remind me tomorrow at 5 pm to call mom", "tomorrow at 5 pm"))
+    began = openings()
     talk("restart", lambda m: False, 3)
-    expect("she restarts", wait(here))
+    expect("she restarts", wait(lambda: openings() > began and here()))
     expect("the reminder is still there", says("what reminders do i have", "call mom"))
 
     for on in (True, False, True):

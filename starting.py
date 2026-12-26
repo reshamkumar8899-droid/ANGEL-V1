@@ -141,6 +141,19 @@ def console() -> bool:
         return False
 
 
+def real_output():
+    """Without a console the three places for text (in, out, errors) can hold numbers that mean nothing any more. Every program she starts gets a copy of them,
+    and copying a wrong one fails (WinError 6 or 50): then she couldn't restart or change into a new version. From now on they lead nowhere, but they are real."""
+    if not NT or console():
+        return
+    import ctypes
+    import msvcrt
+    put = ctypes.WinDLL("kernel32").SetStdHandle
+    put.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+    for which in (-10, -11, -12):
+        put(which & 0xffffffff, msvcrt.get_osfhandle(os.open(os.devnull, os.O_RDWR)))       # stays open as long as she runs
+
+
 # ── One Angel at a time ───────────────────────────────────
 def take_place(port=PORT):
     """The sign that she is here. Raises OSError when it is taken."""

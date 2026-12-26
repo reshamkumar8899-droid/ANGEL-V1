@@ -856,3 +856,37 @@ def test_a_browser_nobody_used_yet_shows_her_and_not_its_own_welcome(monkeypatch
     angel.open_page()
     assert len(started) == 1 and started[0][1].startswith("--app=http://127.0.0.1:")
     assert "--no-first-run" in started[0]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows hands over such numbers")
+def test_restarts_when_windows_left_wrong_numbers_as_her_output():
+    """A real program without a console, like hers: before, starting another one failed with WinError 6 or 50"""
+    code = """if True:
+        import ctypes, os, subprocess, sys
+        sys.path.insert(0, sys.argv[1])
+        import starting, update
+        put = ctypes.WinDLL('kernel32').SetStdHandle
+        put.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+        def spoil():
+            for which in (-10, -11, -12): put(which & 0xffffffff, 0x7ffc)
+        def starts():
+            try: return subprocess.run([sys.executable, '-c', ''], capture_output=True, creationflags=0x08000000).returncode == 0
+            except OSError: return False
+        spoil()
+        said = [starts()]
+        starting.real_output()
+        said.append(starts())
+        spoil()                                     # and also when something spoils them later
+        real, tried = subprocess.Popen, []
+        def popen(command, **how):
+            tried.append(real([sys.executable, '-c', ''], **{k: v for k, v in how.items() if k != 'cwd'}).wait())
+        subprocess.Popen = popen
+        os._exit = lambda code: said.append(tried == [0])
+        class Her:
+            def leave(self): os.write(1, repr((said, tried)).encode())
+        update.again(Her(), 'apply')
+        os.write(1, repr(said).encode())
+    """
+    done = subprocess.run([sys.executable, "-c", code, os.path.dirname(os.path.abspath(update.__file__))], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, creationflags=0x08000000,
+                          env={k: v for k, v in os.environ.items() if k != "ANGEL_CONSOLE"})
+    assert done.stdout.startswith("([False, True], [0])"), done.stdout + done.stderr[-1500:]
