@@ -3226,9 +3226,11 @@ class AngelEngine:
 
     def _one_by_one(self, message: str) -> list:
         """'open youtube and set a timer for 10 minutes' -> the two orders. [] for a single one, and when "and" belongs to a text or to what a reminder is about."""
-        if len(message) > 300 or not re.search(r"\band\b|\bthen\b|[,;]", message, re.I) or FREE_TEXT_RE.match(message) or controls.mine(message) or steps_in(message):
+        if len(message) > 300 or not re.search(r"\band\b|\bthen\b|[,;]", message, re.I) or steps_in(message):
             return []
         parts, orders = skills.steps(self, re.sub(r"(?<=\band )(?:(?:another|a second)(?: (?:one|timer))?|a timer)(?= (?:for|of|in) \w+)", "set a timer", message, flags=re.I) if "timer" in message.lower() else message), []
+        if FREE_TEXT_RE.match(message) and not (parts and controls.mine(parts[0])):     # a question she answers herself: "what's the weather in Lahore and then open notepad"
+            return []
         for part in parts:
             about = orders and self._reminders.plan(orders[-1])
             if about and about[1] != NO_LABEL and not about[1].endswith(" timer"):       # "remind me at 5 to call mom and close the window"

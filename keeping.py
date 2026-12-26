@@ -1044,6 +1044,11 @@ def clear_notes(angel, m):
 
 
 # ── On the board next to her ──────────────────────────────
+def hide_board(angel, m):
+    angel._board("Done", kind="none")
+    return "[gesture:nod] Okay, it's away."
+
+
 def show(angel, title: str, items: list, said="", **more):
     """A list on the board. items: {"text", "done"}, with an "id" they can be ticked with a click."""
     angel._board(said, kind="list", title=title, items=items[:200], **more)
@@ -1108,6 +1113,7 @@ ORDERS = [(re.compile(pattern, re.I), do) for pattern, do in (
     (r"(?:delete|remove|throw away|get rid of|erase|discard|trash) (?:(?:that|this|the|my|the last|my last|the newest|the latest) note|(?:my|the|that|all my|all the) notes? (?:about|on|with|that says|saying|regarding) (?P<what>.+))(?: again)?", delete_note),
     (r"(?:delete|clear|remove|erase|empty|wipe|throw away|get rid of) (?:all (?:of )?|my |the )+notes", clear_notes),
     # lists
+    (r"(?:(?:hide|close|dismiss) (?:the |my |this |that )?(?:[\w-]+ )?(?:list|board|notes)|(?:put|take) (?:the |my |this |that )?(?:[\w-]+ )?(?:list|board|notes) away|put away (?:the |my |this |that )?(?:[\w-]+ )?(?:list|board|notes))(?: again)?", hide_board),
     (r"(?P<loose>)(?:add|put|write|place|stick|throw|include|enter|get|set|save|insert|slap|pop|append) (?P<rest>.+)", add_to),
     (r"(?P<loose>at|ad|had|and|edit|odd|a|as|app|i'd|also) (?P<rest>.+? (?:to|on|onto) (?:my|our) .*?\blist)", add_to),
     (r"(?P<loose>(?!(?:is|are|was|do|does|did|what|which|who|how|why|when|where|there|there's|i|i'm|i've|we|you|he|she|they|it|it's|can|could|should|would|will|if|say|send|read|show|take|remove|delete|cross|tick|check|move|open|go|come|back|scroll|use|"

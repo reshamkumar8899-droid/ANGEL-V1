@@ -777,3 +777,11 @@ def test_a_planned_routine_waits_for_the_user(busy_bee, monkeypatch):
     assert len(sent) == 2 and not routines.state(busy_bee).late
     plan("deleted long ago")
     assert len(sent) == 2
+
+
+@pytest.mark.parametrize("said", ["hide the list", "close the list", "hide my shopping list", "put the list away", "close the board", "hide my notes"])
+def test_puts_the_board_away(her, said):
+    her.tell("add milk and eggs to my shopping list")
+    her.tell("what's on my shopping list?")
+    assert "away" in her.tell(said) and her.board()["kind"] == "none"
+    assert her.on("shopping") == ["milk", "eggs"]                       # nothing is deleted

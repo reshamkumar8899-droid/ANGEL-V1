@@ -111,6 +111,7 @@ function list(items) {
 let state = '';
 export function boardEvent(msg) {
   if (msg.type === 'board') {
+    if (msg.kind === 'none') return close();                 // "hide the list"
     if (msg.quiet && (kind !== 'list' || which !== msg.list)) return;        // a change of a list that isn't on the board
     if (msg.kind) {
       kind = msg.kind; goal = ''; shown = 0; lines = []; final = ''; hideIn = 0; step = null;

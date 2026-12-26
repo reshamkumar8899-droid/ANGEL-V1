@@ -715,3 +715,17 @@ def test_the_same_reminder_twice_is_one(her):
     assert "Got it" in her("remind me tomorrow at 6 pm to call Sam") and "Got it" in her("remind me every day at 5 pm to call Sam")
     her("set a timer for 5 minutes", "set a timer for 5 minutes")
     assert len(her.reminders()) == 5
+
+
+@pytest.mark.parametrize("sentence, first", [
+    ("what's the weather in Lahore and then open notepad", "what's the weather in Lahore"), ("tell me the weather in Lahore, then open Notepad", "tell me the weather in Lahore"),
+    ("what time is it in Tokyo and open notepad", "what time is it in Tokyo"), ("how much battery is left and then open notepad", "how much battery is left")])
+def test_a_question_and_then_an_order(her, sentence, first):
+    """The weather was told, and what came after it was forgotten without a word"""
+    assert [o.lower() for o in her.engine._one_by_one(sentence)] == [first.lower(), "open notepad"]
+
+
+@pytest.mark.parametrize("sentence", ["what's the weather in Trinidad and Tobago", "what time is it in London and Paris", "find my file called salt and pepper", "how big are my downloads and my documents",
+                                      "turn on wifi and bluetooth", "what is the weather in Lahore today and tomorrow", "find the pdf about rent and open it", "how much is 5 feet and 3 inches in cm"])
+def test_one_question_with_and_in_it(her, sentence):
+    assert her.engine._one_by_one(sentence) == []
