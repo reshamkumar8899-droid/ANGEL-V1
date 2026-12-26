@@ -53,7 +53,7 @@ def her(monkeypatch, tmp_path):
 # ── Orders ────────────────────────────────────────────────
 @pytest.mark.parametrize("said, does", [
     ("dance", "dance"), ("Dance for me!", "dance"), ("Angel, can you dance please?", "dance"), ("do a little dance", "dance"), ("sleep", "sleep"), ("go to sleep", "sleep"), ("take a nap", "sleep"),
-    ("wake up", "wake"), ("Sit down", "sit"), ("stand up please", "stand"), ("turn around", "spin"), ("jump", "hop"), ("smile", "smile"), ("take a bow", "bow"), ("go left", "left"), ("go to the right side", "right"),
+    ("wake up", "wake"), ("Sit down", "sit"), ("sit on the window", "window"), ("go and sit on my browser window please", "window"), ("Angel, sit on this tab", "window"), ("hop onto the app", "window"), ("stand up please", "stand"), ("turn around", "spin"), ("jump", "hop"), ("smile", "smile"), ("take a bow", "bow"), ("go left", "left"), ("go to the right side", "right"),
     ("move to the left side of the screen", "left"), ("go to the corner", "corner"), ("you're in my way", "corner"), ("come here", "here"), ("come to my mouse", "here"), ("stop dancing", "stop")])
 def test_orders(her, said, does):
     assert looks.meant(said) and looks.answer(her, said)

@@ -437,7 +437,7 @@ let cut = 0;                                   // while she hides behind a windo
 function startFall() { fellFrom = y; vy = 0; surface = null; hop = null; seat = null; go('fall'); }
 
 // ── What she does by herself, or because she was asked ────
-/** what: "dance" or one of the dances, "sleep", "wake", "sit", "stand", "turn", "hop", "left", "right", "corner", "here", "stop", or a gesture. Returns nothing: when it can't be now, it comes a little later. */
+/** what: "dance" or one of the dances, "sleep", "wake", "sit", "window" (sit on a window), "stand", "turn", "hop", "left", "right", "corner", "here", "stop", or a gesture. Returns nothing: when it can't be now, it comes a little later. */
 export function act(what) {
   if (!rig) return;
   if (mode === 'dance' && what !== 'wake') go('stand', 5);            // the new order counts, not the rest of the dance
@@ -447,6 +447,11 @@ export function act(what) {
   wakeUp();
   if (!surface || !quiet.includes(mode) || mode === 'walk' && !['left', 'right', 'corner', 'here'].includes(what)) { wish = [what, clock + 15]; return; }
   calmUntil = min(calmUntil, clock);
+  if (what === 'window') {                                             // the one in front, when there is room for her above it
+    const spot = !surface.id && surfaces().find(s => s.id && s.id !== 'seat');
+    if (!spot) return act('sit');
+    hopTo(spot, x); wish = ['sit', clock + 15]; return;
+  }
   if (tight() && what !== 'sit' && what !== 'here' && !GESTURES[what]?.sits) { hopTo(ground(), x); if (what !== 'stand') wish = [what, clock + 15]; return; }      // there is more room below
   if (what === 'sit') { if (mode !== 'sit') go('sit', 90); else next = since + 90; return; }
   if (what === 'stand') { if (mode === 'sit') go('stand', 12); return; }

@@ -28,6 +28,7 @@ ACTS = (                                            # what the page does, what t
                      r"show (?:me|us) (?:your (?:dance )?moves|(?:a|your) (?:little )?dance|how you dance)", r"(?:bust|do) (?:a|some|your) moves?", r"can you dance"), "dance"),
     ("sleep", _whole(r"(?:go to |time to |get some |go )?sleep(?: now| well| tight)?", r"go to bed|bed ?time|nap(?: ?time)?|(?:take|have) a (?:little |short )?nap", r"you (?:can|may|should) (?:go to )?(?:sleep|nap|rest)(?: now)?"), "sleep"),
     ("wake", _whole(r"wake up|wakey(?:[ -]wakey)?|(?:stop|no) sleeping|are you (?:asleep|sleeping|awake)", r"(?:good morning )?sleepy ?head"), "wake"),
+    ("window", _whole(r"(?:go |come )?(?:and )?(?:sit|hop|jump|climb|get)(?: down| up)? (?:on(?: top of)?|onto) (?:the|this|that|my|a) (?:[\w-]+ )?(?:window|tab|app|browser|program)" + _MINE), "sit"),
     ("sit", _whole(r"sit(?: down)?(?: (?:here|there))?" + _MINE, r"(?:take|have) a seat"), "sit"),
     ("stand", _whole(r"stand(?: up)?" + _MINE, r"get up|(?:get )?(?:up )?on your feet|stop sitting"), "stand"),
     ("spin", _whole(r"(?:turn|spin|twirl) (?:yourself )?around(?: once)?" + _MINE, r"(?:spin|twirl)" + _MINE, r"(?:do|make|give me) a (?:little )?(?:spin|twirl|turn)"), "spin"),
