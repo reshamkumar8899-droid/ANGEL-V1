@@ -845,6 +845,12 @@ class Writer:
         clipboard.loan.end_soon(turn, 0.1 if seen else 3)
         return seen or not knows or no("it didn't arrive")
 
+    def _in_one(self, before: str, new: str) -> bool:
+        """Chrome on a Mac leaves out the line breaks in letters and the like. All her words are there, so nothing was written since."""
+        import dictation
+        joined = new.replace("\n", "")
+        return joined != new and "\n" not in before and dictation._same_end(before, joined)
+
     def _last_line(self, before: str, new: str) -> bool:
         """Some web pages only tell the line the cursor is in."""
         import dictation
@@ -871,7 +877,7 @@ class Writer:
         again = bool(box.selected) and _even(box.selected) == _even(now)        # some programs select what they bring back
         untouched = self.angel._user_idle() > time.time() - work.at
         parts = not again and box.before is None and untouched and textbox.holds(now)
-        if not again and not parts and (box.selected or box.before is None or not dictation._same_end(box.before, now) and not (untouched and self._last_line(box.before, now))) or not textbox.keys_free():
+        if not again and not parts and (box.selected or box.before is None or not dictation._same_end(box.before, now) and not self._in_one(box.before, now) and not (untouched and self._last_line(box.before, now))) or not textbox.keys_free():
             return False
         hands.press(hands.parse_keys(hands.for_here("ctrl+z")))
         until = time.time() + 2
