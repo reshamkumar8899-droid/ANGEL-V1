@@ -150,6 +150,8 @@ ipcMain.on('focus-overlay', () => { asked = Date.now(); win?.focus(); });
 ipcMain.on('blur-overlay', giveBack);
 ipcMain.on('close-overlay', quit);
 ipcMain.on('hide', hide);
+// No graphics here: angel.py tries again, and then opens her in the browser. Otherwise she would be there and nobody would see her.
+ipcMain.on('cant-draw', () => { if (!hidden) { note('this computer could not draw her'); app.exit(1); } });
 ipcMain.on('open-settings', (_e, page) => openSettings(page));
 app.on('before-quit', () => { leaving = true; });
 ipcMain.handle('place', () => {

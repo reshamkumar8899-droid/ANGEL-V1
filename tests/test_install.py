@@ -843,3 +843,15 @@ def test_where_scripts_are_forbidden_uninstall_says_so_and_how_to_do_it_by_hand(
         assert entry["UninstallString"].endswith('starting.py" by_hand') and "powershell" not in entry["UninstallString"]
     told = starting.by_hand()
     assert starting.HERE in told and "angel_memory.db" in told and "Installed apps" in told
+
+
+def test_a_browser_nobody_used_yet_shows_her_and_not_its_own_welcome(monkeypatch, tmp_path):
+    import angel
+    import apps
+    browser, started = tmp_path / "chrome", []
+    browser.write_text("")
+    monkeypatch.setattr(apps, "browser", lambda: str(browser))
+    monkeypatch.setattr(angel.subprocess, "Popen", lambda args, **_: started.append(args))
+    angel.open_page()
+    assert len(started) == 1 and started[0][1].startswith("--app=http://127.0.0.1:")
+    assert "--no-first-run" in started[0]

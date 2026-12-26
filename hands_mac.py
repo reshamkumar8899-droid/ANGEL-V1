@@ -28,12 +28,20 @@ _window_number.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
 _own = set()                    # Angel's own programs. Her window lies over all others, but clicks go through it
 
 
+def _on_the_list() -> str:
+    """How the Mac calls her in its list of permissions: Angel, or the terminal she was started from"""
+    from AppKit import NSWorkspace
+    started = os.environ.get("__CFBundleIdentifier", "")
+    place = started and NSWorkspace.sharedWorkspace().URLForApplicationWithBundleIdentifier_(started)
+    return os.path.basename(place.path()).removesuffix(".app") if place else "Angel"
+
+
 def trouble() -> str:
     """Why she can't use the mouse yet, in words for the user, or ''."""
     if ax.AXIsProcessTrusted():
         return ""
     ax.AXIsProcessTrustedWithOptions({ax.kAXTrustedCheckOptionPrompt: True})
-    return ("Your Mac wants you to allow it first, Daddy. Open System Settings, Privacy and Security, Accessibility, and switch on Terminal. "
+    return (f"Your Mac wants you to allow it first, Daddy. Open System Settings, Privacy and Security, Accessibility, and switch on {_on_the_list()}. "
             "Then ask me again.")
 
 
@@ -427,7 +435,7 @@ def things(hwnd, limit=400, want=None):
 
 
 def _shows_pages(pid) -> bool:
-    """Chrome, Edge and the programs that are made with them (Discord, VS Code, WhatsApp)"""
+    """Safari, Chrome, Edge and the programs that are made with them (Discord, VS Code, WhatsApp)"""
     from AppKit import NSRunningApplication
     program = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
     if not program or not program.bundleURL():
@@ -436,7 +444,7 @@ def _shows_pages(pid) -> bool:
     if os.path.isdir(os.path.join(parts, "Electron Framework.framework")):
         _set(_program(pid), "AXManualAccessibility", True)  # they want to be asked
         return True
-    return program_name(program.localizedName() or "") in ("chrome", "msedge", "brave", "chromium", "vivaldi", "arc", "opera")
+    return program_name(program.localizedName() or "") in ("chrome", "msedge", "brave", "chromium", "vivaldi", "arc", "opera", "safari")
 
 
 def _things(hwnd, limit=400, want=None) -> tuple:
@@ -652,6 +660,9 @@ def cursor():
 def move_mouse(x, y):
     kind = Quartz.kCGEventLeftMouseDragged if "left" in _pushed else Quartz.kCGEventRightMouseDragged if "right" in _pushed else Quartz.kCGEventMouseMoved
     Quartz.CGEventPost(Quartz.kCGSessionEventTap, Quartz.CGEventCreateMouseEvent(_source, kind, (x, y), Quartz.kCGMouseButtonLeft))
+    late = time.time() + 0.05                               # the mouse gets there a moment later: until then it looks as if somebody else moved it
+    while cursor() != (round(x), round(y)) and time.time() < late:
+        time.sleep(0.0005)
 
 
 def mouse_button(down: bool, button="left", count=1):

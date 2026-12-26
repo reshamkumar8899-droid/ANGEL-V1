@@ -779,6 +779,16 @@ def test_close_the_browser_closes_only_the_browser(desk):
 
 
 @pytestmark_hands
+def test_a_question_of_the_mac_comes_first(desk):
+    """While "Angel would like to access the microphone" was open, every click only got "I can't see that in this window"."""
+    click = {"do": "click", "what": "report", "button": "left", "double": False}
+    assert "can't see" in desk.h.do(click, asked="click report")
+    for title in ("Message from your Mac", "Password for your Mac"):
+        desk.open.insert(0, hands.Window(4, title, 4, (300, 100, 560, 350)))
+        assert "Your Mac is asking you something first" in desk.h.do(click, asked="click report")
+
+
+@pytestmark_hands
 def test_the_ai_cannot_press_x_on_window_after_window(desk):
     x = hands.Element("Close", "button", (860, 5, 890, 30))
     press_x = {"do": "click", "what": "Close", "button": "left", "double": False}
@@ -2012,8 +2022,10 @@ def test_slow_model_list_does_not_block_stop(engine, monkeypatch):
     start = angel.time.time()
     asyncio.run(angel.ws_handler(Page()))
     assert dict(engine.sent)["stopped"] - start < 0.5
-    angel.time.sleep(1.1)
-    assert ("models", {"models": [], "current": engine._current_model}) in engine.sent
+    models = ("models", {"models": [], "current": engine._current_model})
+    while models not in engine.sent and angel.time.time() - start < 10:         # a busy computer needs longer than the second it sleeps
+        angel.time.sleep(0.02)
+    assert models in engine.sent
 
 
 # ── More ways to say it ───────────────────────────────────
@@ -2653,6 +2665,7 @@ win.focused = false; ipc.emit('blur-overlay'); result.unfocused = seen();
 permissions.ask({}, 'media', yes => { result.microphone = yes; });
 const away = url => { let stopped = false; page.emit('will-navigate', { preventDefault() { stopped = true; } }, url); return stopped; };
 result.away = [away('https://example.com/'), away('http://127.0.0.1:7771/?overlay=true')];
+seen(); ipc.emit('cant-draw'); result.blind = seen();
 console.log(JSON.stringify(result));
 """
 
@@ -2679,6 +2692,7 @@ def test_her_window(tmp_path):
     assert r["start"] == "takes Control+Space" and r["game"] == "leaves Control+Space,takes Control+Space"
     assert r["unfocused"] == ""                             # never pushes away a window the user just clicked
     assert r["microphone"] is False and r["away"] == [True, False]
+    assert r["blind"] == "exit"                             # without graphics she would be invisible: angel.py opens the browser instead
 
 
 PAGE = r"""
@@ -2689,13 +2703,13 @@ global.window = { location: { search: '' }, addEventListener: (_n, fn) => fn() }
 global.setTimeout = () => 0;
 let line;
 global.WebSocket = class { static OPEN = 1; constructor() { line = this; this.readyState = 0; } send(t) { out.push(JSON.parse(t).content); } };
-new Function(require('fs').readFileSync(process.argv[2], 'utf8'))();
+new Function('load', require('fs').readFileSync(process.argv[2], 'utf8').replace('\nimport(', '\nload('))(() => Promise.reject(new Error('no graphics')));
 const type = text => { part('cmdInput').value = text; window.sendMessage(); return part('cmdInput').value; };
 const kept = type('hello');
 line.readyState = 1; line.onopen();
 line.onmessage({ data: '{"type":"status","state":"THINKING"}' });
 type('stop');
-console.log(JSON.stringify({ kept, out }));
+setImmediate(() => setImmediate(() => console.log(JSON.stringify({ kept, out, tag: part('avatarStateTag').textContent }))));
 """
 
 
@@ -2703,6 +2717,7 @@ def test_typed_words_are_sent_or_kept(tmp_path):
     r = in_node(tmp_path, PAGE, "web/app.js")
     assert r["kept"] == "hello"                             # not connected: the text stays in the box
     assert r["out"] == ["stop"]                             # "stop" works while she is thinking
+    assert "can't draw me" in r["tag"]                      # and not "Loading..." for ever
 
 
 def test_the_page_loads_one_version_of_every_file():

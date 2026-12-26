@@ -395,7 +395,7 @@ for (const [id, fn] of Object.entries({ modelPickerBtn: toggleModelPicker, model
 
 // Her body comes last. When a file didn't arrive, try again
 import(isOverlayMode ? './mate.js?v=27' : './avatar.js?v=27').then(() => { for (const msg of early.splice(0)) toHer(msg); if (!isOverlayMode && body) window.wearAvatar?.(body); })
-  .catch(e => { console.error(e); if (e instanceof TypeError) setTimeout(() => location.reload(), 10000); });
+  .catch(e => { console.error(e); if (e instanceof TypeError) setTimeout(() => location.reload(), 10000); else if (window.angelOverlay) window.angelOverlay.cantDraw(); else document.getElementById('avatarStateTag').textContent = "This computer can't draw me. Talking and typing work."; });
 
 // ── Used by mate.js ───────────────────────────────────────
 window.sendMessage      = sendMessage;

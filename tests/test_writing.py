@@ -445,6 +445,29 @@ def test_another_text_is_another_job(her):
     assert "Select the text" in her.tell("make this shorter")
 
 
+def test_undo_where_the_page_leaves_out_the_line_breaks(her, monkeypatch):
+    """Chrome on a Mac does that in a letter. A click on her Undo ended with "You went on writing", though nobody had."""
+    import textbox
+    whole = textbox.here
+
+    def here(*a):
+        box = whole(*a)
+        box.before = box.before and box.before.replace("\n", "")
+        return box
+    monkeypatch.setattr(textbox, "here", here)
+    monkeypatch.setattr(her, "_user_idle", lambda: 0)               # the click itself
+    her.page.selected = "apples pears nuts"
+    her.tell("turn this into a list", "- apples\n- pears\n- nuts")
+    assert her.page.text == "- apples\n- pears\n- nuts"
+    her.page.before += " and more"
+    assert "only show" in her.tell("undo") and "ctrl+z" not in her.page.keys
+    her.page.before = her.page.before.removesuffix(" and more")
+    her.page.selected = her.page.before
+    her.page.before = ""
+    her.tell("turn this into a list", "- apples\n- pears\n- figs")
+    assert "back" in her.tell("undo") and her.page.text == "- apples\n- pears\n- nuts"
+
+
 def test_undo_never_takes_away_something_else(her):
     select(her, "helo")
     her.tell("fix the spelling", "Hello")
