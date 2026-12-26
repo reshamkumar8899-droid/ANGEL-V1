@@ -29,7 +29,9 @@ ALSO = {
     "my files": ("finder",), "task manager": ("activity monitor",), "cmd": ("terminal",), "command prompt": ("terminal",),
     "settings": ("system settings", "system preferences"), "word": ("microsoft word",), "ms word": ("microsoft word",), "excel": ("microsoft excel",),
 } if MAC else {
-    "notepad": ("text editor", "gnome-text-editor", "gedit", "kate", "mousepad", "xed"), "calculator": ("gnome calculator", "gnome-calculator", "kcalc", "galculator"),
+    "notepad": ("text editor", "gnome-text-editor", "gedit", "kate", "kwrite", "mousepad", "xed", "pluma", "featherpad"),
+    "text editor": ("gnome-text-editor", "gedit", "kate", "kwrite", "mousepad", "xed", "pluma", "featherpad"),
+    "file manager": ("files", "nautilus", "dolphin", "thunar", "nemo", "caja", "pcmanfm", "pcmanfm qt"), "calculator": ("gnome calculator", "gnome-calculator", "kcalc", "galculator"),
     "calc": ("calculator", "gnome calculator", "gnome-calculator", "kcalc", "galculator"), "file explorer": ("files", "nautilus", "dolphin", "thunar", "nemo"),
     "explorer": ("files", "nautilus", "dolphin", "thunar", "nemo"), "my files": ("files", "nautilus", "dolphin", "thunar", "nemo"),
     "files": ("nautilus", "dolphin", "thunar", "thunar file manager", "nemo"), "task manager": ("system monitor", "ksysguard", "plasma system monitor"),

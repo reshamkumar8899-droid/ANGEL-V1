@@ -5,6 +5,7 @@ import sys
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import angel  # noqa: E402
 import desk  # noqa: E402
 
 linux = pytest.mark.skipif(desk.MAC, reason="about Linux")
@@ -31,6 +32,15 @@ def test_finds_installed_programs(tmp_path):
     program(tmp_path, "empty.desktop", Name="Nothing")
     (tmp_path / "broken.desktop").write_text("not a program", encoding="utf-8")
     assert desk.installed([str(tmp_path)]) == {"text editor": text, "gedit": text}
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="only Linux has these files")
+@pytest.mark.parametrize("said, file, name", [("text editor", "org.xfce.mousepad", "Mousepad"), ("text editor", "org.kde.kate", "Kate"), ("notepad", "org.kde.kwrite", "KWrite"),
+                                              ("text editor", "org.gnome.TextEditor", "Text Editor"), ("file manager", "org.kde.dolphin", "Dolphin"), ("file manager", "thunar", "Thunar File Manager")])
+def test_every_desktop_has_its_own_text_editor(tmp_path, monkeypatch, said, file, name):
+    path = program(tmp_path, file + ".desktop", Name=name, Exec="x")
+    monkeypatch.setattr(angel, "installed_apps", lambda fresh=False: desk.installed([str(tmp_path)]))
+    assert angel.find_installed(said) == path
 
 
 @linux
